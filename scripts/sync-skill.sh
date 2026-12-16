@@ -23,6 +23,7 @@ sync() {
 }
 
 sync "docs/site/skill.md" "$DEST_DIR/skill.md"
+sync "docs/site/skill/address.md" "$DEST_DIR/address.md"
 sync "docs/site/skill/change.md" "$DEST_DIR/change.md"
 sync "docs/site/skill/code.md" "$DEST_DIR/code.md"
 sync "docs/site/skill/conductor.md" "$DEST_DIR/conductor.md"

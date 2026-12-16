@@ -269,7 +269,7 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
+import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import {
   buildCanonicalTabLinksForKeys,
@@ -303,7 +303,7 @@ import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useCodeWorkspace } from "@/hooks/use-code-workspace";
 import { useToast } from "@/components/toast";
 import { HELP_TOPIC_EVENT, isHelpTopic } from "@/lib/help-topics";
-import { tabRoutePath } from "@/lib/tab-ref";
+import { parseTabTargetFragment, tabRefFragment, tabRoutePath } from "@/lib/tab-ref";
 import {
   TERMINAL_LINK_EVENT,
   classifyTerminalLink,
@@ -493,6 +493,7 @@ function AppLayoutContent() {
       const selfOrigins = [layoutTabLinkCtx.canonicalUrl, layoutTabLinkCtx.windowOrigin];
       const classification = classifyTerminalLink(detail.uri, selfOrigins, layoutShellHosts);
       if (classification.kind === "tab") {
+        const frag = tabRefFragment(classification);
         if (classification.scope === "self") {
           void layoutNavigate({
             to: "/$server/$window",
@@ -501,11 +502,12 @@ function AppLayoutContent() {
               window: windowIdToUrlSegment(classification.windowId),
             },
             search: {},
+            hash: frag || undefined,
           });
           return;
         }
         if (classification.scope === "remote" && isShell() && classification.hostId) {
-          const path = tabRoutePath(classification.server, classification.windowId);
+          const path = tabRoutePath(classification.server, classification.windowId, frag);
           if (canOpenShellHostPath()) void openShellHostPath(classification.hostId, path);
           else void switchShellServer(classification.hostId);
           return;
@@ -964,10 +966,11 @@ function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) 
         sessionsByServer,
         inShell: isShell(),
         remoteHosts,
-        onNavigateLocal: (targetServer, windowId) => {
+        onNavigateLocal: (targetServer, windowId, fragment) => {
           void navigate({
             to: "/$server/$window",
             params: { server: targetServer, window: windowIdToUrlSegment(windowId) },
+            hash: fragment || undefined,
           });
         },
         onNavigateShellHost: (hostId, path) => {
@@ -3234,6 +3237,121 @@ function AppShell() {
 
   const { history } = useRouter();
   const navigationKey = useLocation({ select: (location) => location.state.__TSR_key });
+  const routeLocation = useLocation({
+    select: (location) => ({ pathname: location.pathname, hash: location.hash }),
+  });
+  const routeHash = routeLocation.hash;
+  const routePathname = routeLocation.pathname;
+  const committedPathname = lastMatch?.pathname;
+  const consumedArrivalHashRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!windowParam || !effectiveWindow || popoutPosture) return;
+    // Wait until the route match has committed to the same pathname as the
+    // router's latest location; during a transition, useLocation reflects the
+    // incoming route's hash before useMatches updates windowParam.
+    if (committedPathname && routePathname && routePathname !== committedPathname) return;
+    const rawHash =
+      routeHash || (typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "");
+    const parsed = parseTabTargetFragment(rawHash);
+    if (!parsed) return;
+
+    const arrivalKey = `${server}:${windowParam}:${rawHash}:${navigationKey ?? ""}`;
+    if (consumedArrivalHashRef.current === arrivalKey) return;
+    consumedArrivalHashRef.current = arrivalKey;
+
+    if (typeof window !== "undefined") {
+      const stripHash = () => {
+        window.history.replaceState(
+          window.history.state,
+          "",
+          window.location.pathname + window.location.search,
+        );
+      };
+      stripHash();
+      queueMicrotask(() => {
+        if (window.location.hash !== "") stripHash();
+      });
+    }
+
+    const targetSurface: SurfaceKind = parsed.kind === "pane" ? "tty" : parsed.surface;
+    if (panelSurfaces.includes(targetSurface)) {
+      const backingLayout = effectiveLayout(effectiveWindow, gui);
+      const alreadyInLayout = leaves(backingLayout).includes(targetSurface);
+      if (isMobile) {
+        if (!alreadyInLayout) {
+          const grown = addSurface(backingLayout, targetSurface);
+          if (grown) {
+            applyLayout(grown);
+            writeStoredZoom(server, windowParam, targetSurface);
+            setMobileZoomEpoch((n) => n + 1);
+          }
+        } else {
+          writeStoredZoom(server, windowParam, targetSurface);
+          setMobileZoomEpoch((n) => n + 1);
+        }
+      } else {
+        if (!alreadyInLayout) {
+          const rects =
+            serializeLayoutTree(backingLayout) === serializeLayoutTree(renderLayout)
+              ? (layoutRectsRef.current?.() ?? undefined)
+              : undefined;
+          const grown = addSurface(
+            backingLayout,
+            targetSurface,
+            rects,
+            focusedLeafId,
+            readStoredSizes(server, windowParam, backingLayout),
+          );
+          if (grown) {
+            applyLayout(grown);
+            focusOnLandingRef.current = targetSurface;
+          }
+        } else if (leaves(renderLayout).includes(targetSurface)) {
+          layoutFocusTileRef.current?.(targetSurface);
+        }
+        if (layoutZoomed) {
+          const storedZoom = readStoredZoom(server, windowParam);
+          if (storedZoom && storedZoom !== targetSurface) {
+            layoutZoomToggleRef.current?.();
+          }
+        }
+      }
+    }
+
+    if (parsed.kind === "surface" && parsed.surface === "web" && parsed.index > 0) {
+      const webTabCount = effectiveWindow.webTabs?.length ?? 0;
+      if (parsed.index <= webTabCount) {
+        void selectWebTab(server, windowParam, parsed.index).catch((err: Error) => {
+          addToast(err.message || "Failed to select web tab", "error");
+        });
+      }
+    } else if (parsed.kind === "pane") {
+      const panes = effectiveWindow.panes ?? [];
+      const targetPane = panes.find((p) => p.paneId === parsed.paneId);
+      if (targetPane && (panes.length > 1 || !targetPane.isActive)) {
+        void selectPane(server, windowParam, parsed.paneId).catch((err: Error) => {
+          addToast(err.message || "Failed to select pane", "error");
+        });
+      }
+    }
+  }, [
+    server,
+    windowParam,
+    effectiveWindow,
+    popoutPosture,
+    routeHash,
+    routePathname,
+    committedPathname,
+    navigationKey,
+    panelSurfaces,
+    gui,
+    isMobile,
+    focusedLeafId,
+    renderLayout,
+    layoutZoomed,
+    applyLayout,
+    addToast,
+  ]);
   const historyTraversalKeyRef = useRef<string | undefined>(undefined);
   useEffect(() => history.subscribe(({ action, location }) => {
     historyTraversalKeyRef.current = action.type === "PUSH" || action.type === "REPLACE"
@@ -3471,7 +3589,19 @@ function AppShell() {
       if (classification.kind === "tab") {
         if (classification.scope === "self" && classification.server === server) {
           event.preventDefault();
-          navigateToWindow(classification.windowId);
+          const frag = tabRefFragment(classification);
+          if (frag) {
+            void navigate({
+              to: "/$server/$window",
+              params: {
+                server,
+                window: windowIdToUrlSegment(classification.windowId),
+              },
+              hash: frag,
+            });
+          } else {
+            navigateToWindow(classification.windowId);
+          }
         }
         return;
       }
@@ -3517,6 +3647,7 @@ function AppShell() {
     tabLinkCtx.windowOrigin,
     shellHosts,
     navigateToWindow,
+    navigate,
   ]);
 
   const stopWaitingForSwitch = useCallback(() => {

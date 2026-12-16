@@ -3,9 +3,9 @@ import { windowIdToUrlSegment } from "@/lib/router-url";
 
 /**
  * Pure TypeScript twin of Go's `app/backend/internal/tabaddr/ref.go`.
- * Parses canonical tab URLs (`<origin>/{server}/{N}[#%P]`), slash shorthand
- * (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and bare addresses, and
- * formats canonical URLs and short addresses with zero DOM/React dependencies.
+ * Parses canonical tab URLs (`<origin>/{server}/{N}[#%P | #<surface> | #web/<n>]`),
+ * slash shorthand (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and bare
+ * addresses, and formats canonical URLs and short addresses with zero DOM/React dependencies.
  */
 
 export type TabRefKind = "url" | "host-short" | "workspace-short" | "bare";
@@ -76,17 +76,66 @@ export function normalizeTabOrigin(raw: string): string | null {
   return url.origin;
 }
 
+export type TabSurfaceKind = (typeof SURFACE_KINDS)[number];
+
+export type TabTargetFragment =
+  | { kind: "pane"; paneId: string }
+  | { kind: "surface"; surface: TabSurfaceKind; index: number };
+
+function parseSurfaceFragment(
+  frag: string,
+): { surface: TabSurfaceKind; index: number } | null {
+  const segs = frag.split("/");
+  if (segs.length === 1) {
+    const found = SURFACE_KINDS.find((s) => s === segs[0]);
+    if (!found) return null;
+    return { surface: found, index: 0 };
+  }
+  if (segs.length === 2) {
+    if (segs[0] !== "web") return null;
+    if (!/^[0-9]+$/.test(segs[1])) return null;
+    const n = Number(segs[1]);
+    if (n < 1 || n > MAX_WEB_TABS) return null;
+    return { surface: "web", index: n };
+  }
+  return null;
+}
+
+/**
+ * Parse a canonical URL fragment (`#%P`, `#<surface>`, or `#web/<n>`, with or
+ * without leading `#`). Returns `null` for empty, unknown, or malformed hashes
+ * so unrelated hashes (e.g. `#marker`, `#cron`) pass through untouched.
+ */
+export function parseTabTargetFragment(rawHash: string): TabTargetFragment | null {
+  const frag = rawHash.trim().replace(/^#/, "");
+  if (frag === "" || WHITESPACE_OR_CONTROL.test(frag)) return null;
+  if (frag.startsWith("%")) {
+    return PANE_ID_PATTERN.test(frag) ? { kind: "pane", paneId: frag } : null;
+  }
+  const parsed = parseSurfaceFragment(frag);
+  return parsed ? { kind: "surface", surface: parsed.surface, index: parsed.index } : null;
+}
+
 function parseUrlRef(trimmed: string): TabRef | null {
-  // Split optional `#%N` before `new URL()` so literal pane tokens are not
-  // misinterpreted or percent-decoded.
+  // Split optional `#<frag>` before `new URL()` so literal `%N` pane tokens are
+  // not misinterpreted or percent-decoded.
   let baseRaw = trimmed;
   let paneId = "";
+  let surface = "";
+  let index = 0;
   const hash = trimmed.indexOf("#");
   if (hash >= 0) {
     baseRaw = trimmed.slice(0, hash);
     const frag = trimmed.slice(hash + 1);
-    if (frag === "" || !PANE_ID_PATTERN.test(frag)) return null;
-    paneId = frag;
+    if (frag === "" || frag.startsWith("#")) return null;
+    const parsedFrag = parseTabTargetFragment(frag);
+    if (!parsedFrag) return null;
+    if (parsedFrag.kind === "pane") {
+      paneId = parsedFrag.paneId;
+    } else {
+      surface = parsedFrag.surface;
+      index = parsedFrag.index;
+    }
   }
   if (baseRaw.includes("?")) return null;
 
@@ -124,8 +173,8 @@ function parseUrlRef(trimmed: string): TabRef | null {
     server,
     windowId,
     paneId,
-    surface: "",
-    index: 0,
+    surface,
+    index,
   };
 }
 
@@ -254,9 +303,9 @@ export function parseTabRef(raw: string): TabRef | null {
 }
 
 /**
- * Build `<origin>/<server>/<N>[#<paneId>]` choosing non-empty `canonicalUrl`
- * first, else `windowOrigin`. Returns `null` when origin, server, windowId,
- * or optional paneId is invalid.
+ * Build `<origin>/<server>/<N>[#<paneId> | #<surface>[/<n>]]` choosing non-empty
+ * `canonicalUrl` first, else `windowOrigin`. Returns `null` when origin, server,
+ * windowId, or optional fragment options are invalid (or paneId + surface both set).
  */
 export function buildCanonicalTabUrl(opts: {
   canonicalUrl?: string | null;
@@ -264,6 +313,8 @@ export function buildCanonicalTabUrl(opts: {
   server: string;
   windowId: string;
   paneId?: string | null;
+  surface?: string | null;
+  index?: number | null;
 }): string | null {
   const rawOrigin =
     opts.canonicalUrl && opts.canonicalUrl.trim() !== ""
@@ -274,31 +325,78 @@ export function buildCanonicalTabUrl(opts: {
   if (!isValidServer(opts.server)) return null;
   if (!WINDOW_ID_PATTERN.test(opts.windowId)) return null;
 
-  let out = `${origin}/${opts.server}/${windowIdToUrlSegment(opts.windowId)}`;
   const pane = opts.paneId?.trim() ?? "";
+  const surface = opts.surface?.trim() ?? "";
+  const index = opts.index ?? 0;
+  if (pane !== "" && surface !== "") return null;
+  if (surface === "" && index !== 0) return null;
+
+  let out = `${origin}/${opts.server}/${windowIdToUrlSegment(opts.windowId)}`;
   if (pane !== "") {
     if (!PANE_ID_PATTERN.test(pane)) return null;
     out += `#${pane}`;
+  } else if (surface !== "") {
+    if (!isSurfaceKind(surface)) return null;
+    if (index !== 0) {
+      if (surface !== "web" || !Number.isInteger(index) || index < 1 || index > MAX_WEB_TABS) {
+        return null;
+      }
+      out += `#${surface}/${index}`;
+    } else {
+      out += `#${surface}`;
+    }
   }
   return out;
 }
 
 /**
- * Format `[<hostName>/]<server>/<@N|%P>`, omitting `<hostName>/` when empty
- * or whitespace. Prefers `paneId` when non-empty, otherwise `windowId`.
+ * Format `[<hostName>/]<server>/<@N[/<surface>[/<n>]] | %P>`, omitting
+ * `<hostName>/` when empty or whitespace. Prefers `paneId` when non-empty,
+ * otherwise `windowId` (with optional `surface` / `index`).
  */
 export function buildShortTabAddr(opts: {
   hostName?: string | null;
   server: string;
   windowId: string;
   paneId?: string | null;
+  surface?: string | null;
+  index?: number | null;
 }): string {
-  const target = opts.paneId && opts.paneId.trim() !== "" ? opts.paneId.trim() : opts.windowId;
+  const pane = opts.paneId?.trim() ?? "";
+  let target = pane;
+  if (target === "") {
+    target = opts.windowId;
+    const surface = opts.surface?.trim() ?? "";
+    const index = opts.index ?? 0;
+    if (surface !== "") {
+      target += index > 0 ? `/${surface}/${index}` : `/${surface}`;
+    }
+  }
   const host = opts.hostName?.trim() ?? "";
   return host !== "" ? `${host}/${opts.server}/${target}` : `${opts.server}/${target}`;
 }
 
-/** Canonical SPA route path `/${server}/${N}` for a `(server, windowId)` pair. */
-export function tabRoutePath(server: string, windowId: string): string {
-  return `/${server}/${windowIdToUrlSegment(windowId)}`;
+/** Return the raw fragment string (without leading `#`) for a ref/target, or `""`. */
+export function tabRefFragment(ref: {
+  paneId?: string | null;
+  surface?: string | null;
+  index?: number | null;
+}): string {
+  const pane = ref.paneId?.trim() ?? "";
+  if (pane !== "") return pane;
+  const surface = ref.surface?.trim() ?? "";
+  if (surface === "") return "";
+  const index = ref.index ?? 0;
+  return index > 0 ? `${surface}/${index}` : surface;
+}
+
+/** Canonical SPA route path `/${server}/${N}[#<fragment>]` for a `(server, windowId)` pair. */
+export function tabRoutePath(
+  server: string,
+  windowId: string,
+  fragment?: string | null,
+): string {
+  const base = `/${server}/${windowIdToUrlSegment(windowId)}`;
+  const frag = fragment?.trim().replace(/^#/, "") ?? "";
+  return frag !== "" ? `${base}#${frag}` : base;
 }

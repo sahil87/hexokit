@@ -73,6 +73,8 @@ export type TerminalLinkClassification =
       server: string;
       windowId: string;
       paneId?: string;
+      surface?: string;
+      index?: number;
       hostId?: string;
       chip: string;
     }
@@ -131,6 +133,8 @@ export function classifyTerminalLink(
         server: ref.server,
         windowId: ref.windowId,
         paneId: ref.paneId || undefined,
+        surface: ref.surface || undefined,
+        index: ref.index || undefined,
         chip: `${ref.server} / ${ref.windowId}`,
       };
     }
@@ -142,6 +146,8 @@ export function classifyTerminalLink(
         server: ref.server,
         windowId: ref.windowId,
         paneId: ref.paneId || undefined,
+        surface: ref.surface || undefined,
+        index: ref.index || undefined,
         hostId: matched.id,
         chip: `${matched.name} › ${ref.server} / ${ref.windowId}`,
       };

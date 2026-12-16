@@ -51,25 +51,31 @@ type tabURLResult struct {
 	Server    string `json:"server"`
 	Window    string `json:"window"`
 	Pane      string `json:"pane,omitempty"`
+	Surface   string `json:"surface,omitempty"`
+	Index     int    `json:"index,omitempty"`
 }
 
 var tabUrlCmd = &cobra.Command{
 	Use:   "url [@N | <ref>] [--short] [--pane] [--json]",
 	Short: "Print the canonical URL (or short address) of a tab",
-	Long: "Print the canonical HTTPS tab URL (<origin>/{server}/{N}) or short\n" +
-		"slash address ([host/]{server}/@N) of the caller's own tab or an\n" +
-		"explicit tab/pane reference.\n\n" +
+	Long: "Print the canonical HTTPS tab URL (<origin>/{server}/{N}[#<frag>]) or\n" +
+		"short slash address ([host/]{server}/@N[/<surface>[/<n>]]) of the\n" +
+		"caller's own tab or an explicit tab, pane, surface, or web-tab ref.\n\n" +
 		"With no positional argument, resolves the caller's own tab from\n" +
-		"$TMUX_PANE / $TMUX. When the local daemon is stopped or local-only,\n" +
-		"falls back to the bind-derived origin (http://127.0.0.1:<port>) so\n" +
-		"the command still succeeds offline.\n\n" +
+		"$TMUX_PANE / $TMUX. Surface refs without @N (code, web/2, 2) also\n" +
+		"resolve against the caller's own tab. When the local daemon is\n" +
+		"stopped or local-only, falls back to the bind-derived origin\n" +
+		"(http://127.0.0.1:<port>) so the command still succeeds offline.\n\n" +
 		"Stdout carries only the URL or short address (survives --quiet).\n" +
-		"--pane appends #<pane> to the URL (or substitutes %P with --short).\n" +
-		"--json emits {url, short, host, canonical, server, window, pane?} in the\n" +
-		"standard {\"ok\":true,\"result\":…} envelope.",
+		"--pane appends #<pane> to the URL (or substitutes %P with --short),\n" +
+		"and cannot be combined with a surface or web-tab reference.\n" +
+		"--json emits {url, short, host, canonical, server, window, pane?,\n" +
+		"surface?, index?} in the standard {\"ok\":true,\"result\":…} envelope.",
 	Example: `  hexokit tab url
   hexokit tab url --short
   hexokit tab url --pane
+  hexokit tab url web/2
+  hexokit tab url @12/code
   hexokit tab url --json
   hexokit tab url loom2/hexokit/@12`,
 	Args:         cobra.MaximumNArgs(1),
@@ -93,6 +99,8 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 	var (
 		windowID  string
 		paneID    string
+		surface   string
+		index     int
 		server    string
 		origin    string
 		hostLabel string
@@ -126,6 +134,9 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if res.Ref.Surface != "" && tabURLPaneFlag {
+			return usageError(errors.New("--pane cannot be combined with a surface or web-tab reference"))
+		}
 		if res.IsSelf {
 			server = res.Server
 			if server == "" {
@@ -144,6 +155,8 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 			case res.Ref.WindowID != "":
 				windowID = res.Ref.WindowID
 				paneID = res.Ref.PaneID
+				surface = res.Ref.Surface
+				index = res.Ref.Index
 			case res.Ref.PaneID != "":
 				paneID = res.Ref.PaneID
 				tctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
@@ -152,8 +165,15 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 				if err != nil {
 					return err
 				}
+			case res.Ref.Surface != "":
+				surface = res.Ref.Surface
+				index = res.Ref.Index
+				windowID, server, err = resolveTabWindow(ctx, tabaddr.Addr{Surface: surface, Index: index}, res.Server)
+				if err != nil {
+					return err
+				}
 			default:
-				return usageError(fmt.Errorf("invalid tab target %q: want @N, =session:window, %%N, or canonical tab URL", args[0]))
+				return usageError(fmt.Errorf("invalid tab target %q: want @N, =session:window, %%N, surface, or canonical tab URL", args[0]))
 			}
 			if tabURLPaneFlag && paneID == "" {
 				tctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
@@ -171,6 +191,8 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 			}
 			windowID = res.Ref.WindowID
 			paneID = res.Ref.PaneID
+			surface = res.Ref.Surface
+			index = res.Ref.Index
 			server = res.Server
 			origin = res.Origin
 			if res.CanonicalURL != "" {
@@ -185,11 +207,11 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 	if tabURLPaneFlag {
 		urlPane = paneID
 	}
-	formattedURL, err := tabaddr.FormatCanonicalURL(origin, server, windowID, urlPane)
+	formattedURL, err := tabaddr.FormatCanonicalSurfaceURL(origin, server, windowID, urlPane, surface, index)
 	if err != nil {
 		return err
 	}
-	shortAddr := tabaddr.FormatShort(hostLabel, server, windowID, urlPane)
+	shortAddr := tabaddr.FormatShortSurface(hostLabel, server, windowID, urlPane, surface, index)
 
 	sink := newSink(cmd)
 	if tabURLJSONFlag {
@@ -201,6 +223,8 @@ func runTabURL(cmd *cobra.Command, args []string) error {
 			Server:    server,
 			Window:    windowID,
 			Pane:      paneID,
+			Surface:   surface,
+			Index:     index,
 		}, nil)
 	}
 	if tabURLShortFlag {

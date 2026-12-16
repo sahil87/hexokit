@@ -4302,4 +4302,52 @@ describe("SurfaceLayout popout (header Pop out / popout posture / popped-set pos
     expect(screen.queryByTestId("surface-tile-code-retained")).toBeNull();
     expect(screen.getByTestId("surface-placeholder").textContent).toContain("Code is popped out");
   });
+
+  it("tile-header Copy Link emits per-surface URLs (#tty, #code, #web/<active>, #web) and renders on solo non-tty tiles only", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    // Solo tty: no tile-header-copy-link button (top bar owns it).
+    const { rerender } = renderLayout({ layout: layoutOf("tty") });
+    expect(screen.queryByTestId("tile-header-copy-link")).toBeNull();
+
+    // Solo code: tile-header-copy-link renders and copies #code.
+    rerender(
+      layoutElement({
+        layout: layoutOf("code"),
+        window: { gitRoot: "/repo" },
+        codeSrcFor: () => "/code/?workspace=/ws",
+      }),
+    );
+    const soloCodeBtn = screen.getByTestId("tile-header-copy-link");
+    fireEvent.click(soloCodeBtn);
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/srv/1#code`);
+
+    // Solo web with empty tabs: copies #web.
+    rerender(
+      layoutElement({
+        layout: layoutOf("web"),
+        window: { webTabs: [], webActive: 0 },
+      }),
+    );
+    fireEvent.click(screen.getByTestId("tile-header-copy-link"));
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/srv/1#web`);
+
+    // Split h(tty,web) with active web tab 2: tty copies #tty, web copies #web/2.
+    rerender(
+      layoutElement({
+        layout: layoutOf("h(tty,web)"),
+        window: { webTabs: ["https://a.test", "https://b.test"], webActive: 2 },
+      }),
+    );
+    const splitBtns = screen.getAllByTestId("tile-header-copy-link");
+    expect(splitBtns).toHaveLength(2);
+    fireEvent.click(splitBtns[0]);
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/srv/1#tty`);
+    fireEvent.click(splitBtns[1]);
+    expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/srv/1#web/2`);
+  });
 });

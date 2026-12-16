@@ -147,15 +147,24 @@ describe("resolvePasteJumpAction", () => {
       makeInput({ query: "https://hk-loom1.tail1234.ts.net/hexokit/12#%7", onNavigateLocal }),
     );
     expect(sameUrl?.label).toBe("Jump to loom1 › hexokit › @12");
+    expect(sameUrl?.description).toBe("/hexokit/12#%7");
     sameUrl?.onSelect();
-    expect(onNavigateLocal).toHaveBeenCalledWith("hexokit", "@12");
+    expect(onNavigateLocal).toHaveBeenCalledWith("hexokit", "@12", "%7");
+
+    const sameSurfaceUrl = resolvePasteJumpAction(
+      makeInput({ query: "https://hk-loom1.tail1234.ts.net/hexokit/12#web/2", onNavigateLocal }),
+    );
+    expect(sameSurfaceUrl?.label).toBe("Jump to loom1 › hexokit › @12#web/2");
+    expect(sameSurfaceUrl?.description).toBe("/hexokit/12#web/2");
+    sameSurfaceUrl?.onSelect();
+    expect(onNavigateLocal).toHaveBeenCalledWith("hexokit", "@12", "web/2");
 
     const sameHostShort = resolvePasteJumpAction(
       makeInput({ query: "LOOM1/hexokit/@12", onNavigateLocal }),
     );
     expect(sameHostShort?.label).toBe("Jump to loom1 › hexokit › @12");
     sameHostShort?.onSelect();
-    expect(onNavigateLocal).toHaveBeenCalledTimes(3);
+    expect(onNavigateLocal).toHaveBeenCalledTimes(4);
   });
 
   it("resolves same-host %N pane-only shorthand to its owning window and disables unknown pane", () => {
@@ -163,7 +172,7 @@ describe("resolvePasteJumpAction", () => {
     const found = resolvePasteJumpAction(makeInput({ query: "hexokit/%7", onNavigateLocal }));
     expect(found?.disabled).toBeFalsy();
     found?.onSelect();
-    expect(onNavigateLocal).toHaveBeenCalledWith("hexokit", "@12");
+    expect(onNavigateLocal).toHaveBeenCalledWith("hexokit", "@12", "%7");
 
     const missing = resolvePasteJumpAction(makeInput({ query: "hexokit/%999", onNavigateLocal }));
     expect(missing?.disabled).toBe(true);
@@ -174,52 +183,52 @@ describe("resolvePasteJumpAction", () => {
     const onNavigateShellHost = vi.fn();
     const byUrl = resolvePasteJumpAction(
       makeInput({
-        query: "https://hk-loom2.tail1234.ts.net/hexokit/15",
+        query: "https://hk-loom2.tail1234.ts.net/hexokit/15#web/2",
         inShell: true,
         onNavigateShellHost,
       }),
     );
-    expect(byUrl?.label).toBe("Jump to loom2 › hexokit › @15");
+    expect(byUrl?.label).toBe("Jump to loom2 › hexokit › @15#web/2");
     expect(byUrl?.disabled).toBeFalsy();
     byUrl?.onSelect();
-    expect(onNavigateShellHost).toHaveBeenCalledWith("h2", "/hexokit/15");
+    expect(onNavigateShellHost).toHaveBeenCalledWith("h2", "/hexokit/15#web/2");
 
     const byAlias = resolvePasteJumpAction(
       makeInput({
-        query: "loom2-linux/hexokit/@15",
+        query: "loom2-linux/hexokit/@15/code",
         inShell: true,
         onNavigateShellHost,
       }),
     );
-    expect(byAlias?.label).toBe("Jump to loom2 › hexokit › @15");
+    expect(byAlias?.label).toBe("Jump to loom2 › hexokit › @15#code");
     byAlias?.onSelect();
-    expect(onNavigateShellHost).toHaveBeenLastCalledWith("h2", "/hexokit/15");
+    expect(onNavigateShellHost).toHaveBeenLastCalledWith("h2", "/hexokit/15#code");
   });
 
   it("routes remote hosts and unregistered URLs externally in browser", () => {
     const onOpenExternal = vi.fn();
     const regBrowser = resolvePasteJumpAction(
       makeInput({
-        query: "loom2/hexokit/@15",
+        query: "loom2/hexokit/@15/web/2",
         inShell: false,
         onOpenExternal,
       }),
     );
-    expect(regBrowser?.label).toBe("Jump to loom2 › hexokit › @15");
+    expect(regBrowser?.label).toBe("Jump to loom2 › hexokit › @15#web/2");
     regBrowser?.onSelect();
-    expect(onOpenExternal).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/hexokit/15");
+    expect(onOpenExternal).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/hexokit/15#web/2");
 
     const extUrl = resolvePasteJumpAction(
       makeInput({
-        query: "https://unregistered.tail1234.ts.net/work/4#%2",
+        query: "https://unregistered.tail1234.ts.net/work/4#code",
         inShell: true,
         onOpenExternal,
       }),
     );
-    expect(extUrl?.label).toBe("Jump to unregistered.tail1234.ts.net › work › @4");
+    expect(extUrl?.label).toBe("Jump to unregistered.tail1234.ts.net › work › @4#code");
     expect(extUrl?.description).toBe("External host — opens in browser");
     extUrl?.onSelect();
-    expect(onOpenExternal).toHaveBeenCalledWith("https://unregistered.tail1234.ts.net/work/4#%2");
+    expect(onOpenExternal).toHaveBeenCalledWith("https://unregistered.tail1234.ts.net/work/4#code");
   });
 
   it("renders disabled guidance for unknown host-short aliases and remote pane-only refs", () => {

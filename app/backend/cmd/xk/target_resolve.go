@@ -192,6 +192,10 @@ func resolveCLITarget(ctx context.Context, rawTarget, explicitServer string, ser
 	return resolveCLITargetWithCache(ctx, rawTarget, explicitServer, serverFlagChanged, &cache)
 }
 
+func isValidMuxSurface(ref tabaddr.Ref) bool {
+	return ref.Surface == "" || (ref.Surface == "tty" && ref.Index == 0)
+}
+
 func resolveMuxTarget(ctx context.Context, rawTarget, explicitServer string, serverFlagChanged bool, cache *targetResolverCache) (resolvedCLITarget, error) {
 	if !strings.HasPrefix(rawTarget, "=") && !tabaddr.LooksLikeRef(rawTarget) {
 		if strings.Contains(rawTarget, "://") {
@@ -207,7 +211,7 @@ func resolveMuxTarget(ctx context.Context, rawTarget, explicitServer string, ser
 	if err != nil {
 		return resolvedCLITarget{}, err
 	}
-	if res.Ref.Surface != "" || (res.IsSelf && res.localMuxTarget() == "") {
+	if !isValidMuxSurface(res.Ref) || (res.IsSelf && res.localMuxTarget() == "") {
 		return resolvedCLITarget{}, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", rawTarget))
 	}
 	return res, nil
@@ -336,35 +340,48 @@ func unknownHostAliasErr(raw string, hStore hosts.File) error {
 	return usageError(fmt.Errorf("unknown host %q — %s (run 'xk hosts list' to inspect)", raw, registeredHostsSummary(hStore)))
 }
 
-func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, ok bool) {
+func keepsRemoteWebSlot(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
+	switch path {
+	case "tab web rm", "tab web select", "tab web mv":
+		return true
+	default:
+		return false
+	}
+}
+
+func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, keepSlot bool, ok bool) {
 	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
 	switch path {
 	case "mux send", "mux await", "mux capture", "mux kill", "mux process":
 		if len(args) >= 1 {
-			return 0, false, true
+			return 0, false, false, true
 		}
 	case "tab show", "tab web ls":
 		if len(args) == 1 {
-			return 0, true, true
+			return 0, true, false, true
 		}
 	case "tab layout":
 		if len(args) == 2 || (len(args) == 1 && tabaddr.LooksLikeRef(args[0])) {
-			return 0, true, true
+			return 0, true, false, true
 		}
 	case "tab web add", "tab code set":
 		if len(args) == 2 {
-			return 0, true, true
+			return 0, true, false, true
 		}
 	case "tab web rm", "tab web select", "tab web mv":
 		if len(args) >= 1 {
-			return 0, true, true
+			return 0, true, true, true
 		}
 	case "board pin", "board unpin", "board reorder":
 		if len(args) >= 2 {
-			return 1, true, true
+			return 1, true, false, true
 		}
 	}
-	return 0, false, false
+	return 0, false, false, false
 }
 
 // prepareHostDispatchTarget runs before mcp.SelectInvocation when --host is
@@ -372,7 +389,7 @@ func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, ok
 // the target positional and server flag to local form for MCP inversion.
 func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, rawHost string) ([]string, func(), error) {
 	noop := func() {}
-	idx, tabOnly, ok := targetArgSpec(cmd, args)
+	idx, tabOnly, keepSlot, ok := targetArgSpec(cmd, args)
 	if !ok {
 		return args, noop, nil
 	}
@@ -386,10 +403,10 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 	if err != nil {
 		return nil, noop, usageError(err)
 	}
-	if tabOnly && ref.PaneID != "" && ref.WindowID == "" {
+	if tabOnly && ref.WindowID == "" {
 		return nil, noop, usageError(fmt.Errorf("tab target %q requires a window ID (@N)", rawTarget))
 	}
-	if !tabOnly && ref.Surface != "" {
+	if !tabOnly && (!isValidMuxSurface(ref) || (ref.PaneID == "" && ref.WindowID == "")) {
 		return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", rawTarget))
 	}
 
@@ -413,7 +430,7 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 			if err != nil {
 				return nil, noop, usageError(err)
 			}
-			if extraRef.Surface != "" {
+			if !isValidMuxSurface(extraRef) || (extraRef.PaneID == "" && extraRef.WindowID == "") {
 				return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", extra))
 			}
 			if extraRef.Server != "" && srvFlag != nil && srvFlag.Changed && srvFlag.Value.String() != extraRef.Server {
@@ -428,12 +445,14 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 	}
 
 	rewritten := slices.Clone(args)
-	if tabOnly {
+	if keepSlot {
 		rewritten[idx] = tabaddr.Addr{
 			WindowID: ref.WindowID,
 			Surface:  ref.Surface,
 			Index:    ref.Index,
 		}.String()
+	} else if tabOnly {
+		rewritten[idx] = ref.WindowID
 	} else if ref.PaneID != "" {
 		rewritten[idx] = ref.PaneID
 	} else {
@@ -513,13 +532,24 @@ func dispatchRemoteTarget(cmd *cobra.Command, args []string, targetIdx int, tabO
 
 	localTarget := res.localMuxTarget()
 	if tabOnly {
-		var err error
-		localTarget, err = res.localTabTargetString()
-		if err != nil {
-			if userJSON {
-				sink.JSONError(envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
+		if keepsRemoteWebSlot(cmd) {
+			var err error
+			localTarget, err = res.localTabTargetString()
+			if err != nil {
+				if userJSON {
+					sink.JSONError(envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
+				}
+				return err
 			}
-			return err
+		} else {
+			addr, err := res.localTabAddr()
+			if err != nil {
+				if userJSON {
+					sink.JSONError(envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
+				}
+				return err
+			}
+			localTarget = addr.WindowID
 		}
 	}
 

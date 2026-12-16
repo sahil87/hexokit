@@ -475,25 +475,23 @@ below (260815-mi5s-mux-guard-move):
   `skillTopics["restore"]`, with a core-bundle § Topics line.
   `TestSkillTopicCommandsResolve` resolves every `rk` command and flag
   the page shows against the live tree. The reaper stays unadvertised.
-- **The `skill` standard covers the `conductor` topic page** — the
-  Conductor agent's instructions (canonical `docs/site/skill/conductor.md`,
-  static-only, within the 150-line budget with no exemption), synced,
-  drift-guarded and budget-tested by the shared `TestSkillTopics*` tables,
-  registered as `skillTopics["conductor"]`, with a core-bundle § Topics line
-  and a `skillTopicIDs` member. `TestSkillTopicCommandsResolve` covers it:
-  the example parser joins `\`-continued lines, blanks `<placeholder>` words
-  like quoted words (a heredoc `<<` or a real `< file` redirect still ends
-  the invocation) and drops the brackets around an optional `[--flag …]`, so
-  every flag of a fenced invocation is resolved;
-  `TestSkillTopicInvocationsKeepEveryFlag` pins that parsing.
-  `TestSkillTopicCommandsResolve` covers `restore`, `context`, `code`,
-  `conductor`, `messaging`, and `display`; `TestSkillCanonicalTabURLCoverage`
-  pins canonical tab URL (`<canonicalUrl>/{server}/{N}[#%P]`), slash shorthand
-  (`[host/]{server}/@N`), `xk tab url`, `tab_url`, and Executions `Operator`
-  URL coverage across the core bundle and updated topic pages (`docs/site/skill.md`
-  and `docs/site/skill/{messaging,mux,conductor,operator,context,display}.md`),
-  all synced via `scripts/sync-skill.sh` and staying ≤150 lines (except the
-  budget-exempt `operator` manual). (261214-a5fo)
+- **The `skill` standard covers `address`, `conductor`, `restore`, and the split line budgets** —
+  `TestSkillTopicsWithinLineBudget` enforces `skillCoreLineBudget = 200` on
+  `docs/site/skill.md` and `skillTopicLineBudget = 250` on topic pages (with
+  `operator` exempt in `skillTopicsOverBudget`). The `address` topic page
+  (`docs/site/skill/address.md`, synced via `scripts/sync-skill.sh`, registered
+  in `skillTopics["address"]` and `skillTopicIDs`) documents the canonical
+  URL + fragment ladder, discovery verbs (`whoami`/`tab url`/`url`), `IsSelf`
+  routing and security rules, verb compatibility matrix, explicit non-URL
+  surfaces (`code --tab`, `cron`, raw MCP tools), and `@N` live-handle
+  lifetime. `TestSkillTopicCommandsResolve` covers `address`, `restore`,
+  `context`, `code`, `conductor`, `messaging`, and `display`;
+  `TestSkillCanonicalTabURLCoverage` pins canonical tab URL (`<canonicalUrl>/{server}/{N}`),
+  fragment (`#web/<n>`), slash shorthand (`[host/]{server}/@N`), `xk tab url`,
+  `tab_url`, and Executions `Operator` URL coverage across the core bundle and
+  updated topic pages (`docs/site/skill.md` and
+  `docs/site/skill/{address,messaging,mux,conductor,operator,context,display,code}.md`),
+  all synced via `scripts/sync-skill.sh`. (261214-a5fo, 6r4d)
 
 The guard surface (`xk mux guard`; `tmux-guard`
 as a PERMANENT hidden root alias — full contract in

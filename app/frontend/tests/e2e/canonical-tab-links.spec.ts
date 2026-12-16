@@ -437,15 +437,16 @@ test("status bar link chip, PANE panel link row, Compose @tab picker, and overvi
 });
 
 /**
- * Proves: Split-view tile headers render per-tile `Copy tab link` buttons
- * copying each tile's canonical URL without duplicating a Row 2 `top-bar-copy-link`
- * button, and multi-select `SelectionIndicator` copies all selected canonical URLs.
+ * Proves: Split-view tile headers render per-tile `Copy surface link` buttons
+ * copying each tile's canonical surface URL (`#tty`) without duplicating a
+ * Row 2 `top-bar-copy-link` button, and multi-select `SelectionIndicator` copies
+ * all selected canonical tab URLs.
  *
  * Steps:
  * 1. Mock a split layout `h(tty,@2/tty)` on `@1` and open `/default/1`.
  * 2. Assert `top-bar-copy-link` is absent from Row 2 while 2 `tile-header-copy-link` buttons render.
- * 3. Click `tile-header-copy-link` on the foreign `@2` tile and assert clipboard carries `@2`'s canonical URL.
- * 4. Shift-select `@1` and `@2` in the sidebar, click `selection-copy-links-btn`, and assert both canonical URLs are copied newline-separated.
+ * 3. Click `tile-header-copy-link` on the foreign `@2` tile and assert clipboard carries `@2`'s `#tty` canonical surface URL.
+ * 4. Shift-select `@1` and `@2` in the sidebar, click `selection-copy-links-btn`, and assert both canonical tab URLs are copied newline-separated.
  */
 test("split-view tile header copy and multi-select copy links", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -488,7 +489,7 @@ test("split-view tile header copy and multi-select copy links", async ({ page, c
   await expect(page.getByTestId("top-bar-copy-link")).toHaveCount(0);
   await copyButtons.nth(1).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `${CANONICAL_SELF}/${SERVER}/2`,
+    `${CANONICAL_SELF}/${SERVER}/2#tty`,
   );
 
   // Multi-select `@1` and `@2` and copy both links
@@ -499,5 +500,177 @@ test("split-view tile header copy and multi-select copy links", async ({ page, c
   await copyAllBtn.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${CANONICAL_SELF}/${SERVER}/1\n${CANONICAL_SELF}/${SERVER}/2`,
+  );
+});
+
+/**
+ * Proves: Navigating to a canonical surface URL (`#web/<n>` or `#code`) auto-shows
+ * an absent surface, selects the addressed web tab slot, and clears the hash
+ * from the browser URL bar.
+ *
+ * Steps:
+ * 1. Stub `@1` with `layout: "tty"`, `gitRoot`, and 2 web tabs (`webActive: 1`), plus `/options` and `/web/2/select` POST routes.
+ * 2. Open `/default/1#web/2`, assert `/options` receives `h(tty,web)` and `/web/2/select` fires, `surface-tile-web` renders, and `location.hash` clears.
+ * 3. Reset to `layout: "tty"` and open `/default/1#code`, assert `/options` receives `h(tty,code)`, `surface-tile-code` renders, and `location.hash` clears.
+ */
+test("surface URL arrival auto-shows #web/<n> and #code and clears URL hash", async ({ page }) => {
+  await mockBackend(page);
+  const postedOptions: Array<Record<string, string | null>> = [];
+  let webSelect2Count = 0;
+
+  await page.route("**/api/windows/*/options*", async (route) => {
+    const body = route.request().postDataJSON() as { options?: Record<string, string | null> };
+    if (body.options) postedOptions.push(body.options);
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+  });
+  await page.route("**/api/windows/*/web/2/select*", async (route) => {
+    webSelect2Count++;
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+  });
+  await page.route("**/api/windows/*/code-workspace*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ path: "/tmp/wt-alpha/.code-workspace", root: "/tmp/wt-alpha" }),
+    }),
+  );
+  await page.route("**/api/windows/*/code-bridge*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: '{"installed":false}' }),
+  );
+
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "alpha-tab",
+            worktreePath: "/tmp/wt-alpha",
+            gitRoot: "/tmp/wt-alpha",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            layout: "tty",
+            webTabs: ["https://a.test", "https://b.test"],
+            webActive: 1,
+            panes: [{ paneId: "%7", paneIndex: 0, cwd: "/tmp/wt-alpha", command: "zsh", isActive: true }],
+          },
+        ],
+      },
+    ]),
+    tailscale: { state: "ready", enabled: true, canonicalUrl: CANONICAL_SELF },
+  });
+
+  await page.goto(`/${SERVER}/1#web/2`);
+  await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => postedOptions.some((o) => o["@rk_win_layout"] === "h(tty,web)")).toBe(true);
+  await expect.poll(() => webSelect2Count).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
+
+  await page.goto("about:blank");
+  await page.goto(`/${SERVER}/1#code`);
+  await expect(page.getByTestId("surface-tile-code")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => postedOptions.some((o) => o["@rk_win_layout"] === "h(tty,code)")).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
+});
+
+/**
+ * Proves: Tile-header Copy Link emits `#tty` and `#web/<active>` on split layouts,
+ * and on solo non-`tty` layouts (`code`) renders both the top-bar tab Copy Link
+ * (`/{server}/{N}`) and the tile-header surface Copy Link (`/{server}/{N}#code`).
+ *
+ * Steps:
+ * 1. Stub `h(tty,web)` with 2 web tabs (`webActive: 2`) on `@1`, open `/default/1`, and verify `tile-header-copy-link` copies `#tty` and `#web/2`.
+ * 2. Stub solo `layout: "code"` on `@1`, reload `/default/1`, and verify `top-bar-copy-link` copies the bare tab URL while `tile-header-copy-link` copies `#code`.
+ */
+test("tile-header surface copy link on split tty+web and solo code tiles", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mockBackend(page);
+  await page.route("**/api/windows/*/code-workspace*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ path: "/tmp/wt-alpha/.code-workspace", root: "/tmp/wt-alpha" }),
+    }),
+  );
+  await page.route("**/api/windows/*/code-bridge*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: '{"installed":false}' }),
+  );
+
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "alpha-tab",
+            worktreePath: "/tmp/wt-alpha",
+            gitRoot: "/tmp/wt-alpha",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            layout: "h(tty,web)",
+            webTabs: ["https://a.test", "https://b.test"],
+            webActive: 2,
+            panes: [{ paneId: "%7", paneIndex: 0, cwd: "/tmp/wt-alpha", command: "zsh", isActive: true }],
+          },
+        ],
+      },
+    ]),
+    tailscale: { state: "ready", enabled: true, canonicalUrl: CANONICAL_SELF },
+  });
+
+  await page.goto(`/${SERVER}/1`);
+  const splitCopyBtns = page.getByTestId("tile-header-copy-link");
+  await expect(splitCopyBtns).toHaveCount(2, { timeout: 10_000 });
+  await splitCopyBtns.nth(0).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1#tty`,
+  );
+  await splitCopyBtns.nth(1).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1#web/2`,
+  );
+
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "alpha-tab",
+            worktreePath: "/tmp/wt-alpha",
+            gitRoot: "/tmp/wt-alpha",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            layout: "code",
+            panes: [{ paneId: "%7", paneIndex: 0, cwd: "/tmp/wt-alpha", command: "zsh", isActive: true }],
+          },
+        ],
+      },
+    ]),
+    tailscale: { state: "ready", enabled: true, canonicalUrl: CANONICAL_SELF },
+  });
+
+  await page.goto(`/${SERVER}/1`);
+  const topBarCopy = page.getByTestId("top-bar-copy-link");
+  const tileCopy = page.getByTestId("tile-header-copy-link");
+  await expect(topBarCopy).toBeVisible({ timeout: 10_000 });
+  await expect(tileCopy).toHaveCount(1);
+
+  await topBarCopy.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1`,
+  );
+  await tileCopy.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1#code`,
   );
 });

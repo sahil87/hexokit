@@ -23,6 +23,12 @@ import (
 //go:embed skill/skill.md
 var skillBundle []byte
 
+// skillAddressTopic documents canonical URLs, fragments, shorthand, routing,
+// verb compatibility, and @N handle lifetimes.
+//
+//go:embed skill/address.md
+var skillAddressTopic []byte
+
 // skillChangeTopic is the operator-led large-change workflow, versioned with
 // the MCP tools and CLI it uses.
 //
@@ -128,6 +134,7 @@ const tutorialTopicName = "tutorial"
 // here; an unknown topic fails fast (usage error naming the valid topics). Add a
 // row per topic page shipped.
 var skillTopics = map[string][]byte{
+	"address":         skillAddressTopic,
 	"change":          skillChangeTopic,
 	"code":            skillCodeTopic,
 	"conductor":       skillConductorTopic,

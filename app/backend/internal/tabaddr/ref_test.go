@@ -46,6 +46,36 @@ func TestParseRefAccepted(t *testing.T) {
 			want: Ref{Kind: RefURL, Origin: "http://[::1]", Host: "::1", Server: "default", WindowID: "@5"},
 		},
 		{
+			name: "url tty surface fragment",
+			in:   "https://hk-loom2.tail1234.ts.net/hexokit/12#tty",
+			want: Ref{Kind: RefURL, Origin: "https://hk-loom2.tail1234.ts.net", Host: "hk-loom2.tail1234.ts.net", Server: "hexokit", WindowID: "@12", Surface: "tty"},
+		},
+		{
+			name: "url code surface fragment",
+			in:   "https://hk-loom2.tail1234.ts.net/hexokit/12#code",
+			want: Ref{Kind: RefURL, Origin: "https://hk-loom2.tail1234.ts.net", Host: "hk-loom2.tail1234.ts.net", Server: "hexokit", WindowID: "@12", Surface: "code"},
+		},
+		{
+			name: "url gui surface fragment",
+			in:   "https://hk-loom2.tail1234.ts.net/hexokit/12#gui",
+			want: Ref{Kind: RefURL, Origin: "https://hk-loom2.tail1234.ts.net", Host: "hk-loom2.tail1234.ts.net", Server: "hexokit", WindowID: "@12", Surface: "gui"},
+		},
+		{
+			name: "url web surface fragment",
+			in:   "https://hk-loom2.tail1234.ts.net/hexokit/12#web",
+			want: Ref{Kind: RefURL, Origin: "https://hk-loom2.tail1234.ts.net", Host: "hk-loom2.tail1234.ts.net", Server: "hexokit", WindowID: "@12", Surface: "web"},
+		},
+		{
+			name: "url web slot fragment",
+			in:   "https://hk-loom2.tail1234.ts.net/hexokit/12#web/2",
+			want: Ref{Kind: RefURL, Origin: "https://hk-loom2.tail1234.ts.net", Host: "hk-loom2.tail1234.ts.net", Server: "hexokit", WindowID: "@12", Surface: "web", Index: 2},
+		},
+		{
+			name: "url web slot max bound 16",
+			in:   "http://127.0.0.1:6124/hexokit/@12#web/16",
+			want: Ref{Kind: RefURL, Origin: "http://127.0.0.1:6124", Host: "127.0.0.1", Server: "hexokit", WindowID: "@12", Surface: "web", Index: 16},
+		},
+		{
 			name: "workspace short window",
 			in:   "hexokit/@12",
 			want: Ref{Kind: RefWorkspaceShort, Server: "hexokit", WindowID: "@12"},
@@ -144,6 +174,18 @@ func TestParseRefRejections(t *testing.T) {
 		"https://box.ts.net/hexokit/12#foo",
 		"https://box.ts.net/hexokit/12#@12",
 		"https://box.ts.net/hexokit/12#%foo",
+		"https://box.ts.net/hexokit/12#2",
+		"https://box.ts.net/hexokit/12#web/0",
+		"https://box.ts.net/hexokit/12#web/17",
+		"https://box.ts.net/hexokit/12#web/+2",
+		"https://box.ts.net/hexokit/12#web/",
+		"https://box.ts.net/hexokit/12#web/2/extra",
+		"https://box.ts.net/hexokit/12#tty/1",
+		"https://box.ts.net/hexokit/12#code/1",
+		"https://box.ts.net/hexokit/12#gui/1",
+		"https://box.ts.net/hexokit/12#%7/web",
+		"https://box.ts.net/hexokit/12#tty/%7",
+		"https://box.ts.net/hexokit/12#web/%7",
 		" https://box.ts.net/hexokit/12",
 		"https://box.ts.net/hexokit/12\n",
 		"https://box.ts.net:99999/hexokit/12",
@@ -245,6 +287,55 @@ func TestFormatCanonicalURLAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFormatCanonicalSurfaceURLAndRoundTrip(t *testing.T) {
+	cases := []struct {
+		name    string
+		surface string
+		index   int
+		want    string
+	}{
+		{"tty", "tty", 0, "https://hk-loom2.tail1234.ts.net/hexokit/12#tty"},
+		{"code", "code", 0, "https://hk-loom2.tail1234.ts.net/hexokit/12#code"},
+		{"gui", "gui", 0, "https://hk-loom2.tail1234.ts.net/hexokit/12#gui"},
+		{"web", "web", 0, "https://hk-loom2.tail1234.ts.net/hexokit/12#web"},
+		{"web/2", "web", 2, "https://hk-loom2.tail1234.ts.net/hexokit/12#web/2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := FormatCanonicalSurfaceURL("https://hk-loom2.tail1234.ts.net", "hexokit", "@12", "", tc.surface, tc.index)
+			if err != nil {
+				t.Fatalf("FormatCanonicalSurfaceURL: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+			parsed, err := ParseRef(got)
+			if err != nil {
+				t.Fatalf("ParseRef(%q): %v", got, err)
+			}
+			if parsed.Surface != tc.surface || parsed.Index != tc.index || parsed.PaneID != "" {
+				t.Fatalf("round-trip parsed = %+v", parsed)
+			}
+		})
+	}
+
+	for _, bad := range []struct {
+		pane, surface string
+		index         int
+	}{
+		{"%7", "tty", 0},
+		{"", "", 2},
+		{"", "unknown", 0},
+		{"", "code", 1},
+		{"", "web", -1},
+		{"", "web", 17},
+	} {
+		if out, err := FormatCanonicalSurfaceURL("https://box", "hexokit", "@1", bad.pane, bad.surface, bad.index); err == nil {
+			t.Errorf("FormatCanonicalSurfaceURL(%+v) = %q, want error", bad, out)
+		}
+	}
+}
+
 func TestFormatShort(t *testing.T) {
 	if got := FormatShort("loom2", "hexokit", "@12", ""); got != "loom2/hexokit/@12" {
 		t.Errorf("FormatShort = %q, want loom2/hexokit/@12", got)
@@ -254,5 +345,14 @@ func TestFormatShort(t *testing.T) {
 	}
 	if got := FormatShort("", "hexokit", "@12", ""); got != "hexokit/@12" {
 		t.Errorf("FormatShort without host = %q, want hexokit/@12", got)
+	}
+	if got := FormatShortSurface("loom2", "hexokit", "@12", "", "web", 2); got != "loom2/hexokit/@12/web/2" {
+		t.Errorf("FormatShortSurface with web/2 = %q, want loom2/hexokit/@12/web/2", got)
+	}
+	if got := FormatShortSurface("", "hexokit", "@12", "", "code", 0); got != "hexokit/@12/code" {
+		t.Errorf("FormatShortSurface with code = %q, want hexokit/@12/code", got)
+	}
+	if got := FormatShortSurface("loom2", "hexokit", "@12", "%7", "tty", 0); got != "loom2/hexokit/%7" {
+		t.Errorf("FormatShortSurface pane precedence = %q, want loom2/hexokit/%%7", got)
 	}
 }

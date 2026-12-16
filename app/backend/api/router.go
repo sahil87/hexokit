@@ -1304,6 +1304,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/windows/{windowId}/keys", s.handleWindowKeys)
 	r.Post("/api/windows/{windowId}/send", s.handleWindowSend)
 	r.Post("/api/windows/{windowId}/select", s.handleWindowSelect)
+	r.Post("/api/windows/{windowId}/select-pane", s.handleWindowSelectPane)
 	r.Post("/api/windows/{windowId}/split", s.handleWindowSplit)
 	r.Post("/api/windows/{windowId}/close-pane", s.handleClosePaneKill)
 	// Operator actuation seam — templated work items delivered to the server's

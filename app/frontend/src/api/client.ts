@@ -1185,6 +1185,23 @@ export async function selectWindow(
   return res.json();
 }
 
+export async function selectPane(
+  server: string,
+  windowId: string,
+  paneId: string,
+): Promise<{ ok: boolean; paneId?: string }> {
+  const res = await fetch(
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/select-pane`, server),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paneId }),
+    },
+  );
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
 export async function getDirectories(prefix: string): Promise<string[]> {
   const res = await deduplicatedFetch(`/api/directories?prefix=${encodeURIComponent(prefix)}`);
   if (!res.ok) return [];

@@ -35,7 +35,7 @@ describe("classifyTerminalLink", () => {
     });
   });
 
-  it("classifies same-host canonical tab URLs with pane fragments", () => {
+  it("classifies same-host canonical tab URLs with pane and surface fragments", () => {
     expect(
       classifyTerminalLink("https://hk-loom2.tail1234.ts.net/work/5#%12", selfOrigins, remoteHosts),
     ).toEqual({
@@ -44,7 +44,36 @@ describe("classifyTerminalLink", () => {
       server: "work",
       windowId: "@5",
       paneId: "%12",
+      surface: undefined,
+      index: undefined,
       chip: "work / @5",
+    });
+
+    expect(
+      classifyTerminalLink("https://hk-loom2.tail1234.ts.net/work/5#web/2", selfOrigins, remoteHosts),
+    ).toEqual({
+      kind: "tab",
+      scope: "self",
+      server: "work",
+      windowId: "@5",
+      paneId: undefined,
+      surface: "web",
+      index: 2,
+      chip: "work / @5",
+    });
+
+    expect(
+      classifyTerminalLink("https://hk-mac.tail1234.ts.net/dev/@9#code", selfOrigins, remoteHosts),
+    ).toEqual({
+      kind: "tab",
+      scope: "remote",
+      server: "dev",
+      windowId: "@9",
+      paneId: undefined,
+      surface: "code",
+      index: undefined,
+      hostId: "host-mac",
+      chip: "macbook › dev / @9",
     });
   });
 

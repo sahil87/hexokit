@@ -105,7 +105,7 @@ test("guest navigation to a non-http(s) scheme is denied, not forwarded", () => 
   assert.equal(guestNavigationAction("smb://fileserver/share"), "deny");
 });
 
-test("parseCanonicalTabUrl parses canonical, @N, %40N, and #%N pane fragments", () => {
+test("parseCanonicalTabUrl parses canonical, @N, %40N, #%N, #<surface>, and #web/<n> fragments", () => {
   assert.deepEqual(parseCanonicalTabUrl("https://hk-loom2.tail1234.ts.net/hexokit/12"), {
     origin: "https://hk-loom2.tail1234.ts.net",
     server: "hexokit",
@@ -116,13 +116,39 @@ test("parseCanonicalTabUrl parses canonical, @N, %40N, and #%N pane fragments", 
     origin: "https://hk-loom2.tail1234.ts.net",
     server: "hexokit",
     windowId: "@12",
-    path: "/hexokit/12",
+    path: "/hexokit/12#%7",
   });
   assert.deepEqual(parseCanonicalTabUrl("http://127.0.0.1:6123/work/@3#%12"), {
     origin: "http://127.0.0.1:6123",
     server: "work",
     windowId: "@3",
-    path: "/work/3",
+    path: "/work/3#%12",
+  });
+  for (const surface of ["tty", "code", "gui", "web"]) {
+    assert.deepEqual(parseCanonicalTabUrl(`https://hk-loom2.tail1234.ts.net/hexokit/12#${surface}`), {
+      origin: "https://hk-loom2.tail1234.ts.net",
+      server: "hexokit",
+      windowId: "@12",
+      path: `/hexokit/12#${surface}`,
+    });
+  }
+  assert.deepEqual(parseCanonicalTabUrl("https://hk-loom2.tail1234.ts.net/hexokit/12#web/2"), {
+    origin: "https://hk-loom2.tail1234.ts.net",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12#web/2",
+  });
+  assert.deepEqual(parseCanonicalTabUrl("https://hk-loom2.tail1234.ts.net/hexokit/12#web/02"), {
+    origin: "https://hk-loom2.tail1234.ts.net",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12#web/2",
+  });
+  assert.deepEqual(parseCanonicalTabUrl("http://127.0.0.1:6123/hexokit/@12#web/16"), {
+    origin: "http://127.0.0.1:6123",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12#web/16",
   });
 });
 
@@ -143,6 +169,15 @@ test("parseCanonicalTabUrl rejects malformed, query-bearing, and hostile tab URL
     "https://box.ts.net/hexokit/12#",
     "https://box.ts.net/hexokit/12#foo",
     "https://box.ts.net/hexokit/12#@12",
+    "https://box.ts.net/hexokit/12#2",
+    "https://box.ts.net/hexokit/12#web/0",
+    "https://box.ts.net/hexokit/12#web/17",
+    "https://box.ts.net/hexokit/12#web/+2",
+    "https://box.ts.net/hexokit/12#tty/1",
+    "https://box.ts.net/hexokit/12#code/1",
+    "https://box.ts.net/hexokit/12#gui/1",
+    "https://box.ts.net/hexokit/12#%7/web",
+    "https://box.ts.net/hexokit/12#tty/%7",
     "vscode://vscode-remote/ssh-remote+h/p",
   ];
   for (const input of bad) {
@@ -152,6 +187,8 @@ test("parseCanonicalTabUrl rejects malformed, query-bearing, and hostile tab URL
 
 test("validateOpenPath accepts safe relative paths and rejects unsafe targets", () => {
   assert.equal(validateOpenPath("/hexokit/12"), "/hexokit/12");
+  assert.equal(validateOpenPath("/hexokit/12#web/2"), "/hexokit/12#web/2");
+  assert.equal(validateOpenPath("/hexokit/12#%7"), "/hexokit/12#%7");
   assert.equal(validateOpenPath("/hexokit/12?tab=cron"), "/hexokit/12?tab=cron");
   assert.equal(validateOpenPath("/"), "/");
 
@@ -198,7 +235,11 @@ test("resolveHostTabDeeplink matches registered hosts by url or canonicalUrl (ac
 
   assert.deepEqual(
     resolveHostTabDeeplink("https://hk-loom1.tail1234.ts.net/hexokit/12#%7", list),
-    { hostId: "h1", path: "/hexokit/12" },
+    { hostId: "h1", path: "/hexokit/12#%7" },
+  );
+  assert.deepEqual(
+    resolveHostTabDeeplink("https://hk-loom1.tail1234.ts.net/hexokit/12#web/2", list),
+    { hostId: "h1", path: "/hexokit/12#web/2" },
   );
   assert.deepEqual(
     resolveHostTabDeeplink("https://hk-loom2.tail1234.ts.net/work/@5", list),

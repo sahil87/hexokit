@@ -1,0 +1,58 @@
+id: 6r4d
+name: 261215-6r4d-canonical-surface-urls-skill-address
+created: 2026-12-15T18:29:09Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 22
+    acceptance_completed: 22
+confidence:
+    certain: 6
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 86.4
+        reversibility: 88.6
+        competence: 92.1
+        disambiguation: 91.4
+stage_metrics:
+    intake: {started_at: "2026-12-15T18:29:09Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T18:31:20Z", first_started_at: "2026-12-15T18:29:09Z", active_s: 78}
+    apply: {started_at: "2026-12-15T19:37:06Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T19:42:45Z", first_started_at: "2026-12-15T18:31:20Z", active_s: 3407}
+    review: {started_at: "2026-12-15T19:42:45Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T19:47:04Z", first_started_at: "2026-12-15T19:22:28Z", active_s: 1137}
+    hydrate: {started_at: "2026-12-15T19:47:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:50:38Z", first_started_at: "2026-12-15T19:47:04Z", active_s: 214}
+    ship: {started_at: "2026-12-15T19:50:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:55:33Z", first_started_at: "2026-12-15T19:50:38Z", active_s: 295}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1427
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2686
+    deleted: 234
+    net: 2452
+    excluding:
+        added: 2028
+        deleted: 170
+        net: 1858
+    tests:
+        added: 933
+        deleted: 51
+        net: 882
+    computed_at: "2026-12-15T19:55:34Z"
+    computed_at_stage: ship
+summary: 'Canonical surface and web-tab URL fragments (#<surface>, #web/<n>), SPA auto-show arrival, tile surface copy links, POST select-pane, and xk skill address with 200/250 budgets'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:55:34Z

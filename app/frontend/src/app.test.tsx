@@ -2,7 +2,7 @@ import { clearPendingQuakeRequest } from "@/lib/quake-terminal";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
-import { StrictMode, useEffect, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -57,7 +57,7 @@ import {
   StandaloneSessionContextProvider,
 } from "@/contexts/session-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
-import { makeSession, makeWindow } from "@/test-utils/fixtures";
+import { makeSession, makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
 
 // `@/app` transitively imports terminal-client → @xterm/addon-unicode-graphemes,
 // whose import-time trie init is a documented CI flake ("Data error" — see
@@ -188,6 +188,7 @@ const apiSpies = vi.hoisted(() => ({
     Promise.resolve({ index: 1, existed: false, url: "https://example.com" }),
   ),
   selectWebTab: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
+  selectPane: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
 }));
 vi.mock("@/api/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/api/client")>();
@@ -205,6 +206,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
     addWebTab: (...args: unknown[]) => apiSpies.addWebTab(...args),
     selectWebTab: (...args: unknown[]) => apiSpies.selectWebTab(...args),
+    selectPane: (...args: unknown[]) => apiSpies.selectPane(...args),
     postSettings: ok,
   };
 });
@@ -3861,5 +3863,268 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
       expect(router.state.location.pathname).toBe("/srv/5");
     });
     expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("SPA surface/pane fragment arrival auto-show", () => {
+  function ArrivalHarness({
+    initialEntry,
+    windows,
+  }: {
+    initialEntry: string;
+    windows: ReturnType<typeof makeWindow>[];
+  }) {
+    function RootWrapper() {
+      const [tick, setTick] = useState(0);
+      const sessionsMap = useMemo(
+        () =>
+          new Map([
+            [
+              "srv",
+              [
+                makeSession({
+                  name: "alpha",
+                  windows: windows.map((w) => ({ ...w, name: tick > 0 ? `${w.name}-tick` : w.name })),
+                }),
+              ],
+            ],
+          ]),
+        [tick],
+      );
+      return (
+        <ThemeProvider>
+          <ToastProvider>
+            <InstanceAccentProvider>
+              <InstanceNameProvider>
+                <ChromeProvider>
+                  <ZenProvider>
+                    <FocusedTerminalProvider>
+                      <OptimisticProvider>
+                        <TopBarSlotProvider>
+                          <FocusedPaneProvider>
+                            <MetricsProvider value={null}>
+                              <HostMetricsProvider value={null}>
+                                <StandaloneSessionContextProvider
+                                  value={{
+                                    currentServer: null,
+                                    servers: [{ name: "srv", sessionCount: 1 }] as ServerInfo[],
+                                    serversLoaded: true,
+                                    sessionsByServer: sessionsMap,
+                                    isConnectedByServer: new Map([["srv", true]]),
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    data-testid="trigger-sse-tick"
+                                    onClick={() => setTick((n) => n + 1)}
+                                  />
+                                  <Outlet />
+                                </StandaloneSessionContextProvider>
+                              </HostMetricsProvider>
+                            </MetricsProvider>
+                          </FocusedPaneProvider>
+                        </TopBarSlotProvider>
+                      </OptimisticProvider>
+                    </FocusedTerminalProvider>
+                  </ZenProvider>
+                </ChromeProvider>
+              </InstanceNameProvider>
+            </InstanceAccentProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      );
+    }
+    const rootRoute = createRootRoute({
+      validateSearch: validateAppLayoutSearch,
+      component: RootWrapper,
+    });
+    const appLayoutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: "app-layout",
+      component: AppLayout,
+    });
+    const serverRoute = createRoute({
+      getParentRoute: () => appLayoutRoute,
+      path: "/$server",
+      component: ServerShell,
+    });
+    const terminalRoute = createRoute({
+      getParentRoute: () => serverRoute,
+      path: "/$window",
+      validateSearch: validateTerminalSearch,
+      params: {
+        parse: (params) => ({ window: urlSegmentToWindowId(params.window) }),
+        stringify: (params) => ({ window: windowIdToUrlSegment(params.window) }),
+      },
+    });
+    const routeTree = rootRoute.addChildren([
+      appLayoutRoute.addChildren([serverRoute.addChildren([terminalRoute])]),
+    ]);
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    });
+    return { router, rendered: render(<RouterProvider router={router} />) };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    apiSpies.setWindowOptions.mockClear();
+    apiSpies.selectWebTab.mockClear();
+    apiSpies.selectPane.mockClear();
+    apiSpies.selectWindow.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("auto-shows web surface, selects slot 2 on #web/2, clears hash via replaceState, and does not replay on SSE ticks", async () => {
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    ArrivalHarness({
+      initialEntry: "/srv/0#web/2",
+      windows: [
+        makeWindow({
+          windowId: "@0",
+          name: "main",
+          isActiveWindow: true,
+          layout: "tty",
+          webTabs: ["https://a.test", "https://b.test"],
+          webActive: 1,
+        }),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", {
+        "@rk_win_layout": "h(tty,web)",
+      });
+      expect(apiSpies.selectWebTab).toHaveBeenCalledWith("srv", "@0", 2);
+    });
+    expect(replaceSpy).toHaveBeenCalled();
+
+    // Subsequent SSE tick does not replay setWindowOptions or selectWebTab.
+    apiSpies.setWindowOptions.mockClear();
+    apiSpies.selectWebTab.mockClear();
+    fireEvent.click(screen.getByTestId("trigger-sse-tick"));
+    await act(async () => {});
+    expect(apiSpies.setWindowOptions).not.toHaveBeenCalled();
+    expect(apiSpies.selectWebTab).not.toHaveBeenCalled();
+  });
+
+  it("gracefully lands on web surface without erroring when #web/9 is out of range", async () => {
+    ArrivalHarness({
+      initialEntry: "/srv/0#web/9",
+      windows: [
+        makeWindow({
+          windowId: "@0",
+          name: "main",
+          isActiveWindow: true,
+          layout: "tty",
+          webTabs: ["https://a.test", "https://b.test"],
+          webActive: 1,
+        }),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", {
+        "@rk_win_layout": "h(tty,web)",
+      });
+    });
+    expect(apiSpies.selectWebTab).not.toHaveBeenCalled();
+  });
+
+  it("auto-shows code surface when available and skips unavailable gui surface", async () => {
+    ArrivalHarness({
+      initialEntry: "/srv/0#code",
+      windows: [
+        makeWindow({
+          windowId: "@0",
+          name: "main",
+          isActiveWindow: true,
+          layout: "tty",
+          gitRoot: "/repo",
+        }),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", {
+        "@rk_win_layout": "h(tty,code)",
+      });
+    });
+
+    cleanup();
+    apiSpies.setWindowOptions.mockClear();
+
+    // Unavailable gui surface (guiSignalMock.current is null) must not write @rk_win_layout.
+    ArrivalHarness({
+      initialEntry: "/srv/0#gui",
+      windows: [
+        makeWindow({
+          windowId: "@0",
+          name: "main",
+          isActiveWindow: true,
+          layout: "tty",
+        }),
+      ],
+    });
+
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+    expect(apiSpies.setWindowOptions).not.toHaveBeenCalled();
+  });
+
+  it("selects target pane via selectPane when arriving at #%8 on a multi-pane window", async () => {
+    ArrivalHarness({
+      initialEntry: "/srv/0#%8",
+      windows: [
+        makeWindowWithPanes({
+          windowId: "@0",
+          name: "main",
+          isActiveWindow: true,
+          layout: "tty",
+          panes: [
+            { paneId: "%7", paneIndex: 0, cwd: "/repo", command: "zsh", isActive: true },
+            { paneId: "%8", paneIndex: 1, cwd: "/repo", command: "zsh", isActive: false },
+          ],
+        }),
+      ],
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.selectPane).toHaveBeenCalledWith("srv", "@0", "%8");
+    });
+  });
+
+  it("writes rk-layout-zoom on mobile arrival to #web/2", async () => {
+    stubMatchMedia((q) => q === "(max-width: 639px)");
+    try {
+      ArrivalHarness({
+        initialEntry: "/srv/0#web/2",
+        windows: [
+          makeWindow({
+            windowId: "@0",
+            name: "main",
+            isActiveWindow: true,
+            layout: "tty",
+            webTabs: ["https://a.test", "https://b.test"],
+            webActive: 1,
+          }),
+        ],
+      });
+
+      await waitFor(() => {
+        expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", {
+          "@rk_win_layout": "h(tty,web)",
+        });
+        expect(localStorage.getItem("rk-layout-zoom:srv:@0")).toBe("web");
+        expect(apiSpies.selectWebTab).toHaveBeenCalledWith("srv", "@0", 2);
+      });
+    } finally {
+      stubMatchMedia(() => false);
+    }
   });
 });
