@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T06:16:09Z"}
+{"args":"Execute step H2 (Frontend: TabLauncherOverlay A2 MRU preset strip + searchable popover, Cmd+T/Cmd+D wiring, widened Row 2 gate, Cmd+K switch actions, unit + e2e + just demo PR evidence) of 26-12-16-mid-conversation-agent-switching.md","cmd":"fab-new","event":"command","ts":"2026-12-16T06:16:09Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T06:18:52Z"}
+{"action":"exit","duration_s":163,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T06:18:52Z"}
+{"delta":"-0.1","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-16T06:19:22Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T06:23:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T06:23:46Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"9435de64","rung":"pane","stage":"apply","ts":"2026-12-16T06:26:10Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-16T06:30:52Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-16T06:33:28Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-16T06:36:48Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-16T06:36:48Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-16T06:41:42Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-16T06:44:58Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-16T06:54:16Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-16T07:00:38Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-16T07:05:39Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-16T07:08:05Z"}
+{"action":"end","cli":"pi","duration_s":2524,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"9435de64","rung":"pane","stage":"apply","state":"done","ts":"2026-12-16T07:08:14Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2683,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T07:08:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T07:08:29Z"}

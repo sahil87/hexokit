@@ -166,7 +166,41 @@ describe("API client", () => {
     const params = new URLSearchParams(gotSearch);
     expect(params.get("where")).toBe("worktree");
     expect(params.get("detached")).toBe("true");
+    expect(params.get("agent_preset")).toBeNull();
     expect(params.get("server")).toBe("work");
+  });
+
+  it("forkWindow(..., agentPreset) appends agent_preset when non-empty and returns transfer metadata", async () => {
+    const searches: string[] = [];
+    mswServer.use(
+      http.post("/api/windows/:id/fork", ({ request }) => {
+        searches.push(new URL(request.url).search);
+        return HttpResponse.json({
+          server: "work",
+          session: "dev",
+          window: "w-codex",
+          windowId: "@10",
+          worktreePath: "/tmp/wt",
+          mode: "canonical",
+          targetCli: "codex",
+        });
+      }),
+    );
+    const res = await forkWindow("work", "@7", "worktree", false, "codex");
+    expect(res).toEqual({
+      server: "work",
+      session: "dev",
+      window: "w-codex",
+      windowId: "@10",
+      worktreePath: "/tmp/wt",
+      mode: "canonical",
+      targetCli: "codex",
+    });
+    expect(new URLSearchParams(searches[0]).get("agent_preset")).toBe("codex");
+    expect(new URLSearchParams(searches[0]).get("where")).toBe("worktree");
+
+    await forkWindow("work", "@7", "checkout", false, "");
+    expect(new URLSearchParams(searches[1]).get("agent_preset")).toBeNull();
   });
 
   it("getOpenApps returns the registry array", async () => {
@@ -1203,10 +1237,24 @@ describe("POST verb migration + /options contract", () => {
   it("getGigPresets GETs /api/gig/presets and returns the installed and not-installed documents as sent", async () => {
     const installed = {
       installed: true,
-      presets: [{ name: "claude", source: "shipped", description: "d", default: true }],
+      presets: [
+        {
+          name: "claude",
+          source: "shipped",
+          description: "d",
+          default: true,
+          session: { cli: "claude", model: "opus", effort: "high" },
+        },
+      ],
       machine_default: "claude",
       roles: [{ name: "session", source: "shipped", by: [], about: "" }],
-      clis: [{ name: "claude", source: "shipped", can: { run: true, effort: ["low"], resume: true, native: true } }],
+      clis: [
+        {
+          name: "claude",
+          source: "shipped",
+          can: { run: true, effort: ["low"], resume: true, fork: true, export: true, import: true, native: true },
+        },
+      ],
     };
     let installedFlag = true;
     mswServer.use(http.get("/api/gig/presets", () => HttpResponse.json(installedFlag ? installed : { installed: false })));

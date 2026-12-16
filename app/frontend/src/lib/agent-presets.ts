@@ -1,10 +1,11 @@
-import { getGigPresets, getRiffPresets, type FabAgentPreset } from "@/api/client";
+import { getGigPresets, getRiffPresets, type FabAgentPreset, type GigCli } from "@/api/client";
 
 /** The reserved agent-preset name: "no preset here, even the machine default". */
 export const NO_AGENT_PRESET = "none";
 
 export type MachineAgentPresetInfo = {
   presets?: FabAgentPreset[];
+  clis?: GigCli[];
   machineDefault?: string;
 };
 
@@ -82,7 +83,13 @@ export function loadMachineAgentPresetInfo(): Promise<MachineAgentPresetInfo> {
     .then((doc): MachineAgentPresetInfo => {
       if (!doc.installed) return {};
       return {
-        presets: doc.presets.map((p) => ({ name: p.name, description: p.description, source: p.source })),
+        presets: doc.presets.map((p) => ({
+          name: p.name,
+          description: p.description,
+          source: p.source,
+          ...(p.session ? { session: p.session } : {}),
+        })),
+        clis: doc.clis,
         machineDefault: doc.machine_default.length > 0 ? doc.machine_default : undefined,
       };
     })

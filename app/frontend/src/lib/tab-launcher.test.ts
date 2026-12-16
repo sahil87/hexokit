@@ -1,17 +1,24 @@
 import { describe, it, expect } from "vitest";
+import type { FabAgentPreset, GigCli } from "@/api/client";
 import {
   TAB_LAUNCHER_HOLD_MS,
   TAB_LAUNCHER_OPTIONS,
   TAB_LAUNCHER_TAP_GRACE_MS,
+  badgeForOption,
+  buildCliCapsMap,
   computeSplitPreview,
   disabledReasonForOption,
   findParentSplitDir,
+  formatPresetSession,
   initialMatrixSelection,
   moveMatrixSelection,
   optionAt,
   optionByKey,
   radialPiePath,
+  resolveTransferMode,
+  shortModelName,
   subtitleForOption,
+  titleForOption,
   type TabLauncherContext,
 } from "./tab-launcher";
 import type { Layout } from "./surface-layout";
@@ -156,5 +163,202 @@ describe("tab-launcher model", () => {
     expect(threeQuarters).toContain("A 30 30 0 1 1");
     const full = radialPiePath(1, 38, 38, 30);
     expect(full).toContain("A 30 30 0 1 1 38 68 A 30 30 0 1 1 38 8 Z");
+  });
+
+  it("resolves CLI capabilities and transfer fidelity modes", () => {
+    const clis: GigCli[] = [
+      {
+        name: "claude",
+        source: "shipped",
+        can: { run: true, resume: true, fork: true, export: true, import: true, native: true },
+      },
+      {
+        name: "codex",
+        source: "shipped",
+        can: { run: true, resume: false, fork: true, export: true, import: true, native: false },
+      },
+      {
+        name: "agy",
+        source: "shipped",
+        can: { run: true, resume: false, fork: false, export: true, import: false, native: false },
+      },
+      {
+        name: "gemini",
+        source: "shipped",
+        can: { run: true, resume: false, fork: false, export: false, import: false, native: false },
+      },
+    ];
+    const caps = buildCliCapsMap(clis);
+
+    expect(resolveTransferMode("claude", "claude", caps)).toBe("native");
+    expect(resolveTransferMode("claude", "codex", caps)).toBe("canonical");
+    expect(resolveTransferMode("claude", "agy", caps)).toBe("prompt");
+    expect(resolveTransferMode("agy", "codex", caps)).toBe("canonical");
+    expect(resolveTransferMode("agy", "agy", caps)).toBe("prompt");
+    expect(resolveTransferMode("gemini", "codex", caps)).toBeNull();
+    expect(resolveTransferMode("claude", "unknown-cli", caps)).toBeNull();
+    expect(resolveTransferMode(undefined, "codex", caps)).toBeNull();
+  });
+
+  it("widens Row 2 gate for canExport and separates Auto vs explicit preset failure copy", () => {
+    const forkHere = optionAt(0, 2)!;
+    const forkWt = optionAt(1, 2)!;
+    const codexPreset: FabAgentPreset = {
+      name: "codex",
+      source: "shipped",
+      session: { cli: "codex", model: "gpt-6.3-astra", effort: "high" },
+    };
+
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: false,
+        canExport: true,
+        splitAvailable: true,
+        agentProvider: "agy",
+      }),
+    ).toBeNull();
+    expect(
+      disabledReasonForOption(forkWt, {
+        inGitRepo: true,
+        canFork: false,
+        canExport: true,
+        splitAvailable: true,
+        agentProvider: "agy",
+        selectedPreset: codexPreset,
+      }),
+    ).toBeNull();
+
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: false,
+        canExport: false,
+        splitAvailable: true,
+        agentProvider: "gemini",
+      }),
+    ).toBe("gemini cannot fork");
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: false,
+        canExport: false,
+        splitAvailable: true,
+        agentProvider: "gemini",
+        selectedPreset: codexPreset,
+      }),
+    ).toBe("gemini cannot export");
+
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: true,
+        canExport: false,
+        splitAvailable: true,
+        agentProvider: "claude",
+      }),
+    ).toBeNull();
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: true,
+        canExport: false,
+        splitAvailable: true,
+        agentProvider: "claude",
+        selectedPreset: codexPreset,
+      }),
+    ).toBe("claude cannot export");
+  });
+
+  it("computes shortModelName, formatPresetSession, dynamic Row 1/2 titles, subtitles, and badges", () => {
+    expect(shortModelName("google-vertex/gemini-4-neon")).toBe("gemini-4-neon");
+    expect(shortModelName("opus")).toBe("opus");
+    expect(shortModelName("")).toBe("");
+
+    const inherited: FabAgentPreset = {
+      name: "opus-codex-kimi",
+      source: "user",
+      session: { cli: "claude", model: "opus", effort: "high" },
+    };
+    const sameCliPreset: FabAgentPreset = {
+      name: "fable-codex-kimi",
+      source: "user",
+      session: { cli: "claude", model: "claude-fable-5-2", effort: "high" },
+    };
+    const crossCliPreset: FabAgentPreset = {
+      name: "pi-gemini",
+      source: "shipped",
+      session: { cli: "pi", model: "google-vertex/gemini-4-neon", effort: "high" },
+    };
+    const agyPreset: FabAgentPreset = {
+      name: "antigravity",
+      source: "shipped",
+      session: { cli: "agy", model: "gemini-4-neon", effort: "high" },
+    };
+    expect(formatPresetSession(crossCliPreset)).toBe("gemini-4-neon · high");
+    expect(formatPresetSession({ name: "bare", source: "user" })).toBe("");
+
+    const caps = buildCliCapsMap([
+      { name: "claude", source: "shipped", can: { run: true, resume: true, fork: true, export: true, import: true, native: true } },
+      { name: "pi", source: "shipped", can: { run: true, resume: true, fork: true, export: true, import: true, native: false } },
+      { name: "agy", source: "shipped", can: { run: true, resume: false, fork: false, export: true, import: false, native: false } },
+    ]);
+
+    const termHere = optionAt(0, 0)!;
+    const agentHere = optionAt(0, 1)!;
+    const agentWt = optionAt(1, 1)!;
+    const forkHere = optionAt(0, 2)!;
+    const forkWt = optionAt(1, 2)!;
+
+    const autoCtx: TabLauncherContext = {
+      inGitRepo: true,
+      canFork: true,
+      canExport: true,
+      splitAvailable: true,
+      agentProvider: "claude",
+      selectedPreset: null,
+      inheritedPreset: inherited,
+      cliCaps: caps,
+    };
+    expect(titleForOption(termHere, autoCtx)).toBe("Start new terminal");
+    expect(titleForOption(agentHere, autoCtx)).toBe("Start new agent");
+    expect(subtitleForOption(agentHere, autoCtx)).toBe("claude · opus · high");
+    expect(subtitleForOption(agentWt, autoCtx)).toBe("Worktree · claude · opus");
+    expect(titleForOption(forkHere, autoCtx)).toBe("Fork claude chat");
+    expect(badgeForOption(forkHere, autoCtx)).toBe("native");
+    expect(badgeForOption(agentHere, autoCtx)).toBeNull();
+
+    const agyAutoCtx: TabLauncherContext = {
+      inGitRepo: true,
+      canFork: false,
+      canExport: true,
+      splitAvailable: true,
+      agentProvider: "agy",
+      selectedPreset: null,
+      inheritedPreset: inherited,
+      cliCaps: caps,
+    };
+    expect(subtitleForOption(forkHere, agyAutoCtx)).toBe("Copy agy chat here");
+    expect(subtitleForOption(forkWt, agyAutoCtx)).toBe("Fresh worktree + agy chat");
+    expect(badgeForOption(forkHere, agyAutoCtx)).toBe("prompt");
+
+    const sameCtx: TabLauncherContext = { ...autoCtx, selectedPreset: sameCliPreset };
+    expect(titleForOption(agentHere, sameCtx)).toBe("Start fable-codex-kimi");
+    expect(subtitleForOption(agentHere, sameCtx)).toBe("claude · claude-fable-5-2 · high");
+    expect(titleForOption(forkHere, sameCtx)).toBe("Fork → fable-codex-kimi");
+    expect(subtitleForOption(forkHere, sameCtx)).toBe("claude · claude-fable-5-2 · high");
+    expect(subtitleForOption(forkWt, sameCtx)).toBe("Worktree · claude-fable-5-2");
+    expect(badgeForOption(forkHere, sameCtx)).toBe("native");
+
+    const crossCtx: TabLauncherContext = { ...autoCtx, selectedPreset: crossCliPreset };
+    expect(titleForOption(agentWt, crossCtx)).toBe("Start pi-gemini");
+    expect(subtitleForOption(agentWt, crossCtx)).toBe("Worktree · pi · gemini-4-neon");
+    expect(titleForOption(forkHere, crossCtx)).toBe("Switch → pi-gemini");
+    expect(subtitleForOption(forkHere, crossCtx)).toBe("claude → pi");
+    expect(subtitleForOption(forkWt, crossCtx)).toBe("Worktree · claude → pi");
+    expect(badgeForOption(forkHere, crossCtx)).toBe("canonical");
+
+    const promptCtx: TabLauncherContext = { ...autoCtx, selectedPreset: agyPreset };
+    expect(badgeForOption(forkWt, promptCtx)).toBe("prompt");
   });
 });

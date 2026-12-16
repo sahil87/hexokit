@@ -1,0 +1,54 @@
+id: w1sa
+name: 261216-w1sa-agent-switch-launcher-ui
+created: 2026-12-16T06:16:09Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 20
+    acceptance_completed: 0
+confidence:
+    certain: 6
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 85.7
+        reversibility: 90.0
+        competence: 90.0
+        disambiguation: 86.4
+stage_metrics:
+    intake: {started_at: "2026-12-16T06:16:09Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T06:23:46Z", first_started_at: "2026-12-16T06:16:09Z", active_s: 163}
+    apply: {started_at: "2026-12-16T06:23:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T07:08:29Z", first_started_at: "2026-12-16T06:23:46Z", active_s: 2683}
+    review: {started_at: "2026-12-16T07:08:29Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T07:08:29Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2060
+    deleted: 133
+    net: 1927
+    excluding:
+        added: 1348
+        deleted: 90
+        net: 1258
+    tests:
+        added: 798
+        deleted: 21
+        net: 777
+    computed_at: "2026-12-16T07:08:29Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T07:08:29Z
