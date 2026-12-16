@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-16T18:17:47Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T18:22:53Z", first_started_at: "2026-12-16T18:17:47Z", active_s: 133}
     apply: {started_at: "2026-12-16T18:47:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:54:13Z", first_started_at: "2026-12-16T18:22:53Z", active_s: 1246}
     review: {started_at: "2026-12-16T18:54:13Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:56:56Z", first_started_at: "2026-12-16T18:36:40Z", active_s: 797}
-    hydrate: {started_at: "2026-12-16T18:56:56Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T18:56:56Z"}
+    hydrate: {started_at: "2026-12-16T18:56:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:58:37Z", first_started_at: "2026-12-16T18:56:56Z", active_s: 101}
+    ship: {started_at: "2026-12-16T18:58:37Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T18:58:37Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1991
+    added: 2226
     deleted: 61
-    net: 1930
+    net: 2165
     excluding:
-        added: 1592
+        added: 1808
         deleted: 61
-        net: 1531
+        net: 1747
     tests:
-        added: 728
+        added: 920
         deleted: 31
-        net: 697
-    computed_at: "2026-12-16T18:54:13Z"
-    computed_at_stage: apply
+        net: 889
+    computed_at: "2026-12-16T18:58:37Z"
+    computed_at_stage: hydrate
+summary: Collapse FetchSessions to 4 server-wide tmux -a queries and add daemon-opt-in persistent per-server tmux -C command pipe with subprocess fallback
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T18:56:56Z
+last_updated: 2026-12-16T18:58:37Z
