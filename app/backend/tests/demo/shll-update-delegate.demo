@@ -1,0 +1,6 @@
+# xk update help exposes --post-swap, --allow-major, and --skip-brew-update.
+hexokit update --help
+# Dev/unmanaged build reports shll/Homebrew guidance and exits 0.
+hexokit update
+# --post-swap skips CLI download/delegation and exits 0 when no daemon or desktop app is running.
+hexokit update --post-swap

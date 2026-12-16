@@ -359,8 +359,8 @@ var daemonWarnWriter io.Writer = os.Stderr
 // deterministic hint in tests.
 //
 // A present tmux additionally gets the version floor check: below floor
-// prints one warning and continues (warn-don't-block — only remote tunnels
-// hard-require ≥ 3.4); unknown versions neither warn nor block.
+// prints one warning and continues (warn-don't-block, floor >= 3.8); unknown
+// versions neither warn nor block.
 func checkTmuxPresent() error {
 	if _, err := daemonTmuxLookPath("tmux"); err != nil {
 		return fmt.Errorf("tmux not found on PATH — the HexoKit daemon runs inside a tmux session; %s (or run `xk doctor` for a full dependency check)",

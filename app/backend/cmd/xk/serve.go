@@ -59,16 +59,16 @@ func newBootID() string {
 	return hex.EncodeToString(b)
 }
 
-// resolveBrewInstalled reports whether this daemon binary is a Homebrew install,
-// computed ONCE at startup (resolve the self path, test the Cellar marker).
-// Best-effort: a resolve failure reports false (the palette's brew-gated
-// force-update entry simply stays hidden, which is safe).
-func resolveBrewInstalled() bool {
-	selfPath, err := selfpath.Resolve()
+// resolveManagedInstalled reports whether this daemon binary is a managed
+// install (shll direct install or Homebrew Cellar keg), computed ONCE at
+// startup. Best-effort: a resolve failure reports false (launcher repair and
+// self-update matching stay safely off).
+func resolveManagedInstalled() bool {
+	selfPath, err := serveResolveSelf()
 	if err != nil {
 		return false
 	}
-	return selfpath.IsBrewInstalled(selfPath)
+	return selfpath.IsManagedInstalled(selfPath)
 }
 
 type announcedTelemetryNotice struct{ store *announce.Store }
@@ -338,14 +338,14 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		if err != nil {
 			return fmt.Errorf("ensuring tmux config: %w", err)
 		}
-		// Brew detection is computed once for the whole startup; the launcher
-		// re-point runs only on a brew daemon (a dev-worktree or e2e-rig serve
-		// must never re-point the machine's hooks at a throwaway build). It runs
-		// BEFORE the optional reload sweep below: the sweep can take up to 30 s,
-		// and code-server bridge actions exec RK_BIN with no fallback, so a stale
-		// launcher must be repaired first.
-		selfBrew := resolveBrewInstalled()
-		repointLauncher(selfBrew)
+		// Managed-install detection (shll or Homebrew) is computed once for the
+		// whole startup; the launcher re-point runs only on a managed daemon (a
+		// dev-worktree or e2e-rig serve must never re-point the machine's hooks
+		// at a throwaway build). It runs BEFORE the optional reload sweep below:
+		// the sweep can take up to 30 s, and code-server bridge actions exec
+		// RK_BIN with no fallback, so a stale launcher must be repaired first.
+		selfManaged := resolveManagedInstalled()
+		repointLauncher(selfManaged)
 		if refreshed {
 			sweepCtx, sweepCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			tmux.RefreshSweep(sweepCtx)
@@ -440,13 +440,13 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		// `event: update-available`. Both surfaces drive the web UI's update chip
 		// and the post-restart auto-reload. The checker suppresses itself for the
 		// "dev" sentinel / unparseable versions and is bound to the serve context.
-		apiServer.SetVersion(version, newBootID(), selfBrew, started, cfg.Port)
+		apiServer.SetVersion(version, newBootID(), selfManaged, started, cfg.Port)
 		if path, err := apphome.AnnouncementsPath(); err != nil {
 			logger.Warn("announcements state path unavailable", "error", err)
 		} else {
 			apiServer.SetAnnouncements(announce.NewStore(path, announce.Registry()))
 		}
-		updateChecker := updatecheck.New(version, selfBrew)
+		updateChecker := updatecheck.New(version, selfManaged)
 		updateChecker.OnQualify = apiServer.WireUpdateAvailableBroadcast()
 		updateChecker.Start(ctx)
 		apiServer.SetUpdateChecker(updateChecker)

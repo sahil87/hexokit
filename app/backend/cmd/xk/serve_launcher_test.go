@@ -102,3 +102,27 @@ func TestRepointLauncherStaleRepoints(t *testing.T) {
 		t.Errorf("replace called with (%q, %q), want (/cellar/rk, /h/.local/share/rk/bin/run-kit)", st.replaceTarget, st.replaceLink)
 	}
 }
+
+func TestResolveManagedInstalled(t *testing.T) {
+	cases := []struct {
+		name     string
+		resolved string
+		err      error
+		want     bool
+	}{
+		{"shll libexec", "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil, true},
+		{"shll bin", "/home/u/.local/share/shll/bin/hexokit", nil, true},
+		{"brew cellar", "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, true},
+		{"dev build", "/home/u/code/hexokit/dist/hexokit", nil, false},
+		{"resolve error", "", os.ErrNotExist, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &serveLauncherSeams{resolved: tc.resolved, resolveErr: tc.err}
+			stubServeLauncherSeams(t, st)
+			if got := resolveManagedInstalled(); got != tc.want {
+				t.Errorf("resolveManagedInstalled(%q) = %v, want %v", tc.resolved, got, tc.want)
+			}
+		})
+	}
+}

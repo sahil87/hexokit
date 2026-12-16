@@ -1,11 +1,11 @@
 package tmux
 
-// The tmux version floor and its probe/parse helpers. The floor exists
-// because below 3.4 tmux shell-joins multi-argument shell-commands instead of
-// exec'ing them as argv — the remote-tunnels path would interpolate remote
-// host input through a shell (Constitution §I). The floor is the single
-// source of truth consumed by the daemon-start warning, the `rk serve`
-// startup warning, the doctor tmux note, and the remote-tunnels gate.
+// The tmux version floor and its probe/parse helpers. HexoKit 4.0 standardizes
+// on tmux >= 3.8 across hosts to eliminate minor-version drift across 3.4-3.7
+// (and preserve argv-exec safety introduced in 3.4); shll provisions a managed
+// static tmux >= 3.8 binary when the host binary is absent or older. The floor
+// is the single source of truth consumed by the daemon-start warning, the
+// `xk serve` startup warning, and the doctor tmux note.
 
 import (
 	"context"
@@ -15,13 +15,12 @@ import (
 )
 
 const (
-	// FloorMajor/FloorMinor name the minimum supported tmux version (3.4).
-	// Comparison is >= everywhere: exactly 3.4 passes silently (Ubuntu 24.04
-	// ships exactly 3.4 and must not be nagged).
+	// FloorMajor/FloorMinor name the minimum supported tmux version (3.8).
+	// Comparison is >= everywhere: exactly 3.8 (and 3.8a) passes silently.
 	FloorMajor = 3
-	FloorMinor = 4
+	FloorMinor = 8
 	// FloorString is the floor rendered for user-facing messages.
-	FloorString = "3.4"
+	FloorString = "3.8"
 )
 
 // versionTokenPattern matches a release version token: `3.2a`, `3.4` — a
@@ -43,7 +42,7 @@ type Version struct {
 }
 
 // BelowFloor reports whether the version is strictly below the supported
-// floor. The comparison is >= against the floor: exactly 3.4 is NOT below.
+// floor. The comparison is >= against the floor: exactly 3.8 is NOT below.
 func (v Version) BelowFloor() bool {
 	return v.Major < FloorMajor || (v.Major == FloorMajor && v.Minor < FloorMinor)
 }

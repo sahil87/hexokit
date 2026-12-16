@@ -14,6 +14,9 @@ func TestStableForMapsCellarPathToBrewPrefixSymlink(t *testing.T) {
 		{"macos hexokit cellar", "/opt/homebrew/Cellar/hexokit/3.20.22/bin/hexokit", "/opt/homebrew/bin/hexokit"},
 		{"linuxbrew legacy run-kit cellar", "/home/linuxbrew/.linuxbrew/Cellar/run-kit/3.19.42/bin/run-kit", "/home/linuxbrew/.linuxbrew/bin/run-kit"},
 		{"macos legacy run-kit cellar", "/opt/homebrew/Cellar/run-kit/0.5.3/bin/run-kit", "/opt/homebrew/bin/run-kit"},
+		{"shll default libexec", "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", "/home/u/.local/share/shll/bin/hexokit"},
+		{"shll custom SHLL_HOME libexec", "/tmp/custom-shll/libexec/hexokit/4.0.0/hexokit", "/tmp/custom-shll/bin/hexokit"},
+		{"shll bin direct", "/home/u/.local/share/shll/bin/hexokit", "/home/u/.local/share/shll/bin/hexokit"},
 		{"usr local rk", "/usr/local/bin/rk", "/usr/local/bin/rk"},
 		{"go bin rk", "/home/u/go/bin/rk", "/home/u/go/bin/rk"},
 		{"empty", "", ""},
@@ -22,6 +25,56 @@ func TestStableForMapsCellarPathToBrewPrefixSymlink(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := StableFor(tc.in); got != tc.want {
 				t.Errorf("StableFor(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsShllInstalledAndRoot(t *testing.T) {
+	cases := []struct {
+		name     string
+		in       string
+		wantOK   bool
+		wantRoot string
+	}{
+		{"default libexec", "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", true, "/home/u/.local/share/shll"},
+		{"custom SHLL_HOME libexec", "/tmp/test-shll/libexec/hexokit/4.0.0/hexokit", true, "/tmp/test-shll"},
+		{"legacy run-kit libexec", "/home/u/.local/share/shll/libexec/run-kit/4.0.0/run-kit", true, "/home/u/.local/share/shll"},
+		{"shll bin direct", "/home/u/.local/share/shll/bin/hexokit", true, "/home/u/.local/share/shll"},
+		{"rootless libexec rejected", "/libexec/hexokit/4.0.0/hexokit", false, ""},
+		{"brew cellar", "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", false, ""},
+		{"dev build", "/home/u/code/hexokit/dist/hexokit", false, ""},
+		{"empty", "", false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsShllInstalled(tc.in); got != tc.wantOK {
+				t.Errorf("IsShllInstalled(%q) = %v, want %v", tc.in, got, tc.wantOK)
+			}
+			root, ok := ShllRootFor(tc.in)
+			if ok != tc.wantOK || root != tc.wantRoot {
+				t.Errorf("ShllRootFor(%q) = (%q, %v), want (%q, %v)", tc.in, root, ok, tc.wantRoot, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestIsManagedInstalled(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{"shll libexec", "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", true},
+		{"shll bin", "/home/u/.local/share/shll/bin/hexokit", true},
+		{"brew cellar", "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", true},
+		{"dev build", "/home/u/code/hexokit/dist/hexokit", false},
+		{"empty", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsManagedInstalled(tc.in); got != tc.want {
+				t.Errorf("IsManagedInstalled(%q) = %v, want %v", tc.in, got, tc.want)
 			}
 		})
 	}

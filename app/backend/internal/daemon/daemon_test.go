@@ -350,14 +350,14 @@ func captureWarnWriter(t *testing.T) *bytes.Buffer {
 
 func TestCheckTmuxPresent_BelowFloorWarnsOnceAndContinues(t *testing.T) {
 	stubTmuxLookPath(t, "tmux")
-	stubTmuxVersion(t, tmux.Version{Major: 3, Minor: 2, Raw: "3.2a"}, true)
+	stubTmuxVersion(t, tmux.Version{Major: 3, Minor: 7, Raw: "3.7"}, true)
 	buf := captureWarnWriter(t)
 
 	// The warning is not a gate: below floor, the precheck still passes.
 	if err := checkTmuxPresent(); err != nil {
 		t.Fatalf("checkTmuxPresent below floor = %v, want nil (warn-don't-block)", err)
 	}
-	want := tmux.UpgradeHint(runtime.GOOS, daemonTmuxLookPath, "3.2a")
+	want := tmux.UpgradeHint(runtime.GOOS, daemonTmuxLookPath, "3.7")
 	got := strings.TrimSpace(buf.String())
 	if got != want {
 		t.Errorf("warning = %q, want exactly %q", got, want)
@@ -370,9 +370,10 @@ func TestCheckTmuxPresent_AtFloorAndUnknownStaySilent(t *testing.T) {
 		v     tmux.Version
 		known bool
 	}{
-		// Exactly 3.4 passes silently — the >= comparison is load-bearing.
-		{"at floor", tmux.Version{Major: 3, Minor: 4, Raw: "3.4"}, true},
-		{"above floor", tmux.Version{Major: 3, Minor: 6, Raw: "3.6a"}, true},
+		// Exactly 3.8 (and 3.8a) passes silently — >= comparison.
+		{"at floor", tmux.Version{Major: 3, Minor: 8, Raw: "3.8"}, true},
+		{"at floor with suffix", tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}, true},
+		{"above floor", tmux.Version{Major: 3, Minor: 9, Raw: "3.9"}, true},
 		{"unknown", tmux.Version{}, false},
 	}
 	for _, tc := range cases {
@@ -415,20 +416,32 @@ func TestStart_TmuxMissingFailsFastWithHint(t *testing.T) {
 	}
 }
 
-func TestStart_TmuxMissingHintIsPackageManagerAware(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("package-manager probe is linux-only")
+func TestStart_TmuxMissingHintUsesShll(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("shll hint is darwin/linux-only")
 	}
-	stubTmuxLookPath(t, "apt-get")
-
-	err := Start()
-	if err == nil {
-		t.Fatal("Start with tmux missing should return error")
-	}
-	want := "install with: sudo apt-get install tmux"
-	if !strings.Contains(err.Error(), want) {
-		t.Errorf("error = %q, want it to contain %q", err, want)
-	}
+	t.Run("shll on PATH", func(t *testing.T) {
+		stubTmuxLookPath(t, "shll")
+		err := Start()
+		if err == nil {
+			t.Fatal("Start with tmux missing should return error")
+		}
+		want := "install with: shll install"
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
+	})
+	t.Run("shll absent", func(t *testing.T) {
+		stubTmuxLookPath(t, "apt-get")
+		err := Start()
+		if err == nil {
+			t.Fatal("Start with tmux missing should return error")
+		}
+		want := "install with: curl -fsSL https://hexokit.com/install | sh"
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
+	})
 }
 
 func TestRestart_BinaryInvalidPath(t *testing.T) {

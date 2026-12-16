@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HexoKit 4.0: no Brew, fresh tmux 3.8, faster links.</title>
+  <meta name="description" content="Direct GitHub Release installs via shll, managed tmux 3.8+, fast Tailscale host linking with a terminal QR code, and layout snapshots to restore sessions.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: hexagon-headed HexoKit drops the old Brew barrel and hands off direct binaries, tmux 3.8, and a QR-ready link. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .hex-head { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.5; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .card-accent { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .crate { fill: color-mix(in srgb, var(--bn-fg) 5%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 2; stroke-dasharray: 5 4; stroke-linejoin: round; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .dot { fill: var(--bn-fg); }
+    .qr { fill: var(--bn-fg); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 12px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .lbl { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .lbl-accent { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .sub { font: 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .float { animation: lift 3.6s ease-in-out infinite; }
+    .pulse { animation: pulse 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+
+    @keyframes lift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a hexagon-headed HexoKit figure waves goodbye to a dashed Homebrew crate on the left and points to three cards on the right — direct shll binaries, managed tmux 3.8, and a fast Tailscale link QR card.">
+        <defs>
+          <filter id="rough-v4"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="40"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.1"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-v4)">
+          <path class="ink-soft" d="M12 182 Q165 179 315 182 T608 181"></path>
+
+          <!-- retired Homebrew crate on the far left -->
+          <rect class="crate" x="22" y="122" width="76" height="54" rx="5"></rect>
+          <path class="ink-soft" d="M28 128 L92 170 M92 128 L28 170"></path>
+
+          <!-- hexagon-headed HexoKit figure -->
+          <polygon class="hex-head" points="146,66 160,74 160,90 146,98 132,90 132,74"></polygon>
+          <circle class="dot" cx="141" cy="81" r="2"></circle><circle class="dot" cx="151" cy="81" r="2"></circle>
+          <path class="ink" d="M146 98 L146 142 M146 142 L134 178 M146 142 L158 178 M146 112 L116 124 M146 112 L182 104"></path>
+
+          <!-- arrow to the three v4 pillars -->
+          <path class="arrow" d="M192 104 H222 M214 97 L224 104 L214 111"></path>
+
+          <!-- card 1: direct shll binaries -->
+          <g class="float">
+            <rect class="card" x="234" y="44" width="114" height="122" rx="6"></rect>
+            <path class="ink-soft" d="M248 92 H334 M248 110 H322 M248 128 H334"></path>
+          </g>
+
+          <!-- card 2: managed tmux 3.8 -->
+          <g class="pulse">
+            <rect class="card-accent" x="362" y="44" width="114" height="122" rx="6"></rect>
+            <path class="arrow" d="M378 96 H460 M419 96 V148"></path>
+          </g>
+
+          <!-- card 3: fast host link + QR -->
+          <rect class="card" x="490" y="44" width="114" height="122" rx="6"></rect>
+          <rect class="ink-soft" x="525" y="76" width="44" height="44" rx="2"></rect>
+        </g>
+
+        <!-- crisp QR pixels and labels outside the wobble filter -->
+        <rect class="qr" x="530" y="81" width="10" height="10"></rect>
+        <rect class="qr" x="554" y="81" width="10" height="10"></rect>
+        <rect class="qr" x="530" y="105" width="10" height="10"></rect>
+        <rect class="qr" x="544" y="95" width="6" height="6"></rect>
+        <rect class="qr" x="555" y="106" width="8" height="8"></rect>
+
+        <text class="sub" x="60" y="153">brew</text>
+
+        <text class="lbl" x="291" y="68">shll update</text>
+        <text class="sub" x="291" y="152">SHA256 + swap</text>
+
+        <text class="lbl-accent" x="419" y="68">tmux 3.8+</text>
+        <text class="sub" x="419" y="156">managed static</text>
+
+        <text class="lbl" x="547" y="68">fast link</text>
+        <text class="sub" x="547" y="140">URL + QR</text>
+        <text class="sub" x="547" y="155">in parallel</text>
+
+        <path class="bubble" d="M18 10 H240 Q248 10 248 18 V34 Q248 42 240 42 H158 L148 54 L146 42 H18 Q10 42 10 34 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="129" y="30" text-anchor="middle">v4.0: lighter, faster, one tmux</text>
+      </svg>
+    </div>
+    <h1>HexoKit 4.0: no Brew, fresh tmux 3.8, faster links.</h1>
+    <p>HexoKit 4.0 drops Homebrew from the install path, moves every host onto <code>tmux &gt;= 3.8</code>, and gets remote machines linked before your coffee cools.</p>
+    <ul class="items">
+      <li><span class="tooltag">shll</span><span><strong>Direct, Brew-free installs:</strong> <code>shll install</code> and <code>shll update</code> (shll 0.3.10+) fetch SHA256-verified GitHub Release binaries in parallel with atomic swaps into <code>~/.local/share/shll/bin</code>, and <code>xk update</code> delegates up to <code>shll update hexokit</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Managed tmux 3.8+:</strong> HexoKit now floors on <code>tmux 3.8</code> to end 3.4–3.7 drift across hosts; <code>shll</code> provisions a static <code>tmux 3.8</code> binary automatically with no <code>sudo</code> or Homebrew.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Fast host linking:</strong> <code>curl -fsSL https://hexokit.com/link | sh -s -- &lt;fqdn&gt;</code> prints the Tailscale login URL and a terminal QR code right away while installing the toolkit in parallel.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Restore after cycling:</strong> upgrading onto <code>tmux 3.8</code> cycles live sessions, and HexoKit snapshots workspaces beforehand — run <code>xk mux snapshot offers</code> or <code>xk mux snapshot restore</code> to bring windows back.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

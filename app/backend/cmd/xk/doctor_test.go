@@ -581,31 +581,31 @@ func TestTmuxVersionCheckNoteShapes(t *testing.T) {
 	}
 
 	t.Run("at or above floor carries the plain version", func(t *testing.T) {
-		stub(tmux.Version{Major: 3, Minor: 6, Raw: "3.6a"}, true)
+		stub(tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}, true)
 		c := tmuxVersionCheck()
 		if !c.OK {
 			t.Errorf("at-floor row must stay OK, got %+v", c)
 		}
-		if c.Note != "3.6a" {
-			t.Errorf("note = %q, want the plain version %q", c.Note, "3.6a")
+		if c.Note != "3.8a" {
+			t.Errorf("note = %q, want the plain version %q", c.Note, "3.8a")
 		}
 	})
 
 	t.Run("exactly the floor is not below", func(t *testing.T) {
-		stub(tmux.Version{Major: 3, Minor: 4, Raw: "3.4"}, true)
+		stub(tmux.Version{Major: 3, Minor: 8, Raw: "3.8"}, true)
 		c := tmuxVersionCheck()
-		if c.Note != "3.4" {
-			t.Errorf("note = %q, want %q (>= comparison is load-bearing)", c.Note, "3.4")
+		if c.Note != "3.8" {
+			t.Errorf("note = %q, want %q (>= comparison is load-bearing)", c.Note, "3.8")
 		}
 	})
 
 	t.Run("below floor is OK with the upgrade message", func(t *testing.T) {
-		stub(tmux.Version{Major: 3, Minor: 2, Raw: "3.2a"}, true)
+		stub(tmux.Version{Major: 3, Minor: 7, Raw: "3.7"}, true)
 		c := tmuxVersionCheck()
 		if !c.OK {
 			t.Errorf("below-floor row must stay OK (doctor is the detail view, not the gate), got %+v", c)
 		}
-		want := tmux.UpgradeHint(runtime.GOOS, exec.LookPath, "3.2a")
+		want := tmux.UpgradeHint(runtime.GOOS, exec.LookPath, "3.7")
 		if c.Note != want {
 			t.Errorf("note = %q, want the shared upgrade message %q", c.Note, want)
 		}
@@ -645,9 +645,9 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 		tmuxVersionProbe = func(context.Context) (tmux.Version, bool) { return v, known }
 		t.Cleanup(func() { tmuxVersionProbe = orig })
 	}
-	binary := tmux.Version{Major: 3, Minor: 6, Raw: "3.6a"}
+	binary := tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}
 	driftSentence := func(server, raw string) string {
-		return fmt.Sprintf("tmux 3.6a installed but running server %q is %s — restart your tmux server when convenient to pick it up (kills its sessions; pick a quiet moment)", server, raw)
+		return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — restart your tmux server when convenient to pick it up (kills its sessions; pick a quiet moment)", server, raw)
 	}
 
 	t.Run("older server appends the drift sentence after the plain version", func(t *testing.T) {
@@ -659,7 +659,7 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 		if !c.OK {
 			t.Errorf("drift must never fail the row, got %+v", c)
 		}
-		want := "3.6a; " + driftSentence("default", "3.2a")
+		want := "3.8a; " + driftSentence("default", "3.2a")
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
@@ -668,12 +668,12 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 	t.Run("only strictly-older servers drift in a mixed sweep", func(t *testing.T) {
 		stubBinary(binary, true)
 		stubDriftSeams(t, []string{"default", "rk-daemon", "rk-fresh"}, map[string]tmux.Version{
-			"default":   {Major: 3, Minor: 6, Raw: "3.6"}, // suffix-only difference — no drift
+			"default":   {Major: 3, Minor: 8, Raw: "3.8"}, // suffix-only difference — no drift
 			"rk-daemon": {Major: 3, Minor: 2, Raw: "3.2a"},
 			"rk-fresh":  {Major: 4, Minor: 0, Raw: "4.0"}, // server ahead — no drift
 		})
 		c := tmuxVersionCheck()
-		want := "3.6a; " + driftSentence("rk-daemon", "3.2a")
+		want := "3.8a; " + driftSentence("rk-daemon", "3.2a")
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
@@ -683,8 +683,8 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 		stubBinary(binary, true)
 		stubDriftSeams(t, []string{"default"}, nil)
 		c := tmuxVersionCheck()
-		if c.Note != "3.6a" {
-			t.Errorf("note = %q, want the plain version %q", c.Note, "3.6a")
+		if c.Note != "3.8a" {
+			t.Errorf("note = %q, want the plain version %q", c.Note, "3.8a")
 		}
 	})
 
@@ -695,7 +695,7 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 		tmuxServerList = func(context.Context) ([]string, error) { return nil, fmt.Errorf("socket dir unreadable") }
 		t.Cleanup(func() { tmuxServerList = origList })
 		c := tmuxVersionCheck()
-		if !c.OK || c.Note != "3.6a" {
+		if !c.OK || c.Note != "3.8a" {
 			t.Errorf("enumeration error must degrade to the base note, got %+v", c)
 		}
 	})
@@ -737,7 +737,7 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 func TestTmuxVersionCheckNoteSurvivesJSON(t *testing.T) {
 	orig := tmuxVersionProbe
 	tmuxVersionProbe = func(context.Context) (tmux.Version, bool) {
-		return tmux.Version{Major: 3, Minor: 6, Raw: "3.6a"}, true
+		return tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}, true
 	}
 	t.Cleanup(func() { tmuxVersionProbe = orig })
 	stubDriftSeams(t, nil, nil)
@@ -756,8 +756,8 @@ func TestTmuxVersionCheckNoteSurvivesJSON(t *testing.T) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Checks) != 1 || decoded.Checks[0].Note != "3.6a" || !decoded.Checks[0].OK {
-		t.Errorf("--json check = %+v, want ok:true with note %q", decoded.Checks, "3.6a")
+	if len(decoded.Checks) != 1 || decoded.Checks[0].Note != "3.8a" || !decoded.Checks[0].OK {
+		t.Errorf("--json check = %+v, want ok:true with note %q", decoded.Checks, "3.8a")
 	}
 }
 

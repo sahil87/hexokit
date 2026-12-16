@@ -16,14 +16,17 @@ func TestParseVersion(t *testing.T) {
 	}{
 		{"tmux 3.2a", true, 3, 2, "3.2a", true},
 		{"tmux 3.3a", true, 3, 3, "3.3a", true},
-		// Exactly 3.4 is NOT below the floor — the >= comparison is
-		// load-bearing (Ubuntu 24.04 ships exactly 3.4).
-		{"tmux 3.4", true, 3, 4, "3.4", false},
-		{"tmux 3.6a", true, 3, 6, "3.6a", false},
+		{"tmux 3.4", true, 3, 4, "3.4", true},
+		{"tmux 3.6a", true, 3, 6, "3.6a", true},
+		{"tmux 3.7", true, 3, 7, "3.7", true},
+		// Exactly 3.8 (and 3.8a) is NOT below the floor — >= comparison.
+		{"tmux 3.8", true, 3, 8, "3.8", false},
+		{"tmux 3.8a", true, 3, 8, "3.8a", false},
+		{"tmux 3.9", true, 3, 9, "3.9", false},
 		{"tmux 4.0", true, 4, 0, "4.0", false},
 		{"tmux 2.9a", true, 2, 9, "2.9a", true},
 		{"tmux 3.0", true, 3, 0, "3.0", true},
-		{"tmux 3.4\n", true, 3, 4, "3.4", false},
+		{"tmux 3.8\n", true, 3, 8, "3.8", false},
 		// Non-release shapes parse as unknown — never a warning, never a block.
 		{"tmux next-3.7", false, 0, 0, "", false},
 		{"tmux 3.2a-3ubuntu1", false, 0, 0, "", false},
