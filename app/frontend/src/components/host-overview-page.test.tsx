@@ -6,12 +6,19 @@ import { ThemeProvider } from "@/contexts/theme-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { TopBarSlotProvider } from "@/contexts/top-bar-slot-context";
 import { PaletteActionsProvider } from "@/contexts/palette-actions-context";
+import { OptimisticProvider } from "@/contexts/optimistic-context";
+import { ServerDialogsProvider } from "@/contexts/server-dialogs-context";
+import { NewSheetProvider } from "@/contexts/new-sheet-context";
+import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
+import { STATUS_BAR_EXPANDED_STORAGE_KEY } from "@/hooks/use-status-bar-expanded";
 import { stubMatchMedia } from "@/test-utils/match-media";
 
 // --- Router mock: capture navigate calls. ---
 const navigateMock = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigateMock,
+  useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: "/" } }),
 }));
 
 // --- API client mock. Partial (importActual) so the real theme-preference
@@ -21,12 +28,14 @@ vi.mock("@/api/client", async () => {
   const actual = await vi.importActual<typeof import("@/api/client")>("@/api/client");
   return {
     ...actual,
-    createServer: vi.fn().mockResolvedValue({ ok: true }),
+    createServer: vi.fn().mockResolvedValue({ ok: true, group: "0", windowId: "@0" }),
     createSession: vi.fn().mockResolvedValue({ ok: true }),
     createWindow: vi.fn().mockResolvedValue({ ok: true }),
     getSessions: vi.fn().mockResolvedValue([]),
     splitWindow: vi.fn().mockResolvedValue({ ok: true }),
     closePane: vi.fn().mockResolvedValue({ ok: true }),
+    getAllServerColors: vi.fn().mockResolvedValue({}),
+    getAllServerFlairs: vi.fn().mockResolvedValue({}),
     // The RECOVERY zone mounts with the page; empty offers → zero footprint.
     getRecoveryOffers: vi.fn().mockResolvedValue([]),
     // The system card's autostart row fetches on mount; a rejection hides it.
@@ -75,6 +84,11 @@ vi.mock("@/contexts/session-context", () => ({
     sessionOrderByServer: new Map<string, string[]>(),
     isConnectedByServer: new Map(mockServers.map((s) => [s.name, false])),
     attachServer: attachServerMock,
+    subscribeBoardChange: () => () => {},
+    subscribeBoardOrder: () => () => {},
+    subscribeStatusRefresh: () => () => {},
+    subscribeNotify: () => () => {},
+    subscribeOpenURL: () => () => {},
     daemonVersion: null,
     daemonStarted: null,
     daemonPort: null,
@@ -127,24 +141,34 @@ function renderPage(instanceNameValue: InstanceName = nameValue()) {
   return render(
     <ThemeProvider>
       <ChromeProvider>
-        <InstanceNameValueProvider value={instanceNameValue}>
-          <TopBarSlotProvider>
-            {/* The page registers its recovery palette verbs into the slot
-                (Constitution V); an empty-globals provider suffices here. */}
-            <PaletteActionsProvider globalActions={[]}>
-              <HostOverviewPage />
-            </PaletteActionsProvider>
-          </TopBarSlotProvider>
-        </InstanceNameValueProvider>
+        <FocusedPaneProvider>
+          <OptimisticProvider>
+            <ServerDialogsProvider>
+              <NewSheetProvider>
+                <InstanceNameValueProvider value={instanceNameValue}>
+                  <TopBarSlotProvider>
+                    {/* The page registers its recovery palette verbs into the slot
+                        (Constitution V); an empty-globals provider suffices here. */}
+                    <PaletteActionsProvider globalActions={[]}>
+                      <HostOverviewPage />
+                    </PaletteActionsProvider>
+                  </TopBarSlotProvider>
+                </InstanceNameValueProvider>
+              </NewSheetProvider>
+            </ServerDialogsProvider>
+          </OptimisticProvider>
+        </FocusedPaneProvider>
       </ChromeProvider>
     </ThemeProvider>,
   );
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  resetInitialLandingForTest();
-  vi.mocked(getRecoveryOffers).mockResolvedValue([]);
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetInitialLandingForTest();
+    vi.mocked(createServer).mockResolvedValue({ ok: true, group: "0", windowId: "@0" });
+    vi.mocked(getRecoveryOffers).mockResolvedValue([]);
   mockServices = [];
   mockServers = [];
   mockServersLoaded = true;
@@ -320,8 +344,14 @@ describe("HostOverviewPage — Services zone", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(createServer).toHaveBeenCalledWith("hexokit", "~/code/hexokit"));
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/$server/$window",
+        params: { server: "hexokit", window: "@0" },
+        search: {},
+      }),
+    );
     expect(markServerPendingMock).toHaveBeenCalledWith("hexokit");
-    expect(navigateMock).toHaveBeenCalledWith({ to: "/$server", params: { server: "hexokit" } });
   });
 
   it("blocks creating a workspace whose name already exists", async () => {
@@ -585,34 +615,52 @@ describe("HostOverviewPage — page root ground", () => {
   });
 });
 
-describe("HostOverviewPage — BOARDS zone", () => {
-  it("renders board tiles above WORKSPACES and navigates on click", () => {
+describe("HostOverviewPage — BOARDS & zone ordering", () => {
+  it("renders Workspaces above Boards, Host Health, and Services, and navigates on board click", () => {
     mockBoards = [
       { name: "main", pinCount: 3 },
       { name: "review", pinCount: 1 },
     ];
     renderPage();
 
-    // Heading order: the "Host Overview" page heading, then the zones
-    // Host Health → Boards → WORKSPACES → Services.
+    // Heading order: the "Host Overview" page heading, then primary navigation
+    // (Workspaces → Boards) ahead of diagnostics (Host Health → Services).
     const headings = screen
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent);
     expect(headings).toEqual([
       "Host Overview",
-      "Host Health",
-      "Boards",
       "Workspaces",
+      "Boards",
+      "Host Health",
       "Services",
     ]);
 
-    expect(screen.getByText("2 boards")).toBeInTheDocument();
-    expect(screen.getByText("3 pins")).toBeInTheDocument();
+    const boardsZone = screen.getByRole("region", { name: "Boards" });
+    expect(within(boardsZone).getByText("2 boards")).toBeInTheDocument();
+    expect(within(boardsZone).getByText("3 pins")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("main"));
+    fireEvent.click(within(boardsZone).getByText("main"));
     expect(navigateMock).toHaveBeenCalledWith({
       to: "/board/$name",
       params: { name: "main" },
+    });
+  });
+
+  it("mounts the persistent sidebar on desktop Host Overview", () => {
+    stubMatchMedia(() => false);
+    mockServers = [{ name: "work", sessionCount: 2, windowCount: 4, defaultWindowId: "@2", path: "/home/u/code/work" }];
+    const { container } = renderPage();
+    expect(container.querySelector("aside")).not.toBeNull();
+    const workspacesZone = screen.getByRole("region", { name: "Workspaces" });
+    expect(within(workspacesZone).getByText("2 groups · 4 tabs")).toBeInTheDocument();
+    expect(within(workspacesZone).getByTestId("workspace-path-work")).toBeInTheDocument();
+
+    fireEvent.click(within(workspacesZone).getByText("work").closest("button")!);
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "work", window: "@2" },
+      search: {},
     });
   });
 
@@ -656,11 +704,11 @@ describe("HostOverviewPage — BOARDS zone", () => {
       { name: "review", pinCount: 1 },
     ];
     renderPage();
-    // Each board tile is a draggable button (the useBoardListReorder wiring).
-    const mainTile = screen.getByText("main").closest("button");
+    const boardsZone = screen.getByRole("region", { name: "Boards" });
+    const mainTile = within(boardsZone).getByText("main").closest("button");
     expect(mainTile).not.toBeNull();
     expect(mainTile).toHaveAttribute("draggable", "true");
-    const reviewTile = screen.getByText("review").closest("button");
+    const reviewTile = within(boardsZone).getByText("review").closest("button");
     expect(reviewTile).toHaveAttribute("draggable", "true");
   });
 });
@@ -673,15 +721,16 @@ describe("HostOverviewPage — WORKSPACES scratch badge (@rk_srv_ephemeral)", ()
     ];
     renderPage();
 
-    const chip = screen.getByText("scratch");
+    const zone = screen.getByRole("region", { name: "Workspaces" });
+    const chip = within(zone).getByText("scratch");
     expect(chip).toBeInTheDocument();
 
     // The marked tile's name is greyed via the shared de-emphasis treatment.
-    const markedName = screen.getByText("scratch-box");
+    const markedName = within(zone).getByText("scratch-box");
     expect(markedName).toHaveClass("text-text-secondary");
 
     // The unmarked tile keeps the normal emphasis and gets no chip.
-    const plainName = screen.getByText("alpha");
+    const plainName = within(zone).getByText("alpha");
     expect(plainName).toHaveClass("text-text-primary");
     expect(plainName.querySelector("span")).toBeNull();
   });
@@ -690,8 +739,9 @@ describe("HostOverviewPage — WORKSPACES scratch badge (@rk_srv_ephemeral)", ()
     mockServers = [{ name: "scratch-box", sessionCount: 1, ephemeral: true }];
     renderPage();
 
-    fireEvent.click(screen.getByText("scratch-box").closest("button")!);
-    // No session data (empty SSE cache + no session order) → bare `/$server`.
+    const zone = screen.getByRole("region", { name: "Workspaces" });
+    fireEvent.click(within(zone).getByText("scratch-box").closest("button")!);
+    // No session data (empty SSE cache + no session order + no defaultWindowId) → bare `/$server`.
     expect(navigateMock).toHaveBeenCalledWith({ to: "/$server", params: { server: "scratch-box" } });
   });
 });
@@ -701,25 +751,22 @@ describe("status bar gate (260814-ldbs; rework cycle 1)", () => {
   // the coarse-pointer queries" — i.e. NARROW (mobile). These tests re-stub
   // per case.
 
-  it("renders the status bar on a desktop (fine pointer, wide) host page", () => {
+  it("renders the expanded status bar on a desktop (fine pointer, wide) host page when expanded", () => {
+    localStorage.setItem(STATUS_BAR_EXPANDED_STORAGE_KEY, "true");
     stubMatchMedia(() => false);
     renderPage();
     expect(screen.getByTestId("status-bar")).toBeInTheDocument();
   });
 
   it("renders NO status bar for a coarse pointer at desktop width — coarse is the mobile experience everywhere", () => {
-    // The revised device rule: useIsMobile() is width-OR-coarse, so a coarse
-    // desktop-width device (iPad) gets the mobile grid, the chip bar, and the
-    // drawer panels — and NO status bar. The gate is `!isMobile`, identical
-    // to Shell's, so every route agrees. The stub answers both coarse-pointer
-    // queries: a touch-primary device matches `(pointer: coarse)` and
-    // `(any-pointer: coarse)` alike, and the tree reads both hooks.
+    localStorage.setItem(STATUS_BAR_EXPANDED_STORAGE_KEY, "true");
     stubMatchMedia((query) => query.includes("pointer: coarse"));
     renderPage();
     expect(screen.queryByTestId("status-bar")).not.toBeInTheDocument();
   });
 
   it("renders no status bar on a narrow viewport either", () => {
+    localStorage.setItem(STATUS_BAR_EXPANDED_STORAGE_KEY, "true");
     stubMatchMedia((query) => query.includes("max-width"));
     renderPage();
     expect(screen.queryByTestId("status-bar")).not.toBeInTheDocument();
@@ -785,15 +832,23 @@ describe("HostOverviewPage — snappy first-open landing redirect", () => {
     return render(
       <ThemeProvider>
         <ChromeProvider>
-          <InstanceNameValueProvider value={nameValue()}>
-            <TopBarSlotProvider>
-              <PaletteActionsProvider globalActions={[]}>
-                <SettingsWrapper>
-                  <HostOverviewPage />
-                </SettingsWrapper>
-              </PaletteActionsProvider>
-            </TopBarSlotProvider>
-          </InstanceNameValueProvider>
+          <FocusedPaneProvider>
+            <OptimisticProvider>
+              <ServerDialogsProvider>
+                <NewSheetProvider>
+                  <InstanceNameValueProvider value={nameValue()}>
+                    <TopBarSlotProvider>
+                      <PaletteActionsProvider globalActions={[]}>
+                        <SettingsWrapper>
+                          <HostOverviewPage />
+                        </SettingsWrapper>
+                      </PaletteActionsProvider>
+                    </TopBarSlotProvider>
+                  </InstanceNameValueProvider>
+                </NewSheetProvider>
+              </ServerDialogsProvider>
+            </OptimisticProvider>
+          </FocusedPaneProvider>
         </ChromeProvider>
       </ThemeProvider>,
     );

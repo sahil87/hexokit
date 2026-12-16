@@ -30,20 +30,40 @@ func TestSessionRole(t *testing.T) {
 }
 
 // factsLine builds one sessionListFormat line: name, grouped, group,
-// group_size, color, windows, flair, id, agent preset, status, path.
+// group_size, color, windows, flair, id, agent preset, status, window_id, path.
 func factsLine(name, grouped, group, groupSize, windows, id, path string) string {
-	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, "", "bottom:on", path}, listDelim)
+	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, "", "bottom:on", "@0", path}, listDelim)
 }
 
-// TestSessionListFormatFields pins the shared 11-field shape: status metadata
-// precedes the free-form session_path, which stays last.
+// TestSessionListFormatFields pins the shared 12-field shape: status metadata
+// and active window_id precede the free-form session_path, which stays last.
 func TestSessionListFormatFields(t *testing.T) {
 	fields := strings.Split(sessionListFormat(), listDelim)
-	if len(fields) != 11 {
-		t.Fatalf("sessionListFormat has %d fields, want 11", len(fields))
+	if len(fields) != 12 {
+		t.Fatalf("sessionListFormat has %d fields, want 12", len(fields))
 	}
-	if fields[8] != "#{"+SessionAgentPresetOption+"}" || fields[9] != "#{status-position}:#{status}" || fields[10] != "#{session_path}" {
-		t.Errorf("fields[8:] = %q, want agent preset, status and session_path", fields[8:])
+	if fields[8] != "#{"+SessionAgentPresetOption+"}" || fields[9] != "#{status-position}:#{status}" || fields[10] != "#{window_id}" || fields[11] != "#{session_path}" {
+		t.Errorf("fields[8:] = %q, want agent preset, status, window_id and session_path", fields[8:])
+	}
+}
+
+func TestParseSessionsActiveWindowIDAndLegacyCompatibility(t *testing.T) {
+	line12 := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "", "bottom:on", "@7", "/p" + listDelim + "dir"}, listDelim)
+	got12 := parseSessions([]string{line12})
+	if len(got12) != 1 || got12[0].ActiveWindowID != "@7" || got12[0].Path != "/p"+listDelim+"dir" || !got12[0].BottomStatus {
+		t.Fatalf("12-field parseSessions = %+v, want ActiveWindowID @7 and full path", got12)
+	}
+
+	line11 := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "", "bottom:on", "/p"}, listDelim)
+	got11 := parseSessions([]string{line11})
+	if len(got11) != 1 || got11[0].ActiveWindowID != "" || got11[0].Path != "/p" || !got11[0].BottomStatus {
+		t.Fatalf("11-field parseSessions = %+v, want empty ActiveWindowID and path /p", got11)
+	}
+
+	line10 := strings.Join([]string{"proj", "0", "", "0", "", "2", "", "$1", "", "/p"}, listDelim)
+	got10 := parseSessions([]string{line10})
+	if len(got10) != 1 || got10[0].ActiveWindowID != "" || got10[0].Path != "/p" || got10[0].BottomStatus {
+		t.Fatalf("10-field parseSessions = %+v, want empty ActiveWindowID, path /p, bottomStatus false", got10)
 	}
 }
 

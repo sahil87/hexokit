@@ -1557,32 +1557,36 @@ type SessionInfo struct {
 	// Windows is the session's window count (#{session_windows}), used for
 	// the per-server rollup on GET /api/servers. Additive JSON key.
 	Windows int `json:"windows"`
+	// ActiveWindowID is the session's active tmux window ID (#{window_id},
+	// "@N" form), resolved from list-sessions at zero extra subprocess cost.
+	ActiveWindowID string `json:"activeWindowId,omitempty"`
 }
 
 // parseSessions parses tmux list-sessions output lines into SessionInfo structs,
 // filtering out session-group copies.
 // Format: name, grouped, group, group_size, @rk_ses_color, windows, @rk_ses_flair,
-// session_id, @rk_ses_agent_preset, status position and size, session_path.
+// session_id, @rk_ses_agent_preset, status position and size, active window_id, session_path.
 // Exported for testing.
 func parseSessions(lines []string) []SessionInfo {
 	type rawEntry struct {
-		name         string
-		grouped      bool
-		group        string
-		groupSize    int
-		colorStr     string
-		windows      int
-		flair        validate.Flair
-		id           string
-		preset       string
-		bottomStatus bool
-		path         string
+		name           string
+		grouped        bool
+		group          string
+		groupSize      int
+		colorStr       string
+		windows        int
+		flair          validate.Flair
+		id             string
+		preset         string
+		bottomStatus   bool
+		activeWindowID string
+		path           string
 	}
 
 	// Pass 1: parse all valid lines.
 	var entries []rawEntry
 	for _, line := range lines {
-		parts := strings.SplitN(line, listDelim, 11)
+		parts := strings.SplitN(line, listDelim, 12)
 		if len(parts) < 2 {
 			continue
 		}
@@ -1636,7 +1640,7 @@ func parseSessions(lines []string) []SessionInfo {
 			// must stay visible so the UI can offer to clear it.
 			e.preset = strings.TrimSpace(parts[8])
 		}
-		e.path, e.bottomStatus = sessionPathAndStatus(parts)
+		e.path, e.bottomStatus, e.activeWindowID = sessionPathAndStatus(parts)
 		entries = append(entries, e)
 	}
 
@@ -1668,7 +1672,7 @@ func parseSessions(lines []string) []SessionInfo {
 			keep = true
 		}
 		if keep {
-			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, AgentPreset: e.preset, Path: e.path, BottomStatus: e.bottomStatus}
+			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, AgentPreset: e.preset, Path: e.path, BottomStatus: e.bottomStatus, ActiveWindowID: e.activeWindowID}
 			// Color is a value descriptor ("4" / "1+3"); normalize the raw
 			// option token, dropping anything malformed.
 			if normalized, ok := validate.NormalizeColorValue(e.colorStr); ok {
@@ -1704,16 +1708,19 @@ func ListPinSessionNames(ctx context.Context, server string) ([]string, error) {
 	return pins, nil
 }
 
-// Keep older rows without status information visible in full. The last
-// field is free-form, so both consumers split at most ten delimiters.
-func sessionPathAndStatus(parts []string) (path string, bottomStatus bool) {
+// Keep older rows without status or active window information visible in full.
+// The last field is free-form, so both consumers split at most eleven delimiters.
+func sessionPathAndStatus(parts []string) (path string, bottomStatus bool, activeWindowID string) {
+	if len(parts) == 12 {
+		return parts[11], parts[9] == "bottom:on" || parts[9] == "bottom:1", strings.TrimSpace(parts[10])
+	}
 	if len(parts) == 11 {
-		return parts[10], parts[9] == "bottom:on" || parts[9] == "bottom:1"
+		return parts[10], parts[9] == "bottom:on" || parts[9] == "bottom:1", ""
 	}
 	if len(parts) == 10 {
-		return parts[9], false
+		return parts[9], false, ""
 	}
-	return "", false
+	return "", false, ""
 }
 
 // sessionListFormat is shared by parseSessions and buildSessionFacts.
@@ -1722,7 +1729,8 @@ func sessionListFormat() string {
 	return strings.Join([]string{
 		"#{session_name}", "#{session_grouped}", "#{session_group}", "#{session_group_size}",
 		"#{" + SessionColorOption + "}", "#{session_windows}", "#{" + SessionFlairOption + "}",
-		"#{session_id}", "#{" + SessionAgentPresetOption + "}", "#{status-position}:#{status}", "#{session_path}",
+		"#{session_id}", "#{" + SessionAgentPresetOption + "}", "#{status-position}:#{status}",
+		"#{window_id}", "#{session_path}",
 	}, listDelim)
 }
 
@@ -2745,6 +2753,14 @@ func ListActiveWindowsByGroup(ctx context.Context, server string) (map[string]st
 //     lands as `-c` on the session itself; the Dir pin anchors only the server
 //     process and the session's default start dir.
 func CreateSession(name string, cwd string, server string) error {
+	_, err := CreateSessionWithID(name, cwd, server)
+	return err
+}
+
+// CreateSessionWithID creates a tmux session on server (birthing the server if
+// absent) and returns the initial window ID ("@N") printed by
+// `new-session -P -F #{window_id}`.
+func CreateSessionWithID(name string, cwd string, server string) (string, error) {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
@@ -2754,7 +2770,7 @@ func CreateSession(name string, cwd string, server string) error {
 
 	// new-session may start the tmux server, so pass -f to load our config.
 	args := configArgs()
-	args = append(args, "new-session", "-d", "-s", name)
+	args = append(args, "new-session", "-d", "-P", "-F", "#{window_id}", "-s", name)
 	if cwd != "" {
 		args = append(args, "-c", cwd)
 	}
@@ -2762,11 +2778,12 @@ func CreateSession(name string, cwd string, server string) error {
 	full := append(serverArgs(server), args...)
 	// Server-birth-capable invocation: the env/dir overrides ensure the born
 	// server never inherits rk's own environment or CWD (see doc comment above).
-	if err := Run(ctx, full, RunOpts{Env: CleanEnvForServer(), Dir: ServerBirthDir()}); err != nil {
-		return err
+	out, err := RunOutput(ctx, full, RunOpts{Env: CleanEnvForServer(), Dir: ServerBirthDir()})
+	if err != nil {
+		return "", err
 	}
 	stampManagedOnBirth(ctx, server, birthsServer)
-	return nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 // ServerBirthDir returns the working directory every rk-birthed tmux server

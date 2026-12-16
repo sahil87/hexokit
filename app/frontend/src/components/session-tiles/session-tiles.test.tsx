@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { SessionTiles } from "./session-tiles";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
@@ -104,19 +104,61 @@ describe("SessionTiles", () => {
     expect(screen.getByText(/2 groups, 2 tabs/)).toBeInTheDocument();
   });
 
-  it("hides window tiles until the session is expanded, then reveals them", () => {
+  it("auto-expands all groups when <= 3 groups and supports manual collapse/re-expand", () => {
     renderTiles();
-    expect(
-      screen.queryByTestId("window-tile-run-kit-0"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("window-tile-run-kit-0")).toBeInTheDocument();
+    expect(screen.getByTestId("window-tile-ao-server-0")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Collapse run-kit"));
+    expect(screen.queryByTestId("window-tile-run-kit-0")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText("Expand run-kit"));
     expect(screen.getByTestId("window-tile-run-kit-0")).toBeInTheDocument();
   });
 
+  it("auto-expands only the first group when > 3 groups and preserves manual collapse across SSE updates", () => {
+    const fourSessions: ProjectSession[] = ["g1", "g2", "g3", "g4"].map((name, i) => ({
+      name,
+      windows: [
+        {
+          index: 0,
+          windowId: `@${i}`,
+          name: `tab-${i}`,
+          worktreePath: `~/code/${name}`,
+          activity: "idle",
+          isActiveWindow: true,
+          activityTimestamp: nowSeconds,
+        },
+      ],
+    }));
+    const tree = (list: ProjectSession[]) => (
+      <ThemeProvider>
+        <StandaloneSessionContextProvider value={{ previewsByServer: new Map(), setPreviewScope: vi.fn() }}>
+          <SessionTiles
+            server={SERVER}
+            sessions={list}
+            onNavigate={vi.fn()}
+            onCreateSession={vi.fn()}
+            onCreateWindow={vi.fn()}
+          />
+        </StandaloneSessionContextProvider>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(tree(fourSessions));
+    expect(screen.getByTestId("window-tile-g1-0")).toBeInTheDocument();
+    expect(screen.queryByTestId("window-tile-g2-0")).not.toBeInTheDocument();
+
+    // Manually collapse g1 and re-render with a fresh SSE snapshot; manual
+    // collapse must stay respected.
+    fireEvent.click(screen.getByLabelText("Collapse g1"));
+    expect(screen.queryByTestId("window-tile-g1-0")).not.toBeInTheDocument();
+    rerender(tree([...fourSessions]));
+    expect(screen.queryByTestId("window-tile-g1-0")).not.toBeInTheDocument();
+  });
+
   it("shows the pane text preview as static text (no xterm/relay)", () => {
     renderTiles({ previews: { "@0": "line one\nline two\n$ claude" } });
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
     const preview = screen.getByTestId("window-tile-preview-@0");
     expect(preview).toHaveTextContent("line one");
@@ -132,7 +174,6 @@ describe("SessionTiles", () => {
     // A red word wrapped in SGR codes, as `capture-pane -e` delivers it.
     const RED = "\x1b[31mERROR\x1b[0m ok";
     renderTiles({ previews: { "@0": RED } });
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
     const preview = screen.getByTestId("window-tile-preview-@0");
     // The visible text is the content, with escape bytes stripped.
@@ -150,22 +191,15 @@ describe("SessionTiles", () => {
   it("navigates to the live terminal when a window tile is clicked", () => {
     const onNavigate = vi.fn();
     renderTiles({ onNavigate });
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
     fireEvent.click(screen.getByTestId("window-tile-run-kit-0"));
     expect(onNavigate).toHaveBeenCalledWith("@0");
   });
 
-  it("declares the expanded session set to the backend on expand and collapse", () => {
+  it("declares the expanded session set to the backend on mount, collapse, and expand", () => {
     const setPreviewScope = vi.fn();
     renderTiles({ setPreviewScope });
 
-    // Initial mount declares the empty set (nothing expanded).
-    expect(setPreviewScope).toHaveBeenLastCalledWith(SERVER, []);
-
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
-    expect(setPreviewScope).toHaveBeenLastCalledWith(SERVER, ["run-kit"]);
-
-    fireEvent.click(screen.getByLabelText("Expand ao-server"));
+    // Initial mount auto-expands all <= 3 groups.
     expect(setPreviewScope).toHaveBeenLastCalledWith(
       SERVER,
       ["ao-server", "run-kit"],
@@ -173,6 +207,12 @@ describe("SessionTiles", () => {
 
     fireEvent.click(screen.getByLabelText("Collapse run-kit"));
     expect(setPreviewScope).toHaveBeenLastCalledWith(SERVER, ["ao-server"]);
+
+    fireEvent.click(screen.getByLabelText("Collapse ao-server"));
+    expect(setPreviewScope).toHaveBeenLastCalledWith(SERVER, []);
+
+    fireEvent.click(screen.getByLabelText("Expand run-kit"));
+    expect(setPreviewScope).toHaveBeenLastCalledWith(SERVER, ["run-kit"]);
   });
 
   // Rest-state PR glyph (aqo6) — the window tile's only PR channel, mirroring
@@ -207,7 +247,6 @@ describe("SessionTiles", () => {
 
     it("renders the glyph for an owned open PR (green, aria-hidden)", () => {
       renderWithPr({ prNumber: 386, prState: "open", prChecks: "pass" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       const glyph = screen.getByTestId("tile-pr-glyph");
       expect(glyph).toHaveAttribute("aria-hidden", "true");
       expect(glyph.className).toContain("text-accent-green");
@@ -216,11 +255,9 @@ describe("SessionTiles", () => {
 
     it("renders the glyph yellow for checks running and purple for merged", () => {
       renderWithPr({ prNumber: 386, prState: "open", prChecks: "pending" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       expect(screen.getByTestId("tile-pr-glyph").className).toContain("text-signal-yellow");
       cleanup();
       renderWithPr({ prNumber: 386, prState: "merged" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       expect(screen.getByTestId("tile-pr-glyph").className).toContain("text-signal-purple");
     });
 
@@ -228,20 +265,17 @@ describe("SessionTiles", () => {
     // state-picked icon as the sidebar row). No glyph only without a prNumber.
     it("renders the glyph red with the closed ✕ icon for a closed-unmerged PR", () => {
       renderWithPr({ prNumber: 386, prState: "closed" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       const glyph = screen.getByTestId("tile-pr-glyph");
       expect(glyph.className).toContain("text-signal-red");
       expect(glyph.querySelector('path[d="m21 3-6 6"]')).not.toBeNull();
       expect(glyph.querySelector('path[d="M13 6h3a2 2 0 0 1 2 2v7"]')).toBeNull();
       cleanup();
       renderWithPr({});
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       expect(screen.queryByTestId("tile-pr-glyph")).toBeNull();
     });
 
     it("keeps the normal PR icon for open PRs (state-picked icon)", () => {
       renderWithPr({ prNumber: 386, prState: "open", prChecks: "pass" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       const glyph = screen.getByTestId("tile-pr-glyph");
       expect(glyph.querySelector('path[d="m21 3-6 6"]')).toBeNull();
       expect(glyph.querySelector('path[d="M18 6V5"]')).toBeNull();
@@ -250,7 +284,6 @@ describe("SessionTiles", () => {
 
     it("renders the dotted-rail draft icon in gray for an open draft, and ✕ red for a closed draft", () => {
       renderWithPr({ prNumber: 386, prState: "open", prIsDraft: true, prChecks: "pass" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       let glyph = screen.getByTestId("tile-pr-glyph");
       expect(glyph.className).toContain("text-text-secondary");
       expect(glyph.querySelector('path[d="M18 6V5"]')).not.toBeNull();
@@ -258,7 +291,6 @@ describe("SessionTiles", () => {
       expect(glyph.querySelector('path[d="M13 6h3a2 2 0 0 1 2 2v7"]')).toBeNull();
       cleanup();
       renderWithPr({ prNumber: 386, prState: "closed", prIsDraft: true });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
       glyph = screen.getByTestId("tile-pr-glyph");
       expect(glyph.className).toContain("text-signal-red");
       expect(glyph.querySelector('path[d="m21 3-6 6"]')).not.toBeNull();
@@ -305,7 +337,6 @@ describe("SessionTiles", () => {
         note: "blocked on flaky e2e",
         noteEpoch: nowSeconds - 2 * 3600,
       });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
       const note = screen.getByTestId("window-tile-note-@0");
       expect(note).toHaveTextContent("blocked on flaky e2e");
@@ -316,7 +347,6 @@ describe("SessionTiles", () => {
 
     it("renders the preview unchanged when the window has no note", () => {
       renderWithNote({});
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
       expect(screen.getByTestId("window-tile-preview-@0")).toBeInTheDocument();
       expect(screen.queryByTestId("window-tile-note-@0")).toBeNull();
@@ -327,7 +357,6 @@ describe("SessionTiles", () => {
         note: "blocked on flaky e2e",
         noteEpoch: nowSeconds - 3 * 24 * 3600,
       });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
       const note = screen.getByTestId("window-tile-note-@0");
       expect(note.className).toContain("opacity-50");
@@ -336,7 +365,6 @@ describe("SessionTiles", () => {
 
     it("renders an epoch-0 note text-only (no age, undimmed)", () => {
       renderWithNote({ note: "blocked on flaky e2e" });
-      fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
       const note = screen.getByTestId("window-tile-note-@0");
       expect(note).toHaveTextContent("blocked on flaky e2e");
@@ -401,7 +429,6 @@ describe("SessionTiles", () => {
     );
 
     const { rerender } = render(makeTree(baseWin));
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
     expect(screen.queryByTestId("tile-unread-dot")).toBeNull();
 
     rerender(
@@ -426,8 +453,8 @@ describe("SessionTiles", () => {
     fireEvent.click(screen.getByText("+ New group"));
     expect(onCreateSession).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
-    fireEvent.click(screen.getByText("+ New Tab"));
+    const runKitTile = screen.getByTestId("session-tile-run-kit");
+    fireEvent.click(within(runKitTile).getByText("+ New Tab"));
     expect(onCreateWindow).toHaveBeenCalledWith("run-kit");
   });
 
@@ -439,7 +466,6 @@ describe("SessionTiles", () => {
       value: { writeText },
     });
     renderTiles({ onNavigate });
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
 
     const copyBtn = screen.getByTestId("window-tile-copy-link-@0");
     fireEvent.click(copyBtn);
@@ -463,8 +489,6 @@ describe("SessionTiles", () => {
     );
     expect(screen.queryByText("+ New group")).not.toBeInTheDocument();
     expect(screen.getByTestId("daemon-workspace-note")).toHaveTextContent("rk-daemon is the system workspace");
-
-    fireEvent.click(screen.getByLabelText("Expand run-kit"));
     expect(screen.queryByText("+ New Tab")).not.toBeInTheDocument();
   });
 });

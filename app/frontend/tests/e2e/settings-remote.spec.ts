@@ -420,7 +420,7 @@ test.describe("Settings → Hosts tab", () => {
         res.end(
           JSON.stringify({
             status: "ok",
-            hostname: "corp-canonical",
+            hostname: "corp",
             canonicalUrl: targetOrigin,
             version: "3.26.0",
             os: "linux",

@@ -126,7 +126,7 @@ func buildSessionFacts(lines []string, clients []ClientInfo) []SessionFacts {
 
 	var out []SessionFacts
 	for _, line := range lines {
-		parts := strings.SplitN(line, listDelim, 11)
+		parts := strings.SplitN(line, listDelim, 12)
 		if len(parts) < 2 {
 			continue
 		}
@@ -157,7 +157,7 @@ func buildSessionFacts(lines []string, clients []ClientInfo) []SessionFacts {
 		if len(parts) >= 6 {
 			f.Windows, _ = strconv.Atoi(parts[5])
 		}
-		f.Path, _ = sessionPathAndStatus(parts)
+		f.Path, _, _ = sessionPathAndStatus(parts)
 		out = append(out, f)
 	}
 	return out

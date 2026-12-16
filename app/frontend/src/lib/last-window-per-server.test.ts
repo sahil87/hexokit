@@ -2,9 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { makeSession, makeWindow } from "@/test-utils/fixtures";
 import {
   LAST_WINDOW_KEY_PREFIX,
+  RECENT_SERVERS_KEY,
   lastWindowStorageKey,
   readLastWindow,
   writeLastWindow,
+  readRecentServers,
+  recordRecentServer,
+  resolveFallbackWorkspace,
   resolveServerLandingWindow,
 } from "./last-window-per-server";
 
@@ -142,6 +146,112 @@ describe("resolveServerLandingWindow", () => {
         sessions: [makeSession({ name: "api", windows: [] })],
         sessionOrder: ["api"],
         remembered: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("falls back to defaultWindowId when sessions are empty and no window is remembered", () => {
+    expect(
+      resolveServerLandingWindow({
+        sessions: [],
+        sessionOrder: [],
+        remembered: null,
+        defaultWindowId: "@0",
+      }),
+    ).toBe("@0");
+  });
+
+  it("prefers live snapshot windows over defaultWindowId", () => {
+    expect(
+      resolveServerLandingWindow({
+        sessions,
+        sessionOrder,
+        remembered: null,
+        defaultWindowId: "@9",
+      }),
+    ).toBe("@1");
+  });
+});
+
+describe("readRecentServers / recordRecentServer", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("records most recent servers deduplicated and capped at 20", () => {
+    expect(RECENT_SERVERS_KEY).toBe("hexokit-recent-servers");
+    for (let i = 1; i <= 22; i++) {
+      recordRecentServer(`ws-${i}`);
+    }
+    recordRecentServer("ws-10");
+    const list = readRecentServers();
+    expect(list[0]).toBe("ws-10");
+    expect(list).toHaveLength(20);
+    expect(list.filter((n) => n === "ws-10")).toHaveLength(1);
+  });
+
+  it("returns [] on invalid JSON or storage error", () => {
+    localStorage.setItem(RECENT_SERVERS_KEY, "{not-json");
+    expect(readRecentServers()).toEqual([]);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    expect(readRecentServers()).toEqual([]);
+  });
+});
+
+describe("resolveFallbackWorkspace", () => {
+  const servers = [
+    { name: "alpha", sessionCount: 1, defaultWindowId: "@0" },
+    { name: "beta", sessionCount: 1, defaultWindowId: "@1" },
+    { name: "gamma", sessionCount: 1, defaultWindowId: "@2" },
+    { name: "rk-daemon", sessionCount: 2, defaultWindowId: "@9" },
+  ];
+
+  it("prefers the most recently visited surviving non-infra workspace", () => {
+    expect(
+      resolveFallbackWorkspace({
+        killedServer: "beta",
+        servers,
+        recentServers: ["beta", "rk-daemon", "gamma", "alpha"],
+      })?.name,
+    ).toBe("gamma");
+  });
+
+  it("falls back to the next adjacent workspace in order when MRU has no match", () => {
+    expect(
+      resolveFallbackWorkspace({
+        killedServer: "alpha",
+        servers,
+        recentServers: [],
+      })?.name,
+    ).toBe("beta");
+  });
+
+  it("falls back to the previous workspace when the last non-infra workspace is killed", () => {
+    expect(
+      resolveFallbackWorkspace({
+        killedServer: "gamma",
+        servers,
+        recentServers: [],
+      })?.name,
+    ).toBe("beta");
+  });
+
+  it("excludes rk-daemon and rk-test-* infra servers and returns null when none remain", () => {
+    expect(
+      resolveFallbackWorkspace({
+        killedServer: "alpha",
+        servers: [
+          { name: "alpha", sessionCount: 1 },
+          { name: "rk-daemon", sessionCount: 2 },
+          { name: "rk-test-e2e-1", sessionCount: 1 },
+        ],
+        recentServers: ["rk-daemon", "rk-test-e2e-1"],
       }),
     ).toBeNull();
   });

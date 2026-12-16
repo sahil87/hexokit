@@ -1153,8 +1153,45 @@ func TestHandleServerCreate_NoCwdKeepsLegacyBirthSession(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if got["ok"] != true || got["group"] != "0" {
-		t.Errorf("body = %v, want ok:true group:\"0\"", got)
+	if got["ok"] != true || got["group"] != "0" || got["windowId"] != "@0" {
+		t.Errorf("body = %v, want ok:true group:\"0\" windowId:\"@0\"", got)
+	}
+}
+
+func TestHandleServersList_DefaultWindowIDAndPath(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	mock := &serversTmuxMock{
+		servers: []string{"work", "broken"},
+		sessions: map[string][]tmux.SessionInfo{
+			"work": {
+				{Name: "api", Windows: 2, ActiveWindowID: "@3", Path: "/home/u/code/api"},
+				{Name: "web", Windows: 1, ActiveWindowID: "@5", Path: "/home/u/code/web"},
+			},
+		},
+		errs: map[string]error{
+			"broken": errors.New("socket dead"),
+		},
+	}
+	router := NewTestRouter(logger, nil, mock, "test-host")
+	req := httptest.NewRequest("GET", "/api/servers", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, want 200. body=%s", rec.Code, rec.Body.String())
+	}
+	var got []serverInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if got[0].Name != "broken" || got[0].DefaultWindowID != "" || got[0].Path != "" {
+		t.Errorf("broken = %+v, want empty DefaultWindowID and Path", got[0])
+	}
+	if got[1].Name != "work" || got[1].DefaultWindowID != "@3" || got[1].Path != "/home/u/code/api" || got[1].WindowCount != 3 {
+		t.Errorf("work = %+v, want DefaultWindowID @3, Path /home/u/code/api, WindowCount 3", got[1])
 	}
 }
 

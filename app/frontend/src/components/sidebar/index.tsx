@@ -361,6 +361,7 @@ export function Sidebar({
         return;
       }
       const targetSessions = sessionsByServer.get(name) ?? [];
+      const targetInfo = ctx.servers.find((s) => s.name === name);
       const windowId = resolveServerLandingWindow({
         sessions: targetSessions,
         sessionOrder: deriveEffectiveSessionOrder(
@@ -368,6 +369,7 @@ export function Sidebar({
           ctx.sessionOrderByServer.get(name) ?? [],
         ),
         remembered: readLastWindow(name),
+        defaultWindowId: targetInfo?.defaultWindowId,
       });
       if (windowId) {
         navigate({
@@ -381,7 +383,7 @@ export function Sidebar({
         navigate({ to: "/$server", params: { server: name } });
       }
     },
-    [navigate, sessionsByServer, ctx.sessionOrderByServer, currentServer, openServerOverview],
+    [navigate, sessionsByServer, ctx.servers, ctx.sessionOrderByServer, currentServer, openServerOverview],
   );
 
   // Sessions section collapse state — per-server, persisted in localStorage

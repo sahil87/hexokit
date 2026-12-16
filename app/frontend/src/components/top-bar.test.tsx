@@ -639,13 +639,12 @@ describe("TopBar", () => {
       expect(screen.getByTestId("new-split")).toHaveAttribute("data-icon-only", "true");
     });
 
-    it("the Host page carries a plain + Workspace after the brand crumb (no hamburger fallback)", () => {
+    it("the Host page uses the same icon-only fallback split when the sidebar is closed", () => {
       const { container } = renderTopBar({ mode: "host", sidebarOpen: false });
       expect(headOf(container)).toBeNull();
       const split = screen.getByTestId("new-split");
       expect(split).toHaveAttribute("data-mode", "host");
-      const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
-      expect(nav).toContainElement(split);
+      expect(split).toHaveAttribute("data-icon-only", "true");
     });
 
     it("yields the head when the bar would keep less than HEAD_MIN_BAR_PX beside it: classic bar, no inset", () => {
@@ -726,7 +725,7 @@ describe("TopBar", () => {
       expect(nav.firstElementChild).toContainElement(screen.getByLabelText("HexoKit home"));
     });
 
-    it("renders no head on the Host page even with the sidebar preference open", () => {
+    it("renders the head on the Host page when the sidebar preference is open", () => {
       const { container } = renderTopBar({
         mode: "host",
         sessions: [],
@@ -737,13 +736,9 @@ describe("TopBar", () => {
         server: "",
         sidebarOpen: true,
       });
-      expect(headOf(container)).toBeNull();
-      expect(screen.queryByLabelText("Toggle navigation")).not.toBeInTheDocument();
-      expect(container.querySelector("header")!.style.paddingLeft).toBe("");
-      // The brand stays in the breadcrumb nav (the bar is exactly today's).
-      expect(
-        screen.getByLabelText("HexoKit home").closest('nav[aria-label="Breadcrumb"]'),
-      ).not.toBeNull();
+      expect(headOf(container)).not.toBeNull();
+      expect(screen.getByLabelText("Toggle navigation")).toBeInTheDocument();
+      expect(container.querySelector("header")!.style.paddingLeft).not.toBe("");
     });
 
     it("renders no head on a mobile viewport even with the sidebar open (the drawer keeps the cluster hamburger)", () => {
@@ -816,13 +811,13 @@ describe("TopBar", () => {
     expect(cluster.querySelector('[role="status"]')).toBeNull();
   });
 
-  it("renders the hamburger toggle on terminal/server/board but NOT on the host", () => {
+  it("renders the hamburger toggle on terminal/server/board/host", () => {
     renderTopBar();
     expect(screen.getByLabelText("Toggle navigation")).toBeInTheDocument();
     cleanup();
-    // Host has no sidebar, so no hamburger.
+    // Host mounts inside Shell with a sidebar, so the toggle stays present.
     renderTopBar({ mode: "host", sessions: [], currentSession: null, currentWindow: null, sessionName: "", windowName: "", server: "" });
-    expect(screen.queryByLabelText("Toggle navigation")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Toggle navigation")).toBeInTheDocument();
   });
 
   it("renders NO connection dot in ANY of the four modes (260724-6j1v: the dot moved to the sidebar footer)", () => {
@@ -870,10 +865,9 @@ describe("TopBar", () => {
       expect(screen.queryByLabelText("Toggle fixed terminal width")).not.toBeInTheDocument();
     });
 
-    it("renders no hamburger, no terminal-font control, no split/close/fixed-width buttons, and no dot (260724-6j1v)", () => {
+    it("renders the sidebar toggle, and no terminal-font control, split/close/fixed-width buttons, or dot", () => {
       renderHost();
-      expect(screen.queryByLabelText("Toggle navigation")).not.toBeInTheDocument();
-      // The dot moved to the sidebar footer; the Host page has no sidebar.
+      expect(screen.getByLabelText("Toggle navigation")).toBeInTheDocument();
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Terminal font size")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Split vertically")).not.toBeInTheDocument();
@@ -3349,12 +3343,8 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
 
   it("portals SidebarToggle + HistoryNav to leftSlot and NewSplitButton + vertical ⋮ to toolSlot across all desktop modes", () => {
     for (const mode of ["terminal", "board", "server", "host"] as const) {
-      const { leftDiv, toolDiv, cleanupPortals } = renderTwoRow({ mode, sidebarOpen: mode !== "host" });
-      if (mode === "host") {
-        expect(within(leftDiv).queryByRole("button", { name: "Toggle navigation" })).toBeNull();
-      } else {
-        expect(within(leftDiv).getByRole("button", { name: "Toggle navigation" })).toBeInTheDocument();
-      }
+      const { leftDiv, toolDiv, cleanupPortals } = renderTwoRow({ mode, sidebarOpen: true });
+      expect(within(leftDiv).getByRole("button", { name: "Toggle navigation" })).toBeInTheDocument();
       const backBtn = within(leftDiv).getByRole("button", { name: "Go back" });
       const forwardBtn = within(leftDiv).getByRole("button", { name: "Go forward" });
       expect(backBtn).toBeInTheDocument();

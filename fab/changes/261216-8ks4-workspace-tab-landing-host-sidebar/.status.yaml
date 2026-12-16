@@ -1,0 +1,58 @@
+id: 8ks4
+name: 261216-8ks4-workspace-tab-landing-host-sidebar
+created: 2026-12-16T06:05:53Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.4
+        reversibility: 91.3
+        competence: 93.1
+        disambiguation: 91.3
+stage_metrics:
+    intake: {started_at: "2026-12-16T06:05:53Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-16T06:07:13Z", first_started_at: "2026-12-16T06:05:53Z", active_s: 50}
+    apply: {started_at: "2026-12-16T06:07:13Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:47:33Z", first_started_at: "2026-12-16T06:07:13Z", active_s: 2420}
+    review: {started_at: "2026-12-16T06:47:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:49:41Z", first_started_at: "2026-12-16T06:47:33Z", active_s: 128}
+    hydrate: {started_at: "2026-12-16T06:49:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:52:02Z", first_started_at: "2026-12-16T06:49:41Z", active_s: 141}
+    ship: {started_at: "2026-12-16T06:52:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:53:49Z", first_started_at: "2026-12-16T06:52:02Z", active_s: 107}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1437
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2536
+    deleted: 956
+    net: 1580
+    excluding:
+        added: 2072
+        deleted: 933
+        net: 1139
+    tests:
+        added: 578
+        deleted: 68
+        net: 510
+    computed_at: "2026-12-16T06:53:49Z"
+    computed_at_stage: ship
+summary: Direct tab landing on workspace create/delete/cold-switch, persistent sidebar & reordered Host Overview, and auto-expanded Workspace Overview
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T06:53:49Z

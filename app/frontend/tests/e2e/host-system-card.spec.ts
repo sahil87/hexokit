@@ -118,10 +118,11 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
     await expect(card.getByText("not running")).toBeVisible();
     await expect(card.getByRole("button", { name: "View" })).toHaveCount(1);
 
-    // The shield glyph marks the rk-daemon tile (derived) and leaves the
-    // unprotected regular tile unmarked.
-    await expect(page.getByTestId("shield-rk-daemon")).toBeVisible();
-    await expect(page.getByTestId("shield-regular")).toHaveCount(0);
+    // The shield glyph marks the rk-daemon tile (derived) in the Workspaces
+    // region and leaves the unprotected regular tile unmarked.
+    const workspaces = page.getByRole("region", { name: "Workspaces" });
+    await expect(workspaces.getByTestId("shield-rk-daemon")).toBeVisible();
+    await expect(workspaces.getByTestId("shield-regular")).toHaveCount(0);
   });
 
   /**

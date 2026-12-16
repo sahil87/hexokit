@@ -70,6 +70,7 @@ type SessionFetcher interface {
 // TmuxOps defines tmux operations used by handlers.
 type TmuxOps interface {
 	CreateSession(name, cwd, server string) error
+	CreateSessionWithID(name, cwd, server string) (string, error)
 	KillSession(session, server string) error
 	KillSessionCtx(ctx context.Context, server, session string) error
 	RenameSession(session, name, server string) error
@@ -621,6 +622,9 @@ type prodTmuxOps struct{}
 
 func (p *prodTmuxOps) CreateSession(name, cwd, server string) error {
 	return tmux.CreateSession(name, cwd, server)
+}
+func (p *prodTmuxOps) CreateSessionWithID(name, cwd, server string) (string, error) {
+	return tmux.CreateSessionWithID(name, cwd, server)
 }
 func (p *prodTmuxOps) KillSession(session, server string) error {
 	return tmux.KillSession(session, server)

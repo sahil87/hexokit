@@ -425,9 +425,8 @@ test("status bar link chip, PANE panel link row, Compose @tab picker, and overvi
   await expect(picker).toHaveCount(0);
   await expect(composeInput).toHaveValue(`Check ${CANONICAL_SELF}/${SERVER}/2 `);
 
-  // 4. Workspace Overview preview tile hover copy without navigating
+  // 4. Workspace Overview preview tile hover copy without navigating (groups auto-expand)
   await page.goto(`/${SERVER}`);
-  await page.getByRole("button", { name: "Expand dev" }).click();
   const tileCopy = page.getByTestId("window-tile-copy-link-@2");
   await tileCopy.click({ force: true });
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(

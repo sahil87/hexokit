@@ -1162,16 +1162,16 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: on Host Overview, where the status bar mounts directly on the page
-   * rather than in the shell's status row, Settings still stops at the bar and
-   * the bar keeps its own hit target.
+   * Proves: on Host Overview with the desktop status bar expanded, Settings
+   * stops at the status bar and the bar keeps its own hit target.
    *
    * Steps:
-   * 1. Load Host Overview (`/`) with a deep link that opens Settings.
+   * 1. Seed the expanded status bar and load Host Overview (`/`) with a deep link that opens Settings.
    * 2. Check the overlay's bottom edge meets the status bar's top edge.
    * 3. Check the point at the bar's centre hits the bar, not Settings.
    */
   test("desktop Settings stops at the status bar on Host Overview", async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await page.goto("/?settings=general");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     const status = page.getByRole("region", { name: "Status bar" });

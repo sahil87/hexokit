@@ -2823,7 +2823,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       expect(screen.queryByRole("status", { name: "Switching tab" })).toBeNull();
     });
 
-    it("stops switch feedback and probes when the workspace disappears at the same URL", async () => {
+    it("stops switch feedback and probes and auto-switches when the live workspace disappears", async () => {
       const probe = vi.spyOn(relayMux, "probeLiveness").mockImplementation(() => {});
       try {
         const router = await renderAt("/srv/0");
@@ -2834,23 +2834,32 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
         expect(waitingCopy()).toBeInTheDocument();
         expect(probe).toHaveBeenCalledExactlyOnceWith();
 
+        // While the workspace is in the pending/waiting state at the same URL,
+        // switch feedback and liveness probes stop cleanly.
         await act(async () => {
-          sessionCtxOverride = { servers: [{ name: "other", sessionCount: 1 }] };
+          sessionCtxOverride = {
+            servers: [{ name: "other", sessionCount: 1, defaultWindowId: "@4" }],
+            pendingServer: "srv",
+          };
           publishActiveWindow("@1");
         });
         expect(pathOf(router)).toBe("/srv/1");
-        expect(screen.getByRole("heading", { name: "Workspace not found" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Creating workspace…" })).toBeInTheDocument();
         expect(screen.queryByTestId("mock-surface-layout")).toBeNull();
         expect(getMaskState()).toBe("idle");
         await advanceSwitch(5000);
         expect(probe).toHaveBeenCalledTimes(1);
 
+        // When the live workspace genuinely exits (no longer pending), the
+        // route auto-switches to the surviving workspace's landing tab.
         await act(async () => {
-          sessionCtxOverride = {};
+          sessionCtxOverride = {
+            servers: [{ name: "other", sessionCount: 1, defaultWindowId: "@4" }],
+            pendingServer: null,
+          };
           publishActiveWindow("@1");
         });
-        expect(pathOf(router)).toBe("/srv/1");
-        expect(screen.getByTestId("mock-surface-layout")).toBeInTheDocument();
+        expect(pathOf(router)).toBe("/other/1");
         expect(getMaskState()).toBe("idle");
         expect(waitingCopy()).toBeNull();
         await advanceSwitch(5000);
@@ -3111,7 +3120,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     });
 
     it.each([
-      { description: "opens the workspace", killedGroup: "zeta", path: "/srv" },
+      { description: "falls back to the surviving sibling group tab", killedGroup: "zeta", path: "/srv/1" },
       { description: "keeps the viewed tab open", killedGroup: "alpha", path: "/srv/0" },
     ])("$description when $killedGroup is marked killed and both groups link the viewed tab", async ({
       killedGroup, path,

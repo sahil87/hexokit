@@ -11,11 +11,10 @@ import { useWindowStore } from "@/store/window-store";
 type UseDialogStateOptions = {
   sessionName: string | undefined;
   windowId: string | undefined;
-  onKillComplete?: () => void;
   onSessionRenamed?: (newName: string) => void;
 };
 
-export function useDialogState({ sessionName, windowId, onKillComplete, onSessionRenamed }: UseDialogStateOptions) {
+export function useDialogState({ sessionName, windowId, onSessionRenamed }: UseDialogStateOptions) {
   // Window rename is no longer a modal dialog (260703-5ilm): the centered
   // top-bar window heading owns inline rename now. Only the SESSION rename +
   // the kill confirmations remain here.
@@ -107,9 +106,8 @@ export function useDialogState({ sessionName, windowId, onKillComplete, onSessio
   const handleKillSession = useCallback(() => {
     if (!sessionName) return;
     executeKillSession(server, sessionName);
-    onKillComplete?.();
     setShowKillSessionConfirm(false);
-  }, [sessionName, server, onKillComplete, executeKillSession]);
+  }, [sessionName, server, executeKillSession]);
 
   const { execute: executeKillWindow } = useOptimisticAction<[string, string, string]>({
     action: async (srv, _session, wid) => {
@@ -140,9 +138,8 @@ export function useDialogState({ sessionName, windowId, onKillComplete, onSessio
   const handleKillWindow = useCallback(() => {
     if (!sessionName || !windowId) return;
     executeKillWindow(server, sessionName, windowId);
-    onKillComplete?.();
     setShowKillConfirm(false);
-  }, [sessionName, windowId, server, onKillComplete, executeKillWindow]);
+  }, [sessionName, windowId, server, executeKillWindow]);
 
   return useMemo(() => ({
     showRenameSessionDialog,

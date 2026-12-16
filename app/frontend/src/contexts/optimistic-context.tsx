@@ -135,6 +135,10 @@ export function useOptimisticContext(): OptimisticContextType {
   return ctx;
 }
 
+export function useOptionalOptimisticContext(): OptimisticContextType | null {
+  return useContext(OptimisticContext);
+}
+
 /** Merged session type that includes optimistic flag. */
 export type MergedSession = ProjectSession & {
   optimistic?: boolean;
