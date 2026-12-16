@@ -1,0 +1,1753 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>⌘T / ⌘D Agent Switching &amp; Preset Strip Studies</title>
+<style>
+  :root, html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --raise: #1d2230;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8690a3;
+    --tm: #5c6578;
+    --border: #384057;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.11);
+    --green-mid: rgba(34, 197, 94, 0.24);
+    --blue: #60a5fa;
+    --blue-soft: rgba(96, 165, 250, 0.13);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.13);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.12);
+    --purple: #c084fc;
+    --purple-soft: rgba(192, 132, 252, 0.13);
+    --cyan: #22d3ee;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6fa;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --raise: #f9fafc;
+    --inset: #e5e9f0;
+    --tp: #151923;
+    --ts: #535d72;
+    --tm: #7d8699;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --green: #15803d;
+    --green-soft: rgba(21, 128, 61, 0.09);
+    --green-mid: rgba(21, 128, 61, 0.20);
+    --blue: #1d4ed8;
+    --blue-soft: rgba(29, 78, 216, 0.10);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.10);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --purple: #7e22ce;
+    --purple-soft: rgba(126, 34, 206, 0.10);
+    --cyan: #0e7490;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 13.5px/1.55 var(--sans);
+    padding: 24px 28px 96px;
+  }
+  @media (max-width: 720px) { body { padding: 14px 12px 72px; } }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+
+  header.page {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.015em; font-family: var(--mono); }
+  .sub { margin: 0; color: var(--ts); font-size: 12.5px; max-width: 78ch; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .seg button, button.tb {
+    font: 11px/1.2 var(--mono);
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--ts);
+    border: 0;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+    white-space: nowrap;
+  }
+  .seg button + button { border-left: 1px solid var(--border-dim); }
+  .seg button[aria-pressed="true"], button.tb[aria-pressed="true"] {
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 600;
+  }
+  button.tb {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+  }
+  button.tb:hover, .seg button:hover { color: var(--tp); background: var(--raise); }
+  .seg button[aria-pressed="true"]:hover { color: var(--green); background: var(--green-soft); }
+
+  h2 {
+    font-size: 14.5px;
+    font-family: var(--mono);
+    margin: 38px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .num { color: var(--green); }
+  h3 {
+    font-size: 11px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ts);
+    margin: 18px 0 8px;
+  }
+  p.lead { margin: 0 0 14px; color: var(--ts); font-size: 13px; max-width: 82ch; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    display: inline-block;
+  }
+
+  /* Control bar above live sandbox */
+  .sandbox-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    background: var(--chrome);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font: 10px/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tm);
+  }
+
+  /* Simulated HexoKit stage */
+  .stage-shell {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--inset);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.28);
+  }
+  .stage-topbar {
+    height: 34px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font: 11px/1 var(--mono);
+    color: var(--ts);
+    gap: 10px;
+  }
+  .stage-topbar .left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .stage-topbar .tab-name { color: var(--tp); font-weight: 600; }
+  .stage-topbar .right { display: flex; align-items: center; gap: 8px; }
+  .pill-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+    color: var(--tp);
+    font: 10.5px/1.2 var(--mono);
+  }
+
+  .stage-canvas {
+    position: relative;
+    min-height: 495px;
+    padding: 18px;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(34,197,94,0.04), transparent 55%),
+      var(--inset);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+  .stage-term-bg {
+    position: absolute;
+    inset: 14px;
+    font: 11.5px/1.6 var(--mono);
+    color: var(--tm);
+    opacity: 0.42;
+    pointer-events: none;
+    overflow: hidden;
+    white-space: pre;
+    user-select: none;
+  }
+  .stage-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 12, 18, 0.56);
+    pointer-events: none;
+  }
+  html[data-theme="light"] .stage-scrim {
+    background: rgba(229, 233, 240, 0.62);
+  }
+
+  /* Dashed spatial target zone matching TabLauncherOverlay */
+  .target-zone {
+    position: absolute;
+    border: 2px dashed var(--green);
+    border-radius: 6px;
+    background: var(--green-soft);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: all 180ms ease;
+  }
+  .target-zone.dest-tab { inset: 12px; }
+  .target-zone.dest-split { top: 12px; bottom: 12px; right: 12px; left: 50%; }
+  .target-zone .zone-badge {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    font: 11px/1.2 var(--mono);
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(34,197,94,0.45);
+    background: var(--card);
+    color: var(--green);
+  }
+
+  /* The actual 520px TabLauncherOverlay card */
+  .launcher-card {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    max-width: 520px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    padding: 12px;
+    font-family: var(--mono);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+    outline: none;
+  }
+  .launcher-card:focus-visible {
+    box-shadow: 0 0 0 2px var(--green), 0 20px 44px rgba(0, 0, 0, 0.45);
+  }
+
+  .lc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 9px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .lc-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .lc-title { font-size: 12px; font-weight: 600; color: var(--tp); }
+  .lc-session {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--inset);
+    color: var(--ts);
+  }
+  .dest-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 10.5px/1.2 var(--mono);
+    cursor: pointer;
+  }
+  .dest-toggle:hover { color: var(--tp); border-color: var(--green); }
+  .dest-toggle .on { color: var(--green); font-weight: 600; }
+
+  /* ============ PRESET STRIP VARIANTS ============ */
+  .preset-bar {
+    position: relative;
+    margin-bottom: 10px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+
+  /* A1: Compact single-line pill + cycle arrows + popover */
+  .a1-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .bar-lbl {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tm);
+    flex-shrink: 0;
+  }
+  .a1-trigger {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--tp);
+    font: 11px/1.2 var(--mono);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 120ms, background 120ms;
+  }
+  .a1-trigger:hover, .a1-trigger[aria-expanded="true"] {
+    border-color: var(--green);
+    background: var(--raise);
+  }
+  .a1-trigger.is-override {
+    border-color: rgba(34,197,94,0.55);
+    background: var(--green-soft);
+  }
+  .a1-name { font-weight: 600; color: var(--tp); white-space: nowrap; }
+  .a1-meta {
+    color: var(--ts);
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .a1-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .cycle-btn {
+    width: 24px;
+    height: 26px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 11px/1 var(--mono);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .cycle-btn:hover { color: var(--tp); border-color: var(--green); background: var(--raise); }
+
+  /* A2: MRU quick chips + All 12 popover button */
+  .a2-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .a2-chips {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .p-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 10.5px/1.2 var(--mono);
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 145px;
+    transition: border-color 110ms, background 110ms, color 110ms;
+  }
+  .p-chip .p-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .p-chip:hover { color: var(--tp); border-color: rgba(34,197,94,0.55); background: var(--raise); }
+  .p-chip[aria-pressed="true"] {
+    border-color: var(--green);
+    background: var(--green-soft);
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .p-chip.more-btn {
+    flex-shrink: 0;
+    color: var(--ts);
+    background: var(--card);
+    padding: 4px 7px;
+  }
+  .p-chip.more-btn[aria-expanded="true"] {
+    border-color: var(--green);
+    color: var(--green);
+    background: var(--green-soft);
+  }
+  .a2-subline {
+    margin-top: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--ts);
+    padding: 0 2px;
+  }
+
+  /* A3: Wrapped chip grid */
+  .a3-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+  .a3-wrap .p-chip {
+    padding: 3px 6px;
+    font-size: 10px;
+    max-width: none;
+  }
+
+  /* Popover dropdown (shared by A1 & A2) */
+  .preset-popover {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 2px);
+    z-index: 30;
+    border: 1px solid var(--green);
+    border-radius: 6px;
+    background: var(--card);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
+    overflow: hidden;
+  }
+  .pop-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border-dim);
+    background: var(--inset);
+  }
+  .pop-search {
+    flex: 1;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--tp);
+    font: 11px/1.3 var(--mono);
+  }
+  .pop-list {
+    max-height: 268px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .pop-group-hdr {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--tm);
+    padding: 6px 7px 3px;
+  }
+  .pop-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 7px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--tp);
+    font: 11px/1.25 var(--mono);
+    cursor: pointer;
+    text-align: left;
+  }
+  .pop-item:hover, .pop-item.is-hi {
+    background: var(--raise);
+    border-color: rgba(34,197,94,0.45);
+  }
+  .pop-item.is-active {
+    background: var(--green-soft);
+    border-color: var(--green);
+  }
+  .pop-item-main { flex: 1; min-width: 0; }
+  .pop-item-name { font-weight: 600; color: var(--tp); }
+  .pop-item-sub {
+    font-size: 10px;
+    color: var(--ts);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pop-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 9px;
+    border-top: 1px solid var(--border-dim);
+    background: var(--chrome);
+    font-size: 9.5px;
+    color: var(--tm);
+  }
+
+  /* CLI dot / icon badge */
+  .cli-ic {
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 9.5px/1 var(--mono);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .cli-claude   { background: rgba(217, 119, 87, 0.20); color: #ea8a6a; border: 1px solid rgba(217,119,87,0.4); }
+  .cli-codex    { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+  .cli-pi       { background: rgba(192, 132, 252, 0.18); color: #c084fc; border: 1px solid rgba(192,132,252,0.4); }
+  .cli-agy      { background: rgba(96, 165, 250, 0.18); color: #60a5fa; border: 1px solid rgba(96,165,250,0.4); }
+  .cli-opencode { background: rgba(250, 204, 21, 0.16); color: #eab308; border: 1px solid rgba(250,204,21,0.4); }
+  .cli-copilot  { background: rgba(34, 211, 238, 0.16); color: #22d3ee; border: 1px solid rgba(34,211,238,0.4); }
+  .cli-kimi     { background: rgba(244, 114, 182, 0.18); color: #f472b6; border: 1px solid rgba(244,114,182,0.4); }
+  .cli-auto     { background: var(--green-soft); color: var(--green); border: 1px solid rgba(34,197,94,0.4); }
+  html[data-theme="light"] .cli-claude   { color: #b44c2b; }
+  html[data-theme="light"] .cli-codex    { color: #047857; }
+  html[data-theme="light"] .cli-pi       { color: #7e22ce; }
+  html[data-theme="light"] .cli-agy      { color: #1d4ed8; }
+  html[data-theme="light"] .cli-opencode { color: #a16207; }
+  html[data-theme="light"] .cli-copilot  { color: #0e7490; }
+  html[data-theme="light"] .cli-kimi     { color: #be185d; }
+
+  /* Transfer fidelity badges */
+  .f-badge {
+    font: 9.5px/1.1 var(--mono);
+    padding: 2px 5px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+  }
+  .f-native    { background: var(--green-soft); color: var(--green); border-color: rgba(34,197,94,0.32); }
+  .f-canonical { background: var(--blue-soft); color: var(--blue); border-color: rgba(96,165,250,0.32); }
+  .f-prompt    { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.32); }
+
+  /* 2×3 choice matrix (exact TabLauncherOverlay structure) */
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 560px) { .matrix-grid { grid-template-columns: 1fr; } }
+  .matrix-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .matrix-col-hdr {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ts);
+    padding: 0 4px;
+  }
+  .m-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--tp);
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--mono);
+    transition: border-color 110ms, background 110ms;
+    min-width: 0;
+  }
+  .m-opt:hover:not(:disabled) {
+    border-color: rgba(34,197,94,0.65);
+    background: var(--raise);
+  }
+  .m-opt.is-selected:not(:disabled) {
+    border-color: var(--green);
+    background: var(--green-soft);
+    box-shadow: 0 0 0 1px rgba(34,197,94,0.35);
+  }
+  .m-opt:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+    background: var(--inset);
+    border-color: var(--border-dim);
+  }
+  .m-glyph {
+    width: 16px;
+    text-align: center;
+    font-size: 12px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    color: var(--tp);
+  }
+  .m-opt.is-selected:not(:disabled) .m-glyph { color: var(--green); }
+  .m-opt:disabled .m-glyph { color: var(--ts); }
+  .m-body { flex: 1; min-width: 0; }
+  .m-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--tp);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-sub {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 10px;
+    color: var(--ts);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-opt:disabled .m-sub { color: var(--red); }
+
+  .lc-footer {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--ts);
+  }
+
+  /* Action receipt inspector */
+  .receipt-box {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    padding: 12px 14px;
+    font-family: var(--mono);
+  }
+  .receipt-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11px;
+  }
+  .receipt-hdr .title { color: var(--green); font-weight: 600; }
+  .receipt-grid {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 4px 12px;
+    font-size: 11px;
+  }
+  .receipt-grid .k { color: var(--tm); }
+  .receipt-grid .v { color: var(--tp); word-break: break-word; }
+
+  /* Side-by-side comparison grid */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+  .compare-card {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--chrome);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .compare-card.rec { border-color: rgba(34,197,94,0.6); }
+  .compare-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .compare-head .name { font: 12.5px/1.2 var(--mono); font-weight: 700; color: var(--tp); }
+  .tag-rec {
+    font: 10px/1 var(--mono);
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid rgba(34,197,94,0.35);
+  }
+  .tag-alt {
+    font: 10px/1 var(--mono);
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--inset);
+    color: var(--ts);
+    border: 1px solid var(--border-dim);
+  }
+  .mini-frame {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+    padding: 10px;
+    font-family: var(--mono);
+  }
+  .compare-notes {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: var(--ts);
+  }
+  .compare-notes li { margin-bottom: 4px; }
+  .compare-notes strong { color: var(--tp); }
+
+  /* Tables */
+  table.spec {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+  }
+  table.spec th, table.spec td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-dim);
+    text-align: left;
+    vertical-align: top;
+  }
+  table.spec th {
+    font: 10.5px/1.2 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ts);
+    background: var(--chrome);
+  }
+  table.spec tr:last-child td { border-bottom: 0; }
+  .callout {
+    margin-top: 12px;
+    padding: 11px 14px;
+    border-radius: 6px;
+    border: 1px solid rgba(34,197,94,0.38);
+    background: var(--green-soft);
+    font-size: 12.5px;
+  }
+  .callout strong { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>⌘T / ⌘D · Mid-Conversation Agent Switching</h1>
+      <p class="sub">
+        Interactive design study for adding a <strong>gig preset strip</strong> (Option A) inside
+        <code>TabLauncherOverlay</code> on top of <code>gig chat export</code> + <code>import</code> +
+        the proposed <code>gig switch --prepare --json</code>. Every action stays 100% additive
+        (new tab or split; current agent is never killed).
+      </p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Theme">
+        <button type="button" id="theme-dark" aria-pressed="true">Dark</button>
+        <button type="button" id="theme-light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== SECTION 1: LIVE INTERACTIVE SANDBOX ==================== -->
+  <h2><span class="num">01</span> Interactive Live Launcher Sandbox (True 520 px Width)</h2>
+  <p class="lead">
+    Uses your real 12 <code>gig</code> presets (6 custom + 6 shipped). Click the launcher or press
+    <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>, <kbd>1</kbd>–<kbd>6</kbd>, <kbd>Tab</kbd> (New Tab / Split),
+    <kbd>[</kbd> / <kbd>]</kbd> (cycle preset), or <kbd>P</kbd> (search all 12 presets). In <strong>A2</strong>, picking
+    any preset from <code>All 12 ▾</code> promotes it into your MRU quick chips live.
+  </p>
+
+  <div class="sandbox-controls">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Variant</span>
+      <div class="seg" id="variant-seg">
+        <button type="button" data-variant="a1" aria-pressed="false">A1 · Pill + Popover</button>
+        <button type="button" data-variant="a2" aria-pressed="true">A2 · MRU Chips + All ▾</button>
+        <button type="button" data-variant="a3" aria-pressed="false">A3 · Wrapped Chips</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Current Pane</span>
+      <div class="seg" id="source-seg">
+        <button type="button" data-src="claude" aria-pressed="true">claude (opus)</button>
+        <button type="button" data-src="codex" aria-pressed="false">codex</button>
+        <button type="button" data-src="agy" aria-pressed="false">agy (no native fork)</button>
+        <button type="button" data-src="opencode" aria-pressed="false">opencode</button>
+        <button type="button" data-src="shell" aria-pressed="false">blank shell</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Chord</span>
+      <div class="seg" id="dest-seg">
+        <button type="button" data-dest="tab" aria-pressed="true">⌘T · New Tab</button>
+        <button type="button" data-dest="split" aria-pressed="false">⌘D · Split</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-shell">
+    <div class="stage-topbar">
+      <div class="left">
+        <span>⬡ hexokit</span>
+        <span>/</span>
+        <span>brave-reef</span>
+        <span>/</span>
+        <span class="tab-name" id="stage-tab-name">riff-brave-reef</span>
+      </div>
+      <div class="right">
+        <span class="pill-agent" id="stage-agent-pill"></span>
+        <span>42% · 61 t/s</span>
+      </div>
+    </div>
+
+    <div class="stage-canvas">
+      <div class="stage-term-bg" id="stage-term-bg"></div>
+      <div class="stage-scrim"></div>
+      <div class="target-zone dest-tab" id="target-zone">
+        <span class="zone-badge" id="zone-badge">New Tab · main</span>
+      </div>
+
+      <!-- 520px TabLauncherOverlay -->
+      <div class="launcher-card" id="launcher-card" tabindex="0" role="dialog" aria-label="New Tab Launcher">
+        <div class="lc-header">
+          <div class="lc-title-wrap">
+            <span class="lc-title" id="lc-title">New Tab</span>
+            <span class="lc-session">main</span>
+          </div>
+          <button type="button" class="dest-toggle" id="lc-dest-toggle">
+            <kbd>Tab</kbd>
+            <span id="dest-lbl-tab" class="on">New Tab</span>
+            <span>/</span>
+            <span id="dest-lbl-split">Split (Right)</span>
+          </button>
+        </div>
+
+        <!-- Dynamic Option A Preset Strip -->
+        <div class="preset-bar" id="preset-bar"></div>
+
+        <!-- 2×3 Choice Matrix -->
+        <div class="matrix-grid" id="matrix-grid"></div>
+
+        <div class="lc-footer">
+          <span>↑↓←→ select · Enter launch · 1–6 quick</span>
+          <span id="footer-right-hint">[/] preset · P search · Tab tab/split</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Action Receipt -->
+  <div class="receipt-box" id="receipt-box">
+    <div class="receipt-hdr">
+      <span class="title" id="receipt-title">Launch preview — pick any cell (1–6 or Enter) to inspect exact payload</span>
+      <span id="receipt-badge"></span>
+    </div>
+    <div class="receipt-grid" id="receipt-grid"></div>
+  </div>
+
+  <!-- ==================== SECTION 2: SIDE-BY-SIDE COMPARISON ==================== -->
+  <h2><span class="num">02</span> Option A Sub-Variants Compared at 12 Real Presets</h2>
+  <p class="lead">
+    All three keep the 2×3 matrix and <code>1</code>–<code>6</code> hotkeys untouched. The difference is how
+    the preset bar scales when a user has 10–15 presets with descriptive names like <code>opus-codex-kimi</code>
+    or <code>fable-codex-kimi</code>.
+  </p>
+
+  <div class="compare-grid">
+    <!-- A1 -->
+    <div class="compare-card">
+      <div class="compare-head">
+        <span class="name">A1 · Compact Pill + Popover</span>
+        <span class="tag-alt">+38 px · cleanest</span>
+      </div>
+      <div class="mini-frame">
+        <div class="a1-row">
+          <span class="bar-lbl">Preset</span>
+          <button type="button" class="cycle-btn" disabled>[</button>
+          <div class="a1-trigger is-override" style="cursor:default">
+            <span class="cli-ic cli-codex">cx</span>
+            <span class="a1-name">codex</span>
+            <span class="a1-meta">gpt-6.3-astra · high</span>
+            <span class="a1-right">
+              <span class="f-badge f-canonical">canonical</span>
+              <kbd>P</kbd>
+            </span>
+          </div>
+          <button type="button" class="cycle-btn" disabled>]</button>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li><strong>Best visual calm</strong> — always one compact line, even with 30 presets.</li>
+        <li><strong>Always shows model + effort + fidelity</strong> right inside the bar.</li>
+        <li><strong>Trade-off:</strong> switching to a non-adjacent preset by mouse takes 2 clicks (open popover → click) instead of 1.</li>
+      </ul>
+    </div>
+
+    <!-- A2 -->
+    <div class="compare-card rec">
+      <div class="compare-head">
+        <span class="name">A2 · MRU Quick Chips + All ▾</span>
+        <span class="tag-rec">Recommended · +52 px</span>
+      </div>
+      <div class="mini-frame">
+        <div class="a2-row">
+          <div class="a2-chips">
+            <span class="p-chip"><span class="cli-ic cli-auto">●</span><span class="p-chip-label">Auto</span></span>
+            <span class="p-chip" aria-pressed="true"><span class="cli-ic cli-codex">cx</span><span class="p-chip-label">codex</span></span>
+            <span class="p-chip"><span class="cli-ic cli-pi">π</span><span class="p-chip-label">pi-gemini</span></span>
+            <span class="p-chip"><span class="cli-ic cli-agy">ag</span><span class="p-chip-label">antigravity</span></span>
+          </div>
+          <span class="p-chip more-btn">All 12 ▾ <kbd>P</kbd></span>
+        </div>
+        <div class="a2-subline">
+          <span>session: <strong>codex</strong> · gpt-6.3-astra · high</span>
+          <span class="f-badge f-canonical">claude → codex · canonical</span>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li><strong>1-click / 1-tap switching</strong> for your 3 most-used presets alongside <code>Auto</code>.</li>
+        <li><strong>Zero wrapping</strong> — <code>All 12 ▾</code> (<kbd>P</kbd>) handles the long tail with live search + Custom/Built-in grouping.</li>
+        <li><strong>Subline confirms model, effort &amp; transfer mode</strong> before you hit <kbd>3</kbd> or <kbd>6</kbd>.</li>
+      </ul>
+    </div>
+
+    <!-- A3 -->
+    <div class="compare-card">
+      <div class="compare-head">
+        <span class="name">A3 · Wrapped Chip Grid</span>
+        <span class="tag-alt">+98 px · no popover</span>
+      </div>
+      <div class="mini-frame">
+        <div class="a3-wrap">
+          <span class="p-chip"><span class="cli-ic cli-auto">●</span>Auto</span>
+          <span class="p-chip"><span class="cli-ic cli-claude">cl</span>opus-codex-kimi</span>
+          <span class="p-chip" aria-pressed="true"><span class="cli-ic cli-codex">cx</span>codex</span>
+          <span class="p-chip"><span class="cli-ic cli-pi">π</span>pi-gemini</span>
+          <span class="p-chip"><span class="cli-ic cli-claude">cl</span>fable-codex-kimi</span>
+          <span class="p-chip"><span class="cli-ic cli-claude">cl</span>claude-Nexus</span>
+          <span class="p-chip"><span class="cli-ic cli-agy">ag</span>antigravity</span>
+          <span class="p-chip"><span class="cli-ic cli-opencode">oc</span>opencode-muse</span>
+          <span class="p-chip"><span class="cli-ic cli-claude">cl</span>claude</span>
+          <span class="p-chip"><span class="cli-ic cli-codex">cx</span>codex-copy</span>
+          <span class="p-chip"><span class="cli-ic cli-pi">π</span>pi-gemini-copy</span>
+          <span class="p-chip"><span class="cli-ic cli-claude">cl</span>opus-nexus-kimi</span>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li><strong>Everything visible on sight</strong> — no popover layer to open or close.</li>
+        <li><strong>Trade-off:</strong> 12 chips wrap to 3–4 rows, visually overshadowing the 2×3 action matrix and giving no room for model/effort descriptions.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ==================== SECTION 3: ROW SEMANTICS & FIDELITY ==================== -->
+  <h2><span class="num">03</span> How the 2×3 Matrix &amp; Fidelity Badges Behave</h2>
+  <table class="spec">
+    <thead>
+      <tr>
+        <th>Preset Selection</th>
+        <th>Row 0 (<kbd>1</kbd>/<kbd>4</kbd>) Terminal</th>
+        <th>Row 1 (<kbd>2</kbd>/<kbd>5</kbd>) Fresh Agent</th>
+        <th>Row 2 (<kbd>3</kbd>/<kbd>6</kbd>) Continue / Switch Chat</th>
+        <th>New Tab <code>@rk_win_agent_preset</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Auto</strong> (default)</td>
+        <td>Blank shell (preset ignored)</td>
+        <td>Workspace/group inherited preset (e.g. <code>opus-codex-kimi</code>)</td>
+        <td>Same CLI as active pane: native fork if supported (<code>claude</code>/<code>codex</code>/<code>pi</code>), else <code>gig switch</code> into same CLI (unlocks <code>copilot</code>/<code>agy</code>/<code>opencode</code>/<code>kimi</code>)</td>
+        <td>Unset (inherits workspace/group ladder)</td>
+      </tr>
+      <tr>
+        <td><strong>Explicit preset, same CLI</strong><br>e.g. <code>claude</code> → <code>fable-codex-kimi</code></td>
+        <td>Blank shell (preset ignored)</td>
+        <td>Fresh agent with <code>fable-codex-kimi</code> (<code>claude-fable-5-2 · high</code>)</td>
+        <td><span class="f-badge f-native">native</span> lossless session copy with new UUIDv4 + remapped <code>--cwd</code>, launched with new preset's model/effort</td>
+        <td>Stamped to <code>fable-codex-kimi</code></td>
+      </tr>
+      <tr>
+        <td><strong>Explicit preset, cross-CLI (writer)</strong><br>e.g. <code>claude</code> → <code>codex</code> / <code>pi-gemini</code></td>
+        <td>Blank shell (preset ignored)</td>
+        <td>Fresh agent with <code>codex</code> (<code>gpt-6.3-astra · high</code>)</td>
+        <td><span class="f-badge f-canonical">canonical</span> synthesized target session with full tool inputs &amp; outputs</td>
+        <td>Stamped to <code>codex</code> / <code>pi-gemini</code></td>
+      </tr>
+      <tr>
+        <td><strong>Explicit preset, cross-CLI (prompt)</strong><br>e.g. <code>claude</code> → <code>antigravity</code> / <code>opencode-muse</code></td>
+        <td>Blank shell (preset ignored)</td>
+        <td>Fresh agent with <code>antigravity</code> (<code>gemini-4-neon · high</code>)</td>
+        <td><span class="f-badge f-prompt">prompt</span> materializes <code>transcript.md</code> and passes handoff prompt via <code>start_prompt</code> (or <code>deliverDaemonTask</code> for <code>kimi</code>)</td>
+        <td>Stamped to <code>antigravity</code> / <code>opencode-muse</code></td>
+      </tr>
+      <tr>
+        <td><strong>Active pane has no agent</strong><br>(blank shell)</td>
+        <td>Blank shell</td>
+        <td>Works with any chosen preset!</td>
+        <td>Disabled (<code>no active agent</code>)</td>
+        <td>Stamped when explicit preset picked on Row 1</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ==================== SECTION 4: TWO-REPO CONTRACT ==================== -->
+  <h2><span class="num">04</span> Recorded Decisions &amp; Two-Repo Contract</h2>
+  <table class="spec">
+    <thead>
+      <tr>
+        <th>Layer</th>
+        <th>Decision</th>
+        <th>Contract / Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>UI placement</strong></td>
+        <td>Option A preset strip inside <code>TabLauncherOverlay</code> (both <code>⌘T</code> and <code>⌘D</code>)</td>
+        <td>Keeps 2×3 matrix + <code>1</code>–<code>6</code> instant launch; <code>Tab</code> stays <code>New Tab / Split</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Target vocabulary</strong></td>
+        <td><strong>gig presets</strong> (not bare CLI names alone)</td>
+        <td>Resolves CLI + model + effort for the <code>session</code> role and stamps <code>@rk_win_agent_preset</code> on the new tab so downstream workers/reviews inherit it.</td>
+      </tr>
+      <tr>
+        <td><strong>Safety model</strong></td>
+        <td><strong>100% additive</strong> — never kills the active session</td>
+        <td>All "This directory" actions (1, 2, 3) open a new tab or split pane in the same folder, leaving the source agent untouched.</td>
+      </tr>
+      <tr>
+        <td><strong><code>gig</code> CLI (Change 1)</strong></td>
+        <td>Add top-level <code>gig switch &lt;source&gt;</code> with <code>--prepare --json</code> + enrich <code>gig preset ls --json</code></td>
+        <td><code>--prepare --json</code> runs export+import, resolves target argv from <code>--preset</code>/<code>--cli</code>, and returns <code>{mode, cli, model, effort, chat, export_id, cwd, argv, start_prompt, prompt}</code>. <code>gig preset ls --json</code> adds <code>session: {cli, model, effort}</code> to avoid N <code>preset show</code> calls.</td>
+      </tr>
+      <tr>
+        <td><strong><code>hexokit</code> (Change 2)</strong></td>
+        <td>Extend <code>POST /api/windows/{id}/fork</code> (or accept <code>agent_preset</code>) + <code>riff.SpawnPrepared</code></td>
+        <td>Runs <code>gig switch --prepare --json</code> after <code>wt create</code> (when worktree), launches returned argv, stamps <code>@rk_win_agent_preset</code>, and routes <code>mode=="prompt" &amp;&amp; start_prompt==""</code> (<code>kimi</code>) through <code>deliverDaemonTask</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>Open micro-questions to confirm after clicking through the sandbox:</strong>
+    (1) Between <strong>A2 (MRU Chips + All ▾)</strong> and <strong>A1 (Compact Pill + Popover)</strong>, which feels better under <code>⌘T</code>?
+    (2) Should the <code>All ▾</code> popover also include a bottom <em>Installed CLIs (bare)</em> section for CLIs without a preset (<code>copilot</code>, <code>kimi</code>), or stay strictly presets-only?
+  </div>
+</div>
+
+<script>
+(() => {
+  // Real gig CLI capabilities (from `gig clis --json --full` on this machine)
+  const CLI_INFO = {
+    claude:   { label: "claude",   short: "cl", cls: "cli-claude",   canExport: true,  canImport: true,  canFork: true,  startPrompt: "argument" },
+    codex:    { label: "codex",    short: "cx", cls: "cli-codex",    canExport: true,  canImport: true,  canFork: true,  startPrompt: "argument" },
+    pi:       { label: "pi",       short: "π",  cls: "cli-pi",       canExport: true,  canImport: true,  canFork: true,  startPrompt: "argument" },
+    copilot:  { label: "copilot",  short: "cp", cls: "cli-copilot",  canExport: true,  canImport: true,  canFork: false, startPrompt: "flag:--interactive" },
+    agy:      { label: "agy",      short: "ag", cls: "cli-agy",      canExport: true,  canImport: false, canFork: false, startPrompt: "flag:--prompt-interactive" },
+    opencode: { label: "opencode", short: "oc", cls: "cli-opencode", canExport: true,  canImport: false, canFork: false, startPrompt: "flag:--prompt" },
+    kimi:     { label: "kimi",     short: "km", cls: "cli-kimi",     canExport: true,  canImport: false, canFork: false, startPrompt: "" },
+  };
+
+  // Real 12 presets from `gig preset ls` + `gig preset show`
+  const PRESETS = [
+    { name: "opus-codex-kimi",   source: "user",    cli: "claude",   model: "opus",                       effort: "high" },
+    { name: "fable-codex-kimi",  source: "user",    cli: "claude",   model: "claude-fable-5-2",           effort: "high" },
+    { name: "claude-Nexus",      source: "user",    cli: "claude",   model: "opus",                       effort: "high" },
+    { name: "opus-nexus-kimi",   source: "user",    cli: "claude",   model: "opus",                       effort: "high" },
+    { name: "codex-copy",        source: "user",    cli: "codex",    model: "gpt-6.2-astra",              effort: "high" },
+    { name: "pi-gemini-copy",    source: "user",    cli: "pi",       model: "google-vertex/gemini-4-argon", effort: "high" },
+    { name: "claude",            source: "shipped", cli: "claude",   model: "opus",                       effort: "high" },
+    { name: "claude-codex-kimi", source: "shipped", cli: "claude",   model: "opus",                       effort: "high" },
+    { name: "codex",             source: "shipped", cli: "codex",    model: "gpt-6.3-astra",              effort: "high" },
+    { name: "pi-gemini",         source: "shipped", cli: "pi",       model: "google-vertex/gemini-4-neon", effort: "high" },
+    { name: "antigravity",       source: "shipped", cli: "agy",      model: "gemini-4-neon",              effort: "high" },
+    { name: "opencode-muse",     source: "shipped", cli: "opencode", model: "openrouter/meta/muse-spark-1.3", effort: "" },
+  ];
+
+  const INHERITED_PRESET = "opus-codex-kimi";
+
+  const SOURCES = {
+    claude:   { cli: "claude",   model: "opus",             effort: "high", chatId: "6f1c2a9e-8b3d-4c11-9a04-e1b2c3d4f501", cwd: "/home/sahil/code/hexokit" },
+    codex:    { cli: "codex",    model: "gpt-6.3-astra",    effort: "high", chatId: "019d9444-6e81-7d72-89b1-90aa11bb22cc", cwd: "/home/sahil/code/hexokit" },
+    agy:      { cli: "agy",      model: "gemini-4-neon",    effort: "high", chatId: "7c4a1200-5f92-41bb-a011-334455667788", cwd: "/home/sahil/code/hexokit" },
+    opencode: { cli: "opencode", model: "muse-spark-1.3",   effort: "",     chatId: "ses_261215a9f01b2c3d",                 cwd: "/home/sahil/code/hexokit" },
+    shell:    { cli: null,       model: "",                 effort: "",     chatId: null,                                   cwd: "/home/sahil/code/hexokit" },
+  };
+
+  const state = {
+    variant: "a2",
+    sourceKey: "claude",
+    destination: "tab",
+    selectedPreset: null, // null = Auto (inherited / same CLI)
+    mru: ["codex", "pi-gemini", "antigravity"],
+    popoverOpen: false,
+    search: "",
+    popIndex: 0,
+    matrixSel: { col: 0, row: 2 }, // pre-highlight row 2 so switching preview is immediate
+  };
+
+  function getPreset(name) {
+    return PRESETS.find((p) => p.name === name) || null;
+  }
+
+  function shortModel(m) {
+    if (!m) return "";
+    const parts = m.split("/");
+    return parts[parts.length - 1];
+  }
+
+  function formatSession(p) {
+    const bits = [shortModel(p.model), p.effort].filter(Boolean);
+    return bits.join(" · ");
+  }
+
+  function transferMode(srcCli, targetCli) {
+    if (!srcCli) return null;
+    const srcInfo = CLI_INFO[srcCli];
+    const tgtInfo = CLI_INFO[targetCli];
+    if (!srcInfo || !srcInfo.canExport || !tgtInfo) return null;
+    if (srcCli === targetCli && tgtInfo.canImport) return "native";
+    if (tgtInfo.canImport) return "canonical";
+    return "prompt";
+  }
+
+  function badgeHtml(mode, labelPrefix) {
+    if (!mode) return "";
+    const cls = mode === "native" ? "f-native" : mode === "canonical" ? "f-canonical" : "f-prompt";
+    const text = labelPrefix ? `${labelPrefix} · ${mode}` : mode;
+    return `<span class="f-badge ${cls}">${text}</span>`;
+  }
+
+  function cliIconHtml(cli) {
+    if (!cli) return `<span class="cli-ic cli-auto">●</span>`;
+    const info = CLI_INFO[cli];
+    return `<span class="cli-ic ${info.cls}">${info.short}</span>`;
+  }
+
+  function cyclePresets(delta) {
+    const list = [null, ...PRESETS.map((p) => p.name)];
+    const idx = list.indexOf(state.selectedPreset);
+    const next = list[(idx + delta + list.length) % list.length];
+    selectPreset(next, false);
+  }
+
+  function selectPreset(name, closePop = true) {
+    state.selectedPreset = name;
+    if (name) {
+      state.mru = [name, ...state.mru.filter((x) => x !== name)].slice(0, 3);
+    }
+    if (closePop) {
+      state.popoverOpen = false;
+      state.search = "";
+    }
+    render();
+  }
+
+  function filteredPopoverItems() {
+    const q = state.search.trim().toLowerCase();
+    const items = [];
+    const autoMatch = !q || "auto inherited default same".includes(q);
+    if (autoMatch) {
+      items.push({ kind: "auto", name: null });
+    }
+    const users = PRESETS.filter((p) => p.source === "user" && matchesQuery(p, q));
+    const shipped = PRESETS.filter((p) => p.source === "shipped" && matchesQuery(p, q));
+    users.forEach((p) => items.push({ kind: "preset", group: "Custom", preset: p }));
+    shipped.forEach((p) => items.push({ kind: "preset", group: "Built-in", preset: p }));
+    return items;
+  }
+
+  function matchesQuery(p, q) {
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.cli.toLowerCase().includes(q) ||
+      p.model.toLowerCase().includes(q)
+    );
+  }
+
+  function matrixOptions() {
+    const src = SOURCES[state.sourceKey];
+    const hasAgent = Boolean(src.cli);
+    const inherited = getPreset(INHERITED_PRESET);
+    const chosen = state.selectedPreset ? getPreset(state.selectedPreset) : null;
+
+    const freshPreset = chosen || inherited;
+    const switchTargetCli = chosen ? chosen.cli : src.cli;
+    const mode = hasAgent ? transferMode(src.cli, switchTargetCli) : null;
+    const isCrossCli = hasAgent && chosen && chosen.cli !== src.cli;
+    const isSamePresetSwitch = hasAgent && chosen && chosen.cli === src.cli;
+
+    const row1Title = chosen ? `Start ${chosen.name}` : "Start new agent";
+    const row1SubHere = `${freshPreset.cli} · ${formatSession(freshPreset)}`;
+    const row1SubWt = `Worktree · ${freshPreset.cli} · ${shortModel(freshPreset.model)}`;
+
+    let row2Title = "Fork current chat";
+    let row2SubHere = "no active agent";
+    let row2SubWt = "no active agent";
+    if (hasAgent) {
+      if (isCrossCli) {
+        row2Title = `Switch → ${chosen.name}`;
+        row2SubHere = `${src.cli} → ${chosen.cli}`;
+        row2SubWt = `Worktree · ${src.cli} → ${chosen.cli}`;
+      } else if (isSamePresetSwitch) {
+        row2Title = `Fork → ${chosen.name}`;
+        row2SubHere = `${src.cli} · ${formatSession(chosen)}`;
+        row2SubWt = `Worktree · ${shortModel(chosen.model)}`;
+      } else {
+        row2Title = `Fork ${src.cli} chat`;
+        row2SubHere = CLI_INFO[src.cli].canFork ? `Branch ${src.cli} conversation here` : `Copy ${src.cli} chat here`;
+        row2SubWt = `Fresh worktree + ${src.cli} chat`;
+      }
+    }
+
+    return [
+      { id: "term-here",  col: 0, row: 0, key: "1", glyph: ">_", title: "Start new terminal", subtitle: "Blank shell in this folder", disabled: false, badge: null },
+      { id: "agent-here", col: 0, row: 1, key: "2", glyph: "✦",  title: row1Title,            subtitle: row1SubHere,                  disabled: false, badge: null, cliIcon: freshPreset.cli },
+      { id: "fork-here",  col: 0, row: 2, key: "3", glyph: "⑂",  title: row2Title,            subtitle: row2SubHere,                  disabled: !hasAgent, badge: hasAgent ? mode : null, cliIcon: switchTargetCli },
+      { id: "term-wt",    col: 1, row: 0, key: "4", glyph: ">_", title: "Start new terminal", subtitle: "Fresh worktree + shell",       disabled: false, badge: null },
+      { id: "agent-wt",   col: 1, row: 1, key: "5", glyph: "✦",  title: row1Title,            subtitle: row1SubWt,                    disabled: false, badge: null, cliIcon: freshPreset.cli },
+      { id: "fork-wt",    col: 1, row: 2, key: "6", glyph: "⑂",  title: row2Title,            subtitle: row2SubWt,                    disabled: !hasAgent, badge: hasAgent ? mode : null, cliIcon: switchTargetCli },
+    ];
+  }
+
+  function emitReceipt(opt) {
+    const src = SOURCES[state.sourceKey];
+    const chosen = state.selectedPreset ? getPreset(state.selectedPreset) : null;
+    const inherited = getPreset(INHERITED_PRESET);
+    const isWt = opt.col === 1;
+    const where = isWt ? "worktree" : "checkout";
+    const destLabel = state.destination === "split" ? "Split (detached=true → attach right half)" : "New Tab (navigate)";
+    const targetDir = isWt ? "<new worktree path from wt create>" : src.cwd;
+
+    let endpoint = "";
+    let gigCmd = "";
+    let mode = null;
+    let stamp = chosen ? `@rk_win_agent_preset = ${chosen.name}` : "(unset — inherits workspace/group)";
+    let note = "Original pane is untouched and keeps running.";
+
+    if (opt.id === "term-here" || opt.id === "term-wt") {
+      endpoint = isWt
+        ? `POST /api/riff { where: "worktree", kind: "shell", detached: ${state.destination === "split"} }`
+        : `POST /api/windows { session: "main", cwd: "${src.cwd}", detached: ${state.destination === "split"} }`;
+      gigCmd = "(none — plain interactive shell)";
+      stamp = "(n/a — shell tab)";
+    } else if (opt.id === "agent-here" || opt.id === "agent-wt") {
+      const eff = chosen || inherited;
+      endpoint = `POST /api/riff { where: "${where}", agent_preset: ${chosen ? `"${chosen.name}"` : "undefined"}, detached: ${state.destination === "split"} }`;
+      gigCmd = chosen
+        ? `gig start session --preset ${chosen.name}  # → ${eff.cli} (${formatSession(eff)})`
+        : `gig start session  # inherits ${inherited.name} → ${eff.cli} (${formatSession(eff)})`;
+    } else {
+      const targetCli = chosen ? chosen.cli : src.cli;
+      mode = transferMode(src.cli, targetCli);
+      const needsResume = Boolean(chosen) || !CLI_INFO[src.cli].canFork;
+      endpoint = `POST /api/windows/@4/fork?where=${where}${chosen ? `&agent_preset=${chosen.name}` : ""}${state.destination === "split" ? "&detached=true" : ""}`;
+      if (!needsResume) {
+        gigCmd = `gig start session --fork ${src.cli}:${src.chatId} --`;
+      } else {
+        const presetFlag = chosen ? `--preset ${chosen.name}` : `--cli ${src.cli}`;
+        gigCmd = `gig switch ${src.cli}:${src.chatId} ${presetFlag} --cwd ${targetDir} --prepare --json`;
+      }
+      if (mode === "prompt") {
+        note += CLI_INFO[targetCli].startPrompt
+          ? ` Launches with ${CLI_INFO[targetCli].startPrompt} pointing to transcript.md.`
+          : ` Target has no start_prompt → HexoKit delivers prompt via deliverDaemonTask after boot.`;
+      } else if (mode === "canonical") {
+        note += ` Synthesizes fresh ${targetCli} UUIDv4 session with full tool inputs & outputs + .lineage.jsonl link.`;
+      } else if (mode === "native") {
+        note += ` Lossless native session copy with fresh UUIDv4 + remapped --cwd.`;
+      }
+    }
+
+    document.getElementById("receipt-title").textContent =
+      `Executed [${opt.key}] ${opt.title} · ${isWt ? "New worktree" : "This directory"} → ${state.destination === "split" ? "Split" : "New Tab"}`;
+    document.getElementById("receipt-badge").innerHTML = mode ? badgeHtml(mode, "transfer") : "";
+
+    document.getElementById("receipt-grid").innerHTML = `
+      <span class="k">API call</span><span class="v"><code>${escapeHtml(endpoint)}</code></span>
+      <span class="k">gig seam</span><span class="v"><code>${escapeHtml(gigCmd)}</code></span>
+      <span class="k">Destination</span><span class="v">${escapeHtml(destLabel)}</span>
+      <span class="k">Tab preset</span><span class="v"><code>${escapeHtml(stamp)}</code></span>
+      <span class="k">Behavior</span><span class="v">${escapeHtml(note)}</span>
+    `;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function renderPopoverHtml() {
+    if (!state.popoverOpen) return "";
+    const src = SOURCES[state.sourceKey];
+    const items = filteredPopoverItems();
+    if (state.popIndex >= items.length) state.popIndex = Math.max(0, items.length - 1);
+
+    let lastGroup = null;
+    const rows = items.map((item, idx) => {
+      let hdr = "";
+      if (item.kind === "preset" && item.group !== lastGroup) {
+        lastGroup = item.group;
+        hdr = `<div class="pop-group-hdr">${item.group}</div>`;
+      }
+      const isHi = idx === state.popIndex;
+      if (item.kind === "auto") {
+        const isActive = state.selectedPreset === null;
+        const inherited = getPreset(INHERITED_PRESET);
+        return `
+          <button type="button" class="pop-item ${isActive ? "is-active" : ""} ${isHi ? "is-hi" : ""}" data-pick="__auto__">
+            ${cliIconHtml(null)}
+            <span class="pop-item-main">
+              <div class="pop-item-name">Auto (inherited / same CLI)</div>
+              <div class="pop-item-sub">Fresh: ${inherited.name} (${inherited.cli}) · Fork: ${src.cli ? `same (${src.cli})` : "n/a"}</div>
+            </span>
+          </button>`;
+      }
+      const p = item.preset;
+      const isActive = state.selectedPreset === p.name;
+      const mode = src.cli ? transferMode(src.cli, p.cli) : null;
+      return `${hdr}
+        <button type="button" class="pop-item ${isActive ? "is-active" : ""} ${isHi ? "is-hi" : ""}" data-pick="${escapeHtml(p.name)}">
+          ${cliIconHtml(p.cli)}
+          <span class="pop-item-main">
+            <div class="pop-item-name">${escapeHtml(p.name)}</div>
+            <div class="pop-item-sub">${escapeHtml(p.cli)} · ${escapeHtml(formatSession(p))}</div>
+          </span>
+          ${badgeHtml(mode)}
+        </button>`;
+    }).join("");
+
+    return `
+      <div class="preset-popover" id="preset-popover">
+        <div class="pop-search-wrap">
+          <span style="color:var(--tm)">/</span>
+          <input type="text" class="pop-search" id="pop-search" placeholder="Filter 12 presets by name, CLI, or model…" value="${escapeHtml(state.search)}" autocomplete="off">
+          <kbd>Esc</kbd>
+        </div>
+        <div class="pop-list" id="pop-list">${rows || '<div style="padding:12px;color:var(--tm);font-size:11px;text-align:center">No matching presets</div>'}</div>
+        <div class="pop-foot">
+          <span>↑↓ navigate · Enter pick</span>
+          <span>12 gig presets (6 custom · 6 built-in)</span>
+        </div>
+      </div>`;
+  }
+
+  function renderPresetBar() {
+    const bar = document.getElementById("preset-bar");
+    const src = SOURCES[state.sourceKey];
+    const chosen = state.selectedPreset ? getPreset(state.selectedPreset) : null;
+    const inherited = getPreset(INHERITED_PRESET);
+    const mode = src.cli ? transferMode(src.cli, chosen ? chosen.cli : src.cli) : null;
+
+    if (state.variant === "a1") {
+      const displayIcon = chosen ? cliIconHtml(chosen.cli) : cliIconHtml(null);
+      const displayName = chosen ? chosen.name : "Auto";
+      const displayMeta = chosen
+        ? `${chosen.cli} · ${formatSession(chosen)}`
+        : src.cli
+          ? `fresh: ${inherited.name} · fork: ${src.cli}`
+          : `inherited: ${inherited.name}`;
+      bar.innerHTML = `
+        <div class="a1-row">
+          <span class="bar-lbl">Preset</span>
+          <button type="button" class="cycle-btn" id="btn-prev-preset" title="Previous preset ([)">[</button>
+          <button type="button" class="a1-trigger ${chosen ? "is-override" : ""}" id="btn-open-pop" aria-expanded="${state.popoverOpen}">
+            ${displayIcon}
+            <span class="a1-name">${escapeHtml(displayName)}</span>
+            <span class="a1-meta">${escapeHtml(displayMeta)}</span>
+            <span class="a1-right">
+              ${chosen && mode ? badgeHtml(mode) : ""}
+              <kbd>P</kbd>
+            </span>
+          </button>
+          <button type="button" class="cycle-btn" id="btn-next-preset" title="Next preset (])">]</button>
+        </div>
+        ${renderPopoverHtml()}
+      `;
+    } else if (state.variant === "a2") {
+      const quickNames = [...state.mru];
+      const chips = [
+        `<button type="button" class="p-chip" data-chip="__auto__" aria-pressed="${state.selectedPreset === null}" title="Inherited for new agent, same CLI for fork">
+          ${cliIconHtml(null)}<span class="p-chip-label">Auto</span>
+        </button>`,
+        ...quickNames.map((n) => {
+          const p = getPreset(n);
+          return `<button type="button" class="p-chip" data-chip="${escapeHtml(p.name)}" aria-pressed="${state.selectedPreset === p.name}" title="${escapeHtml(p.cli + " · " + formatSession(p))}">
+            ${cliIconHtml(p.cli)}<span class="p-chip-label">${escapeHtml(p.name)}</span>
+          </button>`;
+        }),
+      ].join("");
+
+      const subLeft = chosen
+        ? `session: <strong style="color:var(--tp)">${escapeHtml(chosen.cli)}</strong> · ${escapeHtml(formatSession(chosen))}`
+        : `inherited: <strong style="color:var(--tp)">${escapeHtml(inherited.name)}</strong> (${escapeHtml(inherited.cli)} · ${escapeHtml(formatSession(inherited))})`;
+      const subRight = src.cli
+        ? badgeHtml(mode, chosen && chosen.cli !== src.cli ? `${src.cli} → ${chosen.cli}` : `${src.cli}`)
+        : `<span style="color:var(--tm)">fresh agent only</span>`;
+
+      bar.innerHTML = `
+        <div class="a2-row">
+          <div class="a2-chips">${chips}</div>
+          <button type="button" class="p-chip more-btn" id="btn-open-pop" aria-expanded="${state.popoverOpen}">
+            All 12 ▾ <kbd>P</kbd>
+          </button>
+        </div>
+        <div class="a2-subline">
+          <span>${subLeft}</span>
+          ${subRight}
+        </div>
+        ${renderPopoverHtml()}
+      `;
+    } else {
+      const chips = [
+        `<button type="button" class="p-chip" data-chip="__auto__" aria-pressed="${state.selectedPreset === null}">
+          ${cliIconHtml(null)}Auto
+        </button>`,
+        ...PRESETS.map((p) => `
+          <button type="button" class="p-chip" data-chip="${escapeHtml(p.name)}" aria-pressed="${state.selectedPreset === p.name}" title="${escapeHtml(p.cli + " · " + formatSession(p))}">
+            ${cliIconHtml(p.cli)}${escapeHtml(p.name)}
+          </button>`),
+      ].join("");
+      bar.innerHTML = `<div class="a3-wrap">${chips}</div>`;
+    }
+
+    // Bind bar listeners
+    const prevBtn = document.getElementById("btn-prev-preset");
+    const nextBtn = document.getElementById("btn-next-preset");
+    const openPop = document.getElementById("btn-open-pop");
+    if (prevBtn) prevBtn.addEventListener("click", () => cyclePresets(-1));
+    if (nextBtn) nextBtn.addEventListener("click", () => cyclePresets(1));
+    if (openPop) openPop.addEventListener("click", () => {
+      state.popoverOpen = !state.popoverOpen;
+      state.popIndex = 0;
+      render();
+      if (state.popoverOpen) {
+        const inp = document.getElementById("pop-search");
+        if (inp) inp.focus();
+      }
+    });
+
+    bar.querySelectorAll("[data-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = btn.getAttribute("data-chip");
+        selectPreset(v === "__auto__" ? null : v);
+      });
+    });
+
+    bar.querySelectorAll("[data-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = btn.getAttribute("data-pick");
+        selectPreset(v === "__auto__" ? null : v, true);
+        document.getElementById("launcher-card").focus();
+      });
+    });
+
+    const searchInput = document.getElementById("pop-search");
+    if (searchInput) {
+      searchInput.addEventListener("input", (e) => {
+        state.search = e.target.value;
+        state.popIndex = 0;
+        const pos = searchInput.selectionStart;
+        render();
+        const fresh = document.getElementById("pop-search");
+        if (fresh) {
+          fresh.focus();
+          fresh.setSelectionRange(pos, pos);
+        }
+      });
+    }
+  }
+
+  function render() {
+    const src = SOURCES[state.sourceKey];
+
+    // Stage topbar
+    const pill = document.getElementById("stage-agent-pill");
+    if (src.cli) {
+      pill.innerHTML = `${cliIconHtml(src.cli)} <span>${src.cli} · ${src.model}</span>`;
+    } else {
+      pill.innerHTML = `<span>&gt;_</span> <span>zsh (no agent)</span>`;
+    }
+    document.getElementById("stage-term-bg").textContent = src.cli
+      ? `$ gig start session\n[${src.cli} · ${src.model}${src.effort ? " · " + src.effort : ""}]\n\n> Refactoring internal/riff/spawn.go to pass --prepare --json...\n  ✓ Exported bundle 261215-k8m2p4 (14 turns, 4 tool calls)\n  ✓ Waiting for next instruction...\n\n❯ _`
+      : `$ git status\nOn branch feat/cmd-t-agent-switch\nnothing to commit, working tree clean\n$ _`;
+
+    // Destination chrome
+    const zone = document.getElementById("target-zone");
+    zone.className = `target-zone ${state.destination === "split" ? "dest-split" : "dest-tab"}`;
+    document.getElementById("zone-badge").textContent =
+      state.destination === "split" ? "Split · Right half" : "New Tab · main";
+    document.getElementById("lc-title").textContent =
+      state.destination === "split" ? "Split View — New Tab" : "New Tab";
+    document.getElementById("dest-lbl-tab").className = state.destination === "tab" ? "on" : "";
+    document.getElementById("dest-lbl-split").className = state.destination === "split" ? "on" : "";
+
+    // Seg button states
+    document.querySelectorAll("#variant-seg button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.variant === state.variant)));
+    document.querySelectorAll("#source-seg button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.src === state.sourceKey)));
+    document.querySelectorAll("#dest-seg button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.dest === state.destination)));
+
+    // Preset bar
+    renderPresetBar();
+
+    // Footer hint
+    document.getElementById("footer-right-hint").textContent =
+      state.variant === "a3"
+        ? "[/] preset · Tab tab/split"
+        : "[/] preset · P search · Tab tab/split";
+
+    // 2×3 Matrix
+    const opts = matrixOptions();
+    if (!src.cli && state.matrixSel.row === 2) {
+      state.matrixSel.row = 1;
+    }
+    const cols = ["This directory", "New worktree"];
+    const grid = document.getElementById("matrix-grid");
+    grid.innerHTML = [0, 1].map((col) => {
+      const colOpts = opts.filter((o) => o.col === col);
+      return `
+        <div class="matrix-col">
+          <div class="matrix-col-hdr">${cols[col]}</div>
+          ${colOpts.map((o) => {
+            const sel = !o.disabled && state.matrixSel.col === o.col && state.matrixSel.row === o.row;
+            return `
+              <button type="button" class="m-opt ${sel ? "is-selected" : ""}" data-opt-id="${o.id}" ${o.disabled ? "disabled" : ""}>
+                <span class="m-glyph">${o.glyph}</span>
+                <span class="m-body">
+                  <span class="m-title">${escapeHtml(o.title)}</span>
+                  <span class="m-sub">
+                    <span style="overflow:hidden;text-overflow:ellipsis">${escapeHtml(o.subtitle)}</span>
+                    ${o.badge ? badgeHtml(o.badge) : ""}
+                  </span>
+                </span>
+                <kbd>${o.key}</kbd>
+              </button>`;
+          }).join("")}
+        </div>`;
+    }).join("");
+
+    grid.querySelectorAll(".m-opt").forEach((btn) => {
+      const id = btn.getAttribute("data-opt-id");
+      const opt = opts.find((o) => o.id === id);
+      btn.addEventListener("mouseenter", () => {
+        if (!opt.disabled) {
+          state.matrixSel = { col: opt.col, row: opt.row };
+          grid.querySelectorAll(".m-opt").forEach((el) => el.classList.remove("is-selected"));
+          btn.classList.add("is-selected");
+        }
+      });
+      btn.addEventListener("click", () => {
+        if (!opt.disabled) emitReceipt(opt);
+      });
+    });
+
+    // Live preview receipt for currently highlighted option
+    const currentOpt = opts.find((o) => o.col === state.matrixSel.col && o.row === state.matrixSel.row && !o.disabled) || opts[0];
+    if (currentOpt) emitReceipt(currentOpt);
+  }
+
+  // Theme toggle
+  document.getElementById("theme-dark").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-theme", "dark");
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "true");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "false");
+  });
+  document.getElementById("theme-light").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-theme", "light");
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "false");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "true");
+  });
+
+  // Top controls
+  document.querySelectorAll("#variant-seg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.variant = b.dataset.variant;
+      state.popoverOpen = false;
+      render();
+    });
+  });
+  document.querySelectorAll("#source-seg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.sourceKey = b.dataset.src;
+      render();
+    });
+  });
+  document.querySelectorAll("#dest-seg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.destination = b.dataset.dest;
+      render();
+    });
+  });
+  document.getElementById("lc-dest-toggle").addEventListener("click", () => {
+    state.destination = state.destination === "tab" ? "split" : "tab";
+    render();
+  });
+
+  // Keyboard navigation matching TabLauncherOverlay
+  window.addEventListener("keydown", (e) => {
+    const inSearch = document.activeElement && document.activeElement.id === "pop-search";
+
+    if (state.popoverOpen) {
+      const items = filteredPopoverItems();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        state.popoverOpen = false;
+        state.search = "";
+        render();
+        document.getElementById("launcher-card").focus();
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (items.length) state.popIndex = (state.popIndex + 1) % items.length;
+        render();
+        if (inSearch) document.getElementById("pop-search")?.focus();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (items.length) state.popIndex = (state.popIndex - 1 + items.length) % items.length;
+        render();
+        if (inSearch) document.getElementById("pop-search")?.focus();
+        return;
+      }
+      if (e.key === "Enter" && items[state.popIndex]) {
+        e.preventDefault();
+        const picked = items[state.popIndex];
+        selectPreset(picked.kind === "auto" ? null : picked.preset.name, true);
+        document.getElementById("launcher-card").focus();
+        return;
+      }
+      return;
+    }
+
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+
+    const opts = matrixOptions();
+    if (e.key === "Tab") {
+      e.preventDefault();
+      state.destination = state.destination === "tab" ? "split" : "tab";
+      render();
+    } else if (e.key === "[") {
+      e.preventDefault();
+      cyclePresets(-1);
+    } else if (e.key === "]") {
+      e.preventDefault();
+      cyclePresets(1);
+    } else if ((e.key === "p" || e.key === "P") && state.variant !== "a3" && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      state.popoverOpen = true;
+      state.popIndex = 0;
+      render();
+      document.getElementById("pop-search")?.focus();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const nextCol = e.key === "ArrowLeft" ? 0 : 1;
+      const cand = opts.find((o) => o.col === nextCol && o.row === state.matrixSel.row && !o.disabled)
+        || opts.find((o) => o.col === nextCol && !o.disabled);
+      if (cand) { state.matrixSel = { col: cand.col, row: cand.row }; render(); }
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const d = e.key === "ArrowUp" ? -1 : 1;
+      for (let step = 1; step <= 3; step++) {
+        const nextRow = ((state.matrixSel.row + d * step) % 3 + 3) % 3;
+        const cand = opts.find((o) => o.col === state.matrixSel.col && o.row === nextRow && !o.disabled);
+        if (cand) { state.matrixSel = { col: cand.col, row: cand.row }; render(); break; }
+      }
+    } else if (e.key === "Enter") {
+      const cand = opts.find((o) => o.col === state.matrixSel.col && o.row === state.matrixSel.row && !o.disabled);
+      if (cand) { e.preventDefault(); emitReceipt(cand); }
+    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && ["1","2","3","4","5","6"].includes(e.key)) {
+      const cand = opts.find((o) => o.key === e.key && !o.disabled);
+      if (cand) {
+        e.preventDefault();
+        state.matrixSel = { col: cand.col, row: cand.row };
+        render();
+        emitReceipt(cand);
+      }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
