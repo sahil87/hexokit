@@ -6,9 +6,10 @@
 > and the six sibling CLI repos (`fab-kit`, `gig`, `wt`, `idea`, `tu`, `hop` under
 > `/home/sahil/code/sahil87/`).
 >
-> **Status (2026-12-16).** Ready for operator execution.
-> Wave 1 (`H1` + `H2` + `T1` + `S1` prep) launches immediately in parallel; fast Tailscale login
-> ships end-to-end as soon as `H1 → H3 → RH1 → L1` lands, without waiting on `shll` Option 2.
+> **Status (2026-12-16, revised).**
+> - **Completed:** `H1` (#1441), `H2` (#1440), `H3` (#1442), `RH1` (`v3.43.4`), `L1` (`hexokit-site` #28 — fast ~5s Tailscale login is LIVE), `T1` (`shll` #136/#137 + `tmux-v3.8a` release).
+> - **Next parallel wave:** **`H3.5`** (`hexokit` major-update confirmation popup & `allowMajor` gate → `RH1.5` `v3.44.0`) **in parallel with `S1`** (`shll` Option 2 direct installer + `--allow-major` / session-cycle guard → `RS1`).
+> - **Breaking transition:** `H4` (`tmux >= 3.8` floor + `shll update` delegation) MUST ship as **`v4.0.0` (`just release major`)** only *after* `RH1.5` (`v3.44.0`) and `RS1` are live, so no existing user accidentally loses live tmux sessions via a silent one-click update.
 
 ---
 
@@ -74,6 +75,7 @@ xk update       # delegates up to `shll update hexokit` (preserving daemon resta
 | `shll` install/update strategy | **Option 2 — Direct GitHub Release downloads** in `shll` (parallel HTTP with retries, SHA256 verification, atomic `rename(2)` swap into `~/.local/share/shll/bin`), replacing Homebrew as primary backend | Eliminates Homebrew CDN hangs, 5–10 min Linuxbrew/CLT bootstraps, Linux `sudo`/`build-essential` prerequisites, and multi-minute brew unlink windows |
 | `<tool> update` delegation | **Flip delegation direction:** `shll` owns binary download + atomic swap + optional `PostUpdate` hook (`hexokit update --post-swap`); each sub-tool's `<tool> update` delegates **up** to `shll update <tool>` | Keeps standalone `<tool> update` working after leaving Homebrew while avoiding per-tool download duplication and keeping `hexokit`'s daemon restart / desktop / code-server legs intact |
 | `tmux` version policy | **Hard floor `tmux >= 3.8`** — use existing `PATH` `tmux` if `>= 3.8`, otherwise `shll` installs a managed SHA256-verified prebuilt static `tmux >= 3.8` binary into `~/.local/share/shll/bin/tmux` | Eliminates minor-version divergence across hosts; zero `sudo`/apt/Homebrew required even on older Linux distros or fresh macOS |
+| Major release & session-cycling warning | **`H4` ships as HexoKit `v4.0.0` (`just release major`)**, preceded by **`H3.5` (`v3.44.0`)** adding an explicit confirmation popup on all UI update triggers + `allowMajor` backend gate, **and** paired with `shll update --allow-major` refusal guard in `S1` | Moving existing hosts onto managed `tmux >= 3.8` requires cycling running tmux servers (losing live sessions). `v3.44.0`'s popup warns users to proceed *only* when ready to cycle all sessions on that computer, while `shll`'s `--allow-major` guard protects users still on `< v3.44.0` from an accidental one-click wipe |
 
 ---
 
@@ -81,17 +83,20 @@ xk update       # delegates up to `shll update hexokit` (preserving daemon resta
 
 ### Master Table
 
-| ID | Repo | Summary | Depends On | Size | Gate / Notes |
+| ID | Repo | Summary | Depends On | Size | Status / Gate |
 |---|---|---|---|---|---|
-| **H1** | `hexokit` | Remove Run over SSH completely (UI, `/api/hosts/connect-ssh`, Desktop Shell IPC, `xk hosts bootstrap`, `internal/hosts/bootstrap.go`) | — | M | **Wave 1 (parallel)** |
-| **H2** | `hexokit` | Skip `rk-desktop` on headless Linux (`--force` override) + upload `checksums.txt` in `.github/workflows/release.yml` | — | S | **Wave 1 (parallel)** — disjoint from H1 |
-| **T1** | `shll` | Add CI workflow building & publishing static/self-contained `tmux >= 3.8` tarballs (`linux/darwin` × `amd64/arm64`) + `checksums.txt` as `tmux-v3.8a` GitHub Release | — | M | **Wave 1 (parallel)** — user/CI triggers workflow run once merged |
-| **H3** | `hexokit` | Standalone `tailnet.Enroll` (no `tmux`/daemon) + terminal QR code + Go-orchestrated `xk hosts link --bootstrap` (delegating to `hexokit.com/install`) + best-effort `xk daemon autostart on` | `H1` | L | **Wave 2** — serialized after H1 to avoid `cmd/xk/hosts.go` conflict |
-| **RH1** | `hexokit` | Cut `hexokit` release (produces `hexokit-{os}-{arch}.tar.gz` + `checksums.txt` containing `H1`+`H2`+`H3`) | `H2`, `H3` | S | **Release gate** |
-| **L1** | `hexokit-site` | Update `https://hexokit.com/link` to thin SHA256-verified static `hexokit` bootstrapper calling `exec "$xk_bin" hosts link --bootstrap "$@"` | `RH1` | S | **Wave 3** — **Fast Tailscale login is LIVE here!** |
-| **S1** | `shll` | Option 2 Direct GitHub Release installer/updater (parallel downloads, SHA256 verify, atomic swap, managed `tmux >= 3.8`, `PostUpdate` hook, headless `rk-desktop` skip token, legacy Brew keg cleanup, direct `scripts/install.sh` preserving `main "$@"` anchor, `checksums.txt` in `release.yml`, updated `standards/update.md` + `install-composition.md`) | `T1` release live *(can implement in parallel with Wave 2; final integration test needs `T1` release)* | XL | **Wave 2–3 (parallel with `H3`/`L1`)** |
+| **H1** | `hexokit` | Remove Run over SSH completely (UI, `/api/hosts/connect-ssh`, Desktop Shell IPC, `xk hosts bootstrap`, `internal/hosts/bootstrap.go`) | — | M | **DONE** (#1441) |
+| **H2** | `hexokit` | Skip `rk-desktop` on headless Linux (`--force` override) + upload `checksums.txt` in `.github/workflows/release.yml` | — | S | **DONE** (#1440) |
+| **T1** | `shll` | Add CI workflow building & publishing static/self-contained `tmux >= 3.8` tarballs (`linux/darwin` × `amd64/arm64`) + `checksums.txt` as `tmux-v3.8a` GitHub Release | — | M | **DONE** (`shll` #136/#137, `tmux-v3.8a` released) |
+| **H3** | `hexokit` | Standalone `tailnet.Enroll` (no `tmux`/daemon) + terminal QR code + Go-orchestrated `xk hosts link --bootstrap` (delegating to `hexokit.com/install`) + best-effort `xk daemon autostart on` | `H1` | L | **DONE** (#1442) |
+| **RH1** | `hexokit` | Cut `hexokit` release (`v3.43.4` with `H1`+`H2`+`H3` + `checksums.txt`) | `H2`, `H3` | S | **DONE** (`v3.43.4`) |
+| **L1** | `hexokit-site` | Update `https://hexokit.com/link` to thin SHA256-verified static `hexokit` bootstrapper calling `exec "$xk_bin" hosts link --bootstrap "$@"` | `RH1` | S | **DONE** (`hexokit-site` #28 — fast login LIVE) |
+| **H3.5** | `hexokit` | **Major-version update confirmation popup + `allowMajor` gate**: amber/warning major-bump styling on `UpdateChip`, explicit `MajorUpdateConfirmDialog` on all UI update triggers warning that all tmux sessions on the host will cycle, `allowMajor` check in `POST /api/update` forwarding `--allow-major` to `shll update` | — | M | **NEXT (parallel with `S1`)** |
+| **RH1.5** | `hexokit` | Cut **`v3.44.0`** minor release so existing `v3.x` users receive the major-version confirmation popup *before* `v4.0.0` ever publishes | `H3.5` | S | **Release gate (minor)** |
+| **S1** | `shll` | Option 2 Direct GitHub Release installer/updater (parallel downloads, SHA256 verify, atomic swap, managed `tmux >= 3.8`, `PostUpdate` hook, headless `rk-desktop` skip token, legacy Brew keg cleanup, **`--allow-major` guard + snapshot-before-cycle + detached session cycle**, direct `scripts/install.sh` preserving `main "$@"` anchor, `checksums.txt` in `release.yml`, updated `standards/update.md` + `install-composition.md`) | `T1` *(done)* | XL | **NEXT (parallel with `H3.5`)** |
 | **RS1** | `shll` | Cut `shll` release (with `checksums.txt` + new `scripts/install.sh`) and trigger `hexokit-site` deploy so `https://hexokit.com/install` switches to Option 2 | `S1` | S | **Release gate** — **Direct installs LIVE here!** |
-| **H4** | `hexokit` | Flip `xk update` to delegate CLI leg up to `shll update hexokit` + add `xk update --post-swap` hook + bump `internal/tmux/version.go` floor `3.4` → `3.8` | `RS1` | M | **Wave 4 (parallel with `U1`–`U6`)** |
+| **H4** | `hexokit` | Flip `xk update` to delegate CLI leg up to `shll update hexokit` (preserving `--allow-major` + `--post-swap`) + bump `internal/tmux/version.go` floor `3.4` → `3.8` + author `docs/whats-new/4.0/index.html` | `RH1.5`, `RS1` | M | **Wave 4 (parallel with `U1`–`U6`)** |
+| **RH2** | `hexokit` | Cut **`v4.0.0` MAJOR release** (`just release major`) — triggers major-update confirmation popup on `v3.44.0+` and `--allow-major` guard on older `v3.x` | `H4` | S | **Release gate (MAJOR `v4.0.0`)** |
 | **U1** | `fab-kit` | Flip `fab-kit update` to delegate up to `shll update fab-kit` (keep `/Cellar/` brew fallback when `shll` absent) + include `brew-*.tar.gz` in release checksums | `RS1` | S | **Wave 4 (parallel)** |
 | **U2** | `gig` | Flip `gig update` to delegate up to `shll update gig` + upload `checksums.txt` in `release.yml` | `RS1` | S | **Wave 4 (parallel)** |
 | **U3** | `wt` | Flip `wt update` to delegate up to `shll update wt` + upload `checksums.txt` in `release.yml` | `RS1` | S | **Wave 4 (parallel)** |
@@ -102,28 +107,20 @@ xk update       # delegates up to `shll update hexokit` (preserving daemon resta
 ### Dependency Graph
 
 ```
-Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3               Release      Wave 4 (7 repos in parallel!)
-─────────────────            ─────────────────        ───────      ──────               ───────      ─────────────────────────────
-[H1: remove SSH] ──────────▶ [H3: Go link --bootstrap ──▶ [RH1] ──▶ [L1: hexokit.com/link]
-                                  + QR + autostart]         ▲        (FAST LOGIN LIVE)
-[H2: headless desktop +      ───────────────────────────────┘
-     hexokit checksums.txt]
-
-[T1: static tmux >= 3.8  ──▶ [S1: shll Option 2 direct installer/updater ──────────────▶ [RS1] ──▶ [H4: xk update + tmux 3.8 floor]
-     release workflow]            + managed tmux + direct install.sh + standards]        (DIRECT    [U1: fab-kit update]
-                                                                                         INSTALL    [U2: gig update]
-                                                                                         LIVE)      [U3: wt update]
-                                                                                                    [U4: idea update]
-                                                                                                    [U5: tu update]
-                                                                                                    [U6: hop update]
+COMPLETED                                             NEXT WAVE (parallel)                         RELEASE        WAVE 4 (7 repos in parallel!)
+─────────                                             ────────────────────                         ───────        ─────────────────────────────
+[H1 ✓] ─▶ [H3 ✓] ─▶ [RH1 v3.43.4 ✓] ─▶ [L1 ✓]        [H3.5: major-update popup & allowMajor] ──▶ [RH1.5 v3.44.0] ──┐
+[H2 ✓] ──────────────┘                                                                                             ├──▶ [H4: xk update + tmux 3.8 + 4.0 whats-new] ─▶ [RH2: v4.0.0 MAJOR]
+                                                                                                                   │
+[T1 tmux-v3.8a ✓] ──────────────────────────────────▶ [S1: shll Option 2 + --allow-major guard] ──▶ [RS1] ─────────┴──▶ [U1..U6: 6 sub-tools update delegation]
 ```
 
 ### Parallelism & Shared-File Notes for Operator
 
-- **Wave 1 (`H1` + `H2` + `T1`)**: Zero file overlap. `H1` and `H2` are in `hexokit` on completely disjoint files (`hosts`/Settings/desktop-IPC vs `cmd/xk/desktop.go` + `.github/workflows/release.yml`). `T1` is in `shll`.
-- **Wave 2 (`H3` + `S1`)**: `H3` is in `hexokit` (after `H1` merges so `cmd/xk/hosts.go` has zero conflict). `S1` is in `shll` (after `T1` merges and publishes `tmux-v3.8a`). Completely independent repos.
-- **Wave 3 (`L1`)**: Tiny static script PR in `hexokit-site` after `RH1` publishes `checksums.txt` and `xk hosts link --bootstrap`. Immediately delivers the ~5s Tailscale login UX even if `S1` is still in flight.
-- **Wave 4 (`H4` + `U1`–`U6`)**: Seven independent repos, zero cross-dependencies — fan out in one parallel wave after `RS1`.
+- **Completed (`H1`, `H2`, `H3`, `RH1`, `L1`, `T1`)**: Do not re-run.
+- **Next parallel wave (`H3.5` + `S1`)**: Completely independent repos (`hexokit` vs `shll`) — dispatch simultaneously right now!
+- **Strict ordering gate before `v4.0.0`**: `RH1.5` (`v3.44.0` minor release) and `RS1` (`shll` release with `--allow-major` guard) **MUST both be published before `RH2` (`v4.0.0` major release)** so no existing user hits an unguarded major update.
+- **Wave 4 (`H4` + `U1`–`U6`)**: Seven independent repos, zero cross-dependencies — fan out in one parallel wave once `RS1` (and `RH1.5` for `H4`) are published. `RH2` (`just release major`) cuts **`v4.0.0`** immediately after `H4` merges.
 
 ---
 
@@ -254,7 +251,56 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
 
 ---
 
-### T1 — `shll`: Static / Self-Contained `tmux >= 3.8` Build & Release Workflow
+### H3.5 — `hexokit`: Major-Version Update Confirmation Popup & `allowMajor` Gate
+
+**Target repo:** `/home/sahil/code/sahil87/hexokit` (runs immediately in parallel with `S1`)
+**Proposed change slug:** `major-update-confirm-dialog`
+
+1. **Major-version detection helper (`app/backend/internal/updatecheck/` + `app/frontend/src/lib/palette/update.ts`):**
+   - Backend (`updatecheck.go`): export `IsMajorIncrease(installed, latest string) bool` using `parseMajorMinor` (`lMaj > iMaj`) and `HasSelfMajorIncrease(tools []ToolVerdict) bool` (true when any `isSelfTool(t.Tool)` row has `IsMajorIncrease(t.Current, t.Latest)`).
+   - Frontend (`lib/palette/update.ts`): pure exported helper `isMajorIncrease(current: string, latest: string): boolean` + `findMajorHexokitUpdate(tools: UpdateTool[]): { current: string; latest: string } | null` matching `SELF_TOOL_NAMES` (`hexokit`, `rk`, `run-kit`).
+   - Expose `majorHexokitUpdate` (and `isMajorUpdate: boolean`) from `useUpdateNotification()` (`contexts/session-context.tsx`) derived over the effective `tools` feed — zero new SSE fields required since `current` and `latest` already ride every `UpdateTool` row!
+2. **Backend API gate (`app/backend/api/update.go`):**
+   - Extend `updateRequest` with additive `AllowMajor bool \`json:"allowMajor"\``.
+   - In `handleUpdate`: when `hexokit` has a pending major increase (`updatecheck.HasSelfMajorIncrease(...)`) and `!req.AllowMajor`:
+     - Reject with `409 Conflict` and a clear JSON error: `"HexoKit v<latest> is a major release that requires cycling all tmux sessions on this host — confirm the major-update dialog (or pass allowMajor: true) only when ready."`
+   - When `req.AllowMajor` is `true` and spawning `shll update`: pass `--allow-major` in the `shll update` argv (`shll update --allow-major <matched...>` or `shll update --allow-major` for force). When `shll` is absent and spawning `rk update`, pass `--allow-major` if needed or proceed on confirmed self-update.
+   - Unit tests in `app/backend/api/update_test.go` covering: minor/patch unchanged (`allowMajor: false` succeeds), major bump without `allowMajor` returns `409`, major bump with `allowMajor: true` forwards `--allow-major` to `shll update`.
+3. **Frontend client & context (`app/frontend/src/api/client.ts`, `contexts/session-context.tsx`):**
+   - Extend `triggerUpdate(opts?: { allowMajor?: boolean })` and `triggerForceUpdate(opts?: { allowMajor?: boolean })` to include `allowMajor: true` in the `POST /api/update` body when passed.
+   - Thread `allowMajor` through `updateNow` / `forceUpdateNow` on `SessionContext`.
+4. **Explicit `MajorUpdateConfirmDialog` & warning chip (`app/frontend/src/components/major-update-dialog.tsx`, `hooks/use-update-click.ts`, `components/top-bar.tsx`, `components/top-bar-overflow-menu.tsx`, `hooks/use-global-palette-actions.ts`, `hooks/use-update-check.ts`):**
+   - **Warning styling on `UpdateChip`:** when `isMajorUpdate` is true, style the chip with `border-signal-yellow text-signal-yellow` (amber warning instead of green) and label `⬆ v{latest} (major)` (or `⬆ updates (N) · major` for multi-tool sets containing a major HexoKit jump) with tooltip naming the major transition and session-cycling warning.
+   - **Single shared modal (`MajorUpdateConfirmDialog`) mounted once at the layout level** (via a small context/callback or `useUpdateClick` state, registering with `useOverlayPresence` so native web-tile guests hide cleanly behind it in Desktop Shell!):
+     - **Every UI update entry point** routes through this confirmation whenever `majorHexokitUpdate !== null`:
+       1. Top-bar `UpdateChip` click
+       2. Overflow-menu version row update click
+       3. Command palette `HexoKit: Update Now` (`use-global-palette-actions.ts`)
+       4. Check-updates result toast `"Update Now"` action (`use-update-check.ts`)
+     - Dialog content (clear, unmissable):
+       - Title: `Major update: HexoKit v{current} → v{latest}`
+       - Body:
+         - *"This major release requires `tmux >= 3.8` and **will cycle all running tmux sessions and agents on this computer**."*
+         - *"HexoKit will snapshot your workspaces first so you can restore windows afterwards, but all live terminal processes and active agent runs on this host will stop."*
+         - *"Only continue when you are ready to cycle every session on this computer."*
+       - Actions: **`Cancel`** (initial focus, Escape dismisses) and **`Cycle sessions & update to v{latest}`** (explicit warning/danger button that calls `updateNow({ allowMajor: true })` / `forceUpdateNow({ allowMajor: true })`).
+     - Non-major updates (`major(latest) == major(current)`) keep their exact existing one-click behavior with zero extra clicks!
+5. **Verification & PR evidence:**
+   - Backend unit tests (`updatecheck_test.go`, `update_test.go`), frontend unit tests (`palette/update.test.ts`, `top-bar.update-chip.test.tsx`, `major-update-dialog.test.tsx`), Playwright e2e test verifying the amber major chip + modal intercept + cancel + confirmed `allowMajor: true` POST (with Proves/Steps JSDoc comments per Constitution).
+   - `just demo` Before/After recording (desktop + mobile) showing clicking the major update chip opens the confirmation popup instead of firing immediately.
+   - `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, `just build`.
+   - Hydrate `docs/memory/hexokit/ui/updates-and-notifications.md` and `docs/memory/hexokit/api-and-sockets.md`.
+
+---
+
+### RH1.5 — Release Gate: `hexokit` `v3.44.0` (Minor Release — Pre-Requisite for `v4.0.0`)
+
+- Run `just release minor` on `hexokit/main` after `H3.5` merges → publishes **`v3.44.0`**.
+- **Must ship before `RH2` (`v4.0.0`)** so existing `v3.x` users upgrade cleanly to `v3.44.0` first and have the major-update confirmation modal live in their browser/Desktop Shell when `v4.0.0` arrives.
+
+---
+
+### T1 — `shll`: Static / Self-Contained `tmux >= 3.8` Build & Release Workflow *(DONE)*
 
 **Target repo:** `/home/sahil/code/sahil87/shll` (Wave 1 — parallel with `H1`/`H2`)
 
@@ -317,6 +363,14 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
 - **`shll update [tool...]`**:
   - Works with no args (whole roster + `shll` self) or named targets (e.g. `shll update hexokit`, called by sub-tool delegation!).
   - Single parallel pass: upgrades outdated tools + installs missing ones (when whole roster), atomically swaps binaries, runs `PostUpdate` hook (`hexokit update --post-swap` or fallback `hexokit daemon restart --if-running`), runs `rk-desktop` update (if installed), refreshes placed agent skills.
+  - **Major-version & tmux session-cycling guard (`--allow-major` flag):**
+    - Add `--allow-major` bool flag on `shll update`.
+    - Before swapping `hexokit` across a **major version boundary** (`major(latest) > major(installed)`, e.g. `3.x → 4.x`) **OR** before installing managed `tmux 3.8+` while any live tmux server on the host is running `< 3.8`:
+      - If `--allow-major` is **NOT** passed: **refuse without mutating `hexokit` or `tmux`** (exit non-zero with a clear, prompt-free message on stderr — conforming to `standards/update.md`'s no-interactive-prompt rule: *"HexoKit v4.0.0 is a major release requiring tmux >= 3.8 and will cycle all running tmux sessions on this computer. Run `shll update --allow-major` (or confirm the major-update prompt in HexoKit) only when you are ready to cycle all sessions."*). Note: on a brand-new machine with no existing `hexokit` and no running tmux servers (`shll install` / fresh `hexokit.com/install`), the guard does NOT trigger.
+      - If `--allow-major` **IS** passed:
+        1. Best-effort pre-cycle snapshot: if `xk` is installed and daemon is running, trigger a fresh layout snapshot (`xk mux snapshot` / clean `xk daemon stop` or snapshot flush) so recovery offers are saved on disk.
+        2. Download & atomically swap managed `tmux >= 3.8` (if system tmux `< 3.8`) and all target binaries into `~/.local/share/shll/bin`.
+        3. **Detached session cycle:** if live `< 3.8` tmux servers exist (including `rk-daemon`, which may host the very `rk-jobs` pane running `shll update`!), spawn a **detached** (`SysProcAttr{Setsid: true}`) helper step that waits briefly, cleanly stops old `< 3.8` tmux servers / restarts `rk-daemon` on the new `tmux >= 3.8` + new `hexokit` binary so killing the old `rk-daemon` never terminates the upgrade mid-flight!
   - **Legacy Homebrew migration:** when `brew` is present and `brew list --versions sahil87/tap/<tool>` finds a legacy tap formula for a tool now installed into `shll/bin`, uninstall the legacy Homebrew tap formula (`brew uninstall --ignore-dependencies sahil87/tap/<tool>`) — printing a clear migration note — so stale `/opt/homebrew/bin/<tool>` symlinks never shadow `~/.local/share/shll/bin/<tool>`!
 - **`shll uninstall`**: removes managed `libexec/` + `bin/` entries (and legacy brew formulas if any remain).
 - **`shll shell-init <shell>`**: prepends `~/.local/share/shll/bin` to `PATH` (idempotently, before any tool init blocks, and keeping `rk tmux guard` ahead of `shll/bin` so the tmux-guard shim remains first on `PATH` — preserve the `rk doctor` tmux-guard ordering invariant!).
@@ -341,9 +395,9 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
 
 ---
 
-### H4 — `hexokit`: Delegate `xk update` to `shll` + `--post-swap` Hook + `tmux >= 3.8` Floor
+### H4 — `hexokit`: Delegate `xk update` to `shll` + `--post-swap` Hook + `tmux >= 3.8` Floor + `4.0` What's New
 
-**Target repo:** `/home/sahil/code/sahil87/hexokit` (depends on `RS1`)
+**Target repo:** `/home/sahil/code/sahil87/hexokit` (depends on `RH1.5` and `RS1`)
 **Proposed change slug:** `shll-update-delegate-and-tmux-38`
 
 1. **`xk update` (`app/backend/cmd/xk/upgrade.go` + `internal/selfpath/`):**
@@ -352,8 +406,9 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
      2. `daemon.Restart` (if daemon is currently running, using the resolved binary path).
      3. Desktop leg (`runUpdateDesktopLeg`, skipped on headless Linux / when not installed).
      4. Code-server leg (`runUpdateCodeServerLeg`, best-effort).
+   - Add `--allow-major` bool flag on `updateCmd` and forward it when delegating to `shll update hexokit`.
    - For normal `xk update` (without `--post-swap`):
-     - If `shll` is found on `PATH` and this binary is shll-managed (or under `~/.local/share/shll/`): exec/delegate to `shll update hexokit` (passing `--quiet` if set; `shll` handles downloading, swapping, and invoking `hexokit update --post-swap`!).
+     - If `shll` is found on `PATH` and this binary is shll-managed (or under `~/.local/share/shll/`): exec/delegate to `shll update hexokit` (passing `--quiet` and `--allow-major` if set; `shll` handles downloading, swapping, and invoking `hexokit update --post-swap`!).
      - Else if `selfpath.IsBrewInstalled(resolved)`: keep existing Homebrew fallback (or if `shll` is on `PATH`, let `shll update hexokit` migrate off Homebrew cleanly!).
      - Else (dev build / `just build`): print manual-update guidance as today.
    - Keep `--skip-brew-update` accepted as a no-op flag for backward compatibility with older `shll` binaries.
@@ -361,8 +416,18 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
    - Update `app/backend/internal/tmux/version.go`: `FloorMajor = 3`, `FloorMinor = 8`, `FloorString = "3.8"`.
    - Update `app/backend/internal/tmux/install_hint.go` to suggest `shll install` (which provisions managed `tmux >= 3.8`) as the primary fix instead of `brew install tmux`.
    - Update unit tests in `internal/tmux/version_test.go`, `internal/daemon/daemon_test.go`, and memory docs (`architecture/tmux-runner.md`, `configuration.md`, `build-and-release.md`).
-3. **Verification:**
+3. **Author What's New post for `4.0` (`docs/whats-new/4.0/index.html`):**
+   - Required by `scripts/release.sh` major-bump post check and surfaces in the in-app What's New reader: highlights direct Brew-free installs, managed `tmux >= 3.8`, fast ~5s host linking, and how saved layout snapshots restore windows after cycling sessions.
+4. **Verification:**
    - `just lint`, `just test-backend-race`, `just test-frontend`, `just build`.
+
+---
+
+### RH2 — Release Gate: `hexokit` **`v4.0.0` MAJOR Release**
+
+- Preconditions: **`RH1.5` (`v3.44.0`)** and **`RS1` (`shll` Option 2 with `--allow-major` guard)** are BOTH live, and `H4` is merged to `hexokit/main`.
+- Run **`just release major`** → tags & publishes **`v4.0.0`**!
+- Existing `v3.44.0` users see the amber `⬆ v4.0.0 (major)` chip and must explicitly confirm the session-cycling warning popup before upgrading; older `v3.x` users are protected by `shll update`'s `--allow-major` refusal guard.
 
 ---
 
@@ -399,7 +464,12 @@ Wave 1 (parallel)            Wave 2 (parallel)        Release      Wave 3       
   - `curl -fsSL https://hexokit.com/link | sh -s -- <peer-fqdn>`
   - Tailscale login URL + QR code appear in **~5 seconds** while `shll` installs CLI tools + managed `tmux >= 3.8` + `rk-desktop` in the background.
   - LaunchAgent autostart enables automatically.
-- [ ] **Existing Homebrew user upgrade (`shll update` / `xk update`):**
-  - Migrates seamlessly to `~/.local/share/shll/bin`, uninstalls legacy `sahil87/tap/*` kegs so old binaries don't shadow new ones, restarts running HexoKit daemon via `xk update --post-swap`, preserves `rk doctor` tmux-guard PATH ordering.
+- [ ] **Existing `v3.44.0` user upgrading to `v4.0.0` (major release + session-cycling protection):**
+  - Top-bar chip renders amber warning state (`⬆ v4.0.0 (major)`).
+  - Clicking the chip, overflow menu update row, palette `HexoKit: Update Now`, or check-updates toast action opens `MajorUpdateConfirmDialog` warning that all tmux sessions on this computer will cycle; Cancel leaves everything untouched.
+  - Unconfirmed `POST /api/update` (without `allowMajor: true`) returns `409`.
+  - Confirming passes `allowMajor: true` → `shll update --allow-major`: snapshots live workspaces, installs managed `tmux >= 3.8` + direct binaries into `~/.local/share/shll/bin`, uninstalls legacy `sahil87/tap/*` kegs, detaches the session cycle + daemon restart onto `tmux 3.8a`, and preserves `rk doctor` tmux-guard PATH ordering.
+- [ ] **Older `v3.x` (`< v3.44.0`) user clicking old one-click chip:**
+  - `shll update` refuses without `--allow-major`, prints clear instructions naming `--allow-major` + session cycling, and leaves running tmux sessions intact.
 - [ ] **Settings → Hosts UI:**
   - `Link new host` opens `Run on remote machine` directly with zero `Run over SSH` tab; `xk hosts bootstrap` and `/api/hosts/connect-ssh` are gone.
