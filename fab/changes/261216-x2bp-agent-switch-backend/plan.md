@@ -175,47 +175,56 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gigsettings.Preset` decodes and marshals `Session *Applied` (`json:"session,omitempty"`) and `gigsettings.CLICan` decodes and marshals `Fork`, `Export`, and `Import` booleans
-- [ ] A-002 R2: `gigfacts.Facts.CanImport` is exported and returns accurate results across all shipped CLIs (`claude`/`codex`/`pi`/`copilot` true; `agy`/`opencode`/`kimi`/`gemini`/unknown/empty false)
-- [ ] A-003 R3: `doctor_gig.go` sets `minGigVersion = "v0.5.17"` and all doctor/version-floor tests and fixtures pass against the new floor
-- [ ] A-004 R4: `riff.ChatSwitch`, `riff.TransferMode` + `ParseTransferMode`, `PrepareChatSwitch`, and `switchLauncher` are implemented and invoke `gig switch` via `gigsettings.Exec` with explicit argv slices
-- [ ] A-005 R5: `riff.SpawnObserved` supports `ChatSwitch` in both checkout and worktree modes, stamps `@rk_win_agent_preset` when `AgentPreset != ""`, routes `kimi` (`mode == "prompt" && start_prompt == ""`) to `deliverDaemonTask`, and populates `Result.{TransferMode,TargetCLI}`
-- [ ] A-006 R6: `POST /api/windows/{windowId}/fork` supports optional `agent_preset`, widens Auto forks to `CanExport` → `ChatSwitch`, names switched tabs `<source>-<agentPreset>`, and returns additive `"mode"` and `"targetCli"`
-- [ ] A-007 R7: `app/backend/internal/testutil/gig.go` stubs `gig switch --prepare --json` and `app/frontend/tests/e2e/_gig-stub.ts` emits preset `session` and CLI `can.{fork,export,import}`
+- [x] A-001 R1: `gigsettings.Preset` decodes and marshals `Session *Applied` (`json:"session,omitempty"`) and `gigsettings.CLICan` decodes and marshals `Fork`, `Export`, and `Import` booleans
+- [x] A-002 R2: `gigfacts.Facts.CanImport` is exported and returns accurate results across all shipped CLIs (`claude`/`codex`/`pi`/`copilot` true; `agy`/`opencode`/`kimi`/`gemini`/unknown/empty false)
+- [x] A-003 R3: `doctor_gig.go` sets `minGigVersion = "v0.5.17"` and all doctor/version-floor tests and fixtures pass against the new floor
+- [x] A-004 R4: `riff.ChatSwitch`, `riff.TransferMode` + `ParseTransferMode`, `PrepareChatSwitch`, and `switchLauncher` are implemented and invoke `gig switch` via `gigsettings.Exec` with explicit argv slices
+- [x] A-005 R5: `riff.SpawnObserved` supports `ChatSwitch` in both checkout and worktree modes, stamps `@rk_win_agent_preset` when `AgentPreset != ""`, routes `kimi` (`mode == "prompt" && start_prompt == ""`) to `deliverDaemonTask`, and populates `Result.{TransferMode,TargetCLI}`
+- [x] A-006 R6: `POST /api/windows/{windowId}/fork` supports optional `agent_preset`, widens Auto forks to `CanExport` → `ChatSwitch`, names switched tabs `<source>-<agentPreset>`, and returns additive `"mode"` and `"targetCli"`
+- [x] A-007 R7: `app/backend/internal/testutil/gig.go` stubs `gig switch --prepare --json` and `app/frontend/tests/e2e/_gig-stub.ts` emits preset `session` and CLI `can.{fork,export,import}`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R5: Existing `ChatFork` fast path (`agent_preset == ""` and `CanFork == true`) still launches via `gig start session --fork <chat> --`, stamps no `@rk_win_agent_preset`, and populates `Result.TransferMode == TransferModeFork`
-- [ ] A-009 R6: Same-CLI branching for non-native-fork exportable CLIs (`agy`, `opencode`, `kimi`, `copilot`) with no `agent_preset` uses `ChatSwitch` with `AgentPreset: ""` and `<source>-fork` naming
-- [ ] A-010 R5: Prompt-mode switches with non-empty `StartPrompt` (`opencode`, `agy`) launch `prepared.Argv` directly and do NOT schedule `deliverDaemonTask`
+- [x] A-008 R5: Existing `ChatFork` fast path (`agent_preset == ""` and `CanFork == true`) still launches via `gig start session --fork <chat> --`, stamps no `@rk_win_agent_preset`, and populates `Result.TransferMode == TransferModeFork`
+- [x] A-009 R6: Same-CLI branching for non-native-fork exportable CLIs (`agy`, `opencode`, `kimi`, `copilot`) with no `agent_preset` uses `ChatSwitch` with `AgentPreset: ""` and `<source>-fork` naming
+- [x] A-010 R5: Prompt-mode switches with non-empty `StartPrompt` (`opencode`, `agy`) launch `prepared.Argv` directly and do NOT schedule `deliverDaemonTask`
 
 ### Scenario Coverage
 
-- [ ] A-011 R5: Unit tests exercise checkout-mode `ChatSwitch`, worktree-mode `ChatSwitch` (including `WorktreeSubdir`), worktree rollback on prepare failure, `@rk_win_agent_preset` stamping, and `kimi` typed delivery
-- [ ] A-012 R6: Handler tests in `api/fork_test.go` exercise cross-preset switches (`claude` → `codex`, `claude` → `opencode-muse`), `agy` same-CLI switch, worktree switch, and `mode`/`targetCli` response fields
-- [ ] A-013 R4: Live verification against installed `gig v0.5.17` confirms schema-1 compatibility for `gig preset ls --json`, `gig clis --json`, and `gig switch --prepare --json`
+- [x] A-011 R5: Unit tests exercise checkout-mode `ChatSwitch`, worktree-mode `ChatSwitch` (including `WorktreeSubdir`), worktree rollback on prepare failure, `@rk_win_agent_preset` stamping, and `kimi` typed delivery
+- [x] A-012 R6: Handler tests in `api/fork_test.go` exercise cross-preset switches (`claude` → `codex`, `claude` → `opencode-muse`), `agy` same-CLI switch, worktree switch, and `mode`/`targetCli` response fields
+- [x] A-013 R4: Live verification against installed `gig v0.5.17` confirms schema-1 compatibility for `gig preset ls --json`, `gig clis --json`, and `gig switch --prepare --json`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R4: `PrepareChatSwitch` maps missing `gig` to `ErrGigMissing`, exit 1/2 refusals to `ValidationErr` (HTTP 400), and unreadable JSON / wrong schema / empty argv / invalid mode / invalid env key to `SubprocessErr` (HTTP 500)
-- [ ] A-015 R5: Failed checkout `ChatSwitch` creates zero tmux windows; failed worktree `ChatSwitch` rolls back the created worktree via `wt delete --non-interactive` and preserves `*ExitCodeError` status mapping
-- [ ] A-016 R6: `handleWindowFork` rejects invalid `agent_preset` charset (400 before `FetchSessions`), unknown preset name via `CheckPickedPreset` (400 before `Spawn`), and non-exportable source `gemini` (404 before `Spawn`)
+- [x] A-014 R4: `PrepareChatSwitch` maps missing `gig` to `ErrGigMissing`, exit 1/2 refusals to `ValidationErr` (HTTP 400), and unreadable JSON / wrong schema / empty argv / invalid mode / invalid env key to `SubprocessErr` (HTTP 500)
+- [x] A-015 R5: Failed checkout `ChatSwitch` creates zero tmux windows; failed worktree `ChatSwitch` rolls back the created worktree via `wt delete --non-interactive` and preserves `*ExitCodeError` status mapping
+- [x] A-016 R6: `handleWindowFork` rejects invalid `agent_preset` charset (400 before `FetchSessions`), unknown preset name via `CheckPickedPreset` (400 before `Spawn`), and non-exportable source `gemini` (404 before `Spawn`)
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New code follows existing `internal/riff`, `internal/gigsettings`, `internal/gigfacts`, and `api/fork.go` conventions and passes `just lint`, `just test-backend`, and `just test-backend-race`
-- [ ] A-018 Closed-set enum discipline: `TransferMode` is a named type with `ParseTransferMode` (no raw casts outside `internal/riff`), and switches over `ChatMode` carry `//exhaustive:enforce` with no `default`
-- [ ] A-019 No unnecessary duplication: Reuses `gigsettings.Exec`, `shellq.QuoteArgv`/`Interactive`/`WithShellFallback`, `whoPreset`, `checkPresetMembership`, `rollbackWorktree`, and `deliverDaemonTask`
+- [x] A-017 Pattern consistency: New code follows existing `internal/riff`, `internal/gigsettings`, `internal/gigfacts`, and `api/fork.go` conventions and passes `just lint`, `just test-backend`, and `just test-backend-race`
+- [x] A-018 Closed-set enum discipline: `TransferMode` is a named type with `ParseTransferMode` (no raw casts outside `internal/riff`), and switches over `ChatMode` carry `//exhaustive:enforce` with no `default`
+- [x] A-019 No unnecessary duplication: Reuses `gigsettings.Exec`, `shellq.QuoteArgv`/`Interactive`/`WithShellFallback`, `whoPreset`, `checkPresetMembership`, `rollbackWorktree`, and `deliverDaemonTask`
 
 ### Security
 
-- [ ] A-020 R4: Every subprocess call uses `exec.CommandContext` with explicit argv slices and bounded timeouts (`GigSwitchTimeout`), validates `chatRef`/`agentPreset`/env keys before execution, and quotes all `prepared.Argv`/`prepared.Env` tokens via `shellq.QuoteArgv` (Constitution I)
+- [x] A-020 R4: Every subprocess call uses `exec.CommandContext` with explicit argv slices and bounded timeouts (`GigSwitchTimeout`), validates `chatRef`/`agentPreset`/env keys before execution, and quotes all `prepared.Argv`/`prepared.Env` tokens via `shellq.QuoteArgv` (Constitution I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - Backend-only change: PR evidence uses `No evidence: backend API and spawn seam — UI evidence ships in H2` with Go test + live `gig v0.5.17` verification transcript in PR body.
+
+## Deletion Candidates
+
+- `app/backend/internal/riff/riff.go:628-630` (`if opts.Chat != ""` guard inside `spawnAgentPreset`) — `SpawnObserved` now calls `spawnAgentPreset` only in the `opts.Chat == ""` branch, leaving this guard reachable only from `TestSpawnAgentPreset`
+- `app/backend/internal/riff/riff.go:565-571` (`if lerr != nil` rollback block after `switchLauncher`) — `PrepareChatSwitch` already rejects empty `Argv` and invalid `Env` keys (`gig.go:369-376`), so `switchLauncher` cannot error on a `PrepareChatSwitch` result
+
+## Deferred Findings
+
+- should-fix — `app/backend/internal/riff/gig.go:322-400` — `reuse-existing-utility`: `PrepareChatSwitch` and `switchEnvelopeError` hand-roll schema-1 JSON envelope decoding instead of reusing `gigsettings.DecodeEnvelope` / `gigsettings.DecodeResult` (`app/backend/internal/gigsettings/client.go:125-142`)
 
 ## Assumptions
 
