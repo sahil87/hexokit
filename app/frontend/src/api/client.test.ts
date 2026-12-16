@@ -1495,7 +1495,7 @@ describe("POST verb migration + /options contract", () => {
 describe("maintenance actions (force update + restart)", () => {
   it("triggerForceUpdate POSTs /api/update with {force:true}", async () => {
     let capturedMethod = "";
-    let capturedBody: { force?: boolean } = {};
+    let capturedBody: { force?: boolean; allowMajor?: boolean } = {};
     mswServer.use(
       http.post("/api/update", async ({ request }) => {
         capturedMethod = request.method;
@@ -1506,6 +1506,28 @@ describe("maintenance actions (force update + restart)", () => {
     await triggerForceUpdate();
     expect(capturedMethod).toBe("POST");
     expect(capturedBody).toEqual({ force: true });
+  });
+
+  it("triggerUpdate and triggerForceUpdate send allowMajor: true only when requested", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.post("/api/update", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ status: "updating" }, { status: 202 });
+      }),
+    );
+    await triggerUpdate();
+    await triggerUpdate({ allowMajor: false });
+    await triggerUpdate({ allowMajor: true });
+    await triggerForceUpdate({ allowMajor: false });
+    await triggerForceUpdate({ allowMajor: true });
+    expect(bodies).toEqual([
+      {},
+      {},
+      { allowMajor: true },
+      { force: true },
+      { force: true, allowMajor: true },
+    ]);
   });
 
   it("triggerForceUpdate rejects on a non-2xx (e.g. 409 not-brew)", async () => {

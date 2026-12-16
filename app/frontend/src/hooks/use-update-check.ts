@@ -1,8 +1,9 @@
 import { useCallback, useContext, useRef, useState } from "react";
 import { SessionContext, useUpdateNotification } from "@/contexts/session-context";
+import { useMajorUpdateConfirm } from "@/contexts/major-update-context";
 import { useToast } from "@/components/toast";
 import { checkForUpdates } from "@/api/client";
-import { composeCheckToast, filterCheckRelevantTools } from "@/lib/palette/update";
+import { composeCheckToast, filterCheckRelevantTools, findMajorHexokitUpdate } from "@/lib/palette/update";
 
 /** Sentinel running version for local (non-ldflags) builds — the toast's
  *  "Update Now" action slot is suppressed for it (mirrors the palette entry's
@@ -58,7 +59,8 @@ export function useUpdateCheck(): {
   runUpdateCheck: (includePatches: boolean) => void;
   checking: boolean;
 } {
-  const { brew, daemonVersion, forceUpdateNow } = useUpdateNotification();
+  const { brew, daemonVersion, forceUpdateNow, majorHexokitUpdate } = useUpdateNotification();
+  const confirmMajor = useMajorUpdateConfirm();
   // Read the persistence seam from the context DIRECTLY (provider-tolerant, the
   // same `useContext` idiom useUpdateNotification uses) so this hook never
   // throws in an isolated test mount without a SessionProvider.
@@ -80,21 +82,30 @@ export function useUpdateCheck(): {
             includePatches,
             result.source,
           );
+          const relevant = filterCheckRelevantTools(result.tools, includePatches);
           // Persist the same updatable subset onto the tab-local manual feed
           // (an empty subset clears a stale positive — see applyManualCheckResult).
           // The subset comes from the SAME exported predicate composeCheckToast
           // filters with (filterCheckRelevantTools), so the persisted feed can
           // never desync from what the toast just reported.
-          applyManualCheckResult?.(
-            filterCheckRelevantTools(result.tools, includePatches),
-            result.source,
-          );
+          applyManualCheckResult?.(relevant, result.source);
+          const majorUpdate = findMajorHexokitUpdate(relevant) ?? majorHexokitUpdate ?? null;
           const canUpdate = brew && daemonVersion !== DEV_VERSION;
           const action =
             updatable && canUpdate
               ? {
                   label: "Update Now",
                   onSelect: () => {
+                    if (majorUpdate) {
+                      if (!confirmMajor) return;
+                      void confirmMajor.request(majorUpdate).then((confirmed) => {
+                        if (!confirmed) return;
+                        void forceUpdateNow({ allowMajor: true }).catch((err: unknown) =>
+                          addToast(err instanceof Error ? err.message : "Update failed", "error"),
+                        );
+                      });
+                      return;
+                    }
                     void forceUpdateNow().catch((err: unknown) =>
                       addToast(err instanceof Error ? err.message : "Update failed", "error"),
                     );
@@ -111,7 +122,7 @@ export function useUpdateCheck(): {
           setChecking(false);
         });
     },
-    [brew, daemonVersion, forceUpdateNow, addToast, applyManualCheckResult],
+    [brew, daemonVersion, forceUpdateNow, majorHexokitUpdate, confirmMajor, addToast, applyManualCheckResult],
   );
 
   return { runUpdateCheck, checking };

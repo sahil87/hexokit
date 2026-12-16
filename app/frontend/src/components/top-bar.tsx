@@ -3189,9 +3189,10 @@ function RefreshButton() {
  * daemon is not the `dev` version.
  */
 function UpdateChip() {
-  const { showChip, tools, singleRunKit, latest, current, dismissUpdate } = useUpdateNotification();
-  // Shared one-click-update behavior (updating state + catch/toast) with the
-  // overflow menu's version-row update surface — see useUpdateClick (review M5).
+  const { showChip, tools, singleRunKit, latest, current, isMajorUpdate, dismissUpdate } =
+    useUpdateNotification();
+  // Shared one-click-update behavior (updating state + catch/toast + major
+  // confirmation intercept) with the overflow menu's version-row update surface.
   const { updating, triggerUpdate } = useUpdateClick();
 
   if (!showChip || tools.length === 0) return null;
@@ -3201,11 +3202,25 @@ function UpdateChip() {
   // single tool or multiple tools use a count form `⬆ updates (N)`, and the
   // title/aria names every per-tool transition — the button runs a SCOPED
   // update of exactly these tools, so it must say which tools move.
-  const visibleLabel = singleRunKit ? `⬆ v${latest}` : `⬆ updates (${tools.length})`;
-  const restLabel =
-    singleRunKit && current
+  // Major HexoKit upgrades switch to amber `signal-yellow` warning styling
+  // and surface the session-cycling warning in both label and tooltip.
+  const visibleLabel = isMajorUpdate
+    ? singleRunKit
+      ? `⬆ v${latest} (major)`
+      : `⬆ updates (${tools.length}) · major`
+    : singleRunKit
+      ? `⬆ v${latest}`
+      : `⬆ updates (${tools.length})`;
+  const restLabel = isMajorUpdate
+    ? singleRunKit && current
+      ? `Major update HexoKit: v${current} → v${latest} — cycles all tmux sessions on this host`
+      : `Major update (${updateChipToolSummary(tools)}) — cycles all tmux sessions on this host`
+    : singleRunKit && current
       ? `Update HexoKit: v${current} → v${latest}`
       : `Update: ${updateChipToolSummary(tools)}`;
+  const chipColors = isMajorUpdate
+    ? "border border-signal-yellow text-signal-yellow hover:border-signal-yellow"
+    : "border border-accent-green text-accent-green hover:border-accent-green";
 
   // No `hidden sm:flex` (review M2 / R14): responsive gating is 100%
   // registry-driven now — below `sm` the chip's registry entry overflows into
@@ -3220,7 +3235,7 @@ function UpdateChip() {
         onClick={triggerUpdate}
         disabled={updating}
         aria-label={updating ? "Updating HexoKit" : restLabel}
-        className={`flex items-center gap-1 px-1.5 rounded transition-colors text-xs disabled:opacity-60 disabled:cursor-not-allowed ${controlClass({ variant: "icon", box: "height", rest: "border border-accent-green text-accent-green hover:border-accent-green" })}`}
+        className={`flex items-center gap-1 px-1.5 rounded transition-colors text-xs disabled:opacity-60 disabled:cursor-not-allowed ${controlClass({ variant: "icon", box: "height", rest: chipColors })}`}
       >
         {updating ? (
           <>

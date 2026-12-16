@@ -15,6 +15,57 @@
  *  `UpdateTool`; declared locally to keep this module context-free). */
 export type UpdateActionTool = { tool: string; current: string; latest: string };
 
+/** The roster names of this app's own row — `hexokit` (shll >= v0.1.34) plus
+ *  the legacy `xk`/`rk`/`run-kit` names. Mirrors the backend's `isSelfTool`
+ *  names and serves as the single source of truth across `session-context.tsx`
+ *  and major-update detection. */
+export const SELF_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "hexokit",
+  "xk",
+  "rk",
+  "run-kit",
+]);
+
+/** Detected major-version update for HexoKit itself (normalized without leading "v"). */
+export type MajorHexokitUpdate = { current: string; latest: string };
+
+function stripLeadingV(tag: string): string {
+  return tag.trim().replace(/^v/, "");
+}
+
+function parseMajorPart(version: string): number | null {
+  const parts = stripLeadingV(version).split(".");
+  if (parts.length < 2) return null;
+  const majStr = parts[0].trim();
+  const minStr = parts[1].trim();
+  if (!/^\d+$/.test(majStr) || !/^\d+$/.test(minStr)) return null;
+  return Number(majStr);
+}
+
+/** Reports whether `latest` increases the major version component over `current`,
+ *  matching Go `updatecheck.IsMajorIncrease`. Strips optional leading `v` and
+ *  whitespace; returns `false` on unparseable versions (`"dev"`, `""`, malformed). */
+export function isMajorIncrease(current: string, latest: string): boolean {
+  const curMaj = parseMajorPart(current);
+  const latMaj = parseMajorPart(latest);
+  if (curMaj === null || latMaj === null) return false;
+  return latMaj > curMaj;
+}
+
+/** Finds the first self-tool row (`SELF_TOOL_NAMES`) whose `latest` is a major
+ *  increase over `current`, returning normalized `{ current, latest }` or `null`. */
+export function findMajorHexokitUpdate(tools: UpdateActionTool[]): MajorHexokitUpdate | null {
+  for (const t of tools) {
+    if (SELF_TOOL_NAMES.has(t.tool) && isMajorIncrease(t.current, t.latest)) {
+      return {
+        current: stripLeadingV(t.current),
+        latest: stripLeadingV(t.latest),
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Compose the per-tool transition summary for a matched set — e.g.
  * `run-kit v3.8.0 → v3.9.0, fab-kit v2.16.0 → v2.17.0`. A tool with no known

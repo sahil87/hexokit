@@ -789,3 +789,139 @@ func TestHandleUpdateBodyVariantsPreserveNonForce(t *testing.T) {
 		})
 	}
 }
+
+// ----- allowMajor gate on POST /api/update -----
+
+func majorSelfChecker(t *testing.T, withSibling bool) *updatecheck.Checker {
+	t.Helper()
+	c := updatecheck.New("3.44.0", true)
+	c.SetCheckForTest(func(string) (updatecheck.CheckReport, error) {
+		tools := []updatecheck.CheckTool{
+			{Name: "hexokit", Formula: "hexokit", Latest: "4.0.0", Notify: "minor"},
+		}
+		if withSibling {
+			tools = append(tools, updatecheck.CheckTool{
+				Name: "fab-kit", Formula: "fab-kit", Installed: "2.16.0", Latest: "2.17.0", Notify: "minor", UpdateAvailable: true, Notable: true,
+			})
+		}
+		return updatecheck.CheckReport{Schema: 1, Tools: tools}, nil
+	})
+	c.CheckOnceForTest()
+	return c
+}
+
+func TestHandleUpdateMajorSelfBlockedWithoutAllowMajor(t *testing.T) {
+	for _, body := range []string{"", `{}`, `{"force":true}`, `{"allowMajor":false}`} {
+		t.Run("body_"+body, func(t *testing.T) {
+			var rec jobRecord
+			withSeams(t, "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
+			s := newUpdateServer(majorSelfChecker(t, true))
+
+			res := postUpdate(t, s, body)
+
+			if res.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409 Conflict (body=%s)", res.Code, res.Body.String())
+			}
+			msg := res.Body.String()
+			if !strings.Contains(msg, "HexoKit v4.0.0 is a major release") || !strings.Contains(msg, "allowMajor: true") {
+				t.Errorf("error body = %q, want major-release message naming HexoKit v4.0.0 and allowMajor: true", msg)
+			}
+			if rec.called {
+				t.Errorf("must not spawn job window when unconfirmed major update is rejected")
+			}
+		})
+	}
+}
+
+func TestHandleUpdateSiblingMajorNotBlocked(t *testing.T) {
+	var rec jobRecord
+	withSeams(t, "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
+	c := updatecheck.New("3.44.0", true)
+	c.SetCheckForTest(func(string) (updatecheck.CheckReport, error) {
+		return updatecheck.CheckReport{Schema: 1, Tools: []updatecheck.CheckTool{
+			{Name: "fab-kit", Formula: "fab-kit", Installed: "2.16.0", Latest: "3.0.0", Notify: "minor", UpdateAvailable: true, Notable: true},
+			{Name: "hexokit", Formula: "hexokit", Latest: "3.45.0", Notify: "minor"},
+		}}, nil
+	})
+	c.CheckOnceForTest()
+	s := newUpdateServer(c)
+
+	res := postUpdate(t, s, `{}`)
+
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (sibling major must not trigger self major gate, body=%s)", res.Code, res.Body.String())
+	}
+	want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "fab-kit", "hexokit"}
+	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
+		t.Errorf("job argv = %v, want %v (no --allow-major)", rec.argv, want)
+	}
+}
+
+func TestHandleUpdateMajorSelfAllowedForwardsAllowMajorFlag(t *testing.T) {
+	t.Run("scoped-non-force", func(t *testing.T) {
+		var rec jobRecord
+		withSeams(t, "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
+		s := newUpdateServer(majorSelfChecker(t, true))
+
+		res := postUpdate(t, s, `{"allowMajor":true}`)
+
+		if res.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
+		}
+		want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "--allow-major", "fab-kit", "hexokit"}
+		if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
+			t.Errorf("job argv = %v, want %v", rec.argv, want)
+		}
+	})
+
+	t.Run("force", func(t *testing.T) {
+		var rec jobRecord
+		withSeams(t, "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
+		s := newUpdateServer(majorSelfChecker(t, false))
+
+		res := postUpdate(t, s, `{"force":true,"allowMajor":true}`)
+
+		if res.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
+		}
+		want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "--allow-major"}
+		if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
+			t.Errorf("job argv = %v, want %v", rec.argv, want)
+		}
+	})
+}
+
+func TestHandleUpdateMajorSelfShllAbsentFallback(t *testing.T) {
+	exe := "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit"
+
+	t.Run("blocked-without-allowMajor", func(t *testing.T) {
+		var rec jobRecord
+		withSeams(t, exe, nil, "", errNoShll, recordingJob(&rec))
+		s := newUpdateServer(majorSelfChecker(t, false))
+
+		res := postUpdate(t, s, `{}`)
+
+		if res.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want 409 (body=%s)", res.Code, res.Body.String())
+		}
+		if rec.called {
+			t.Errorf("must not spawn self update without allowMajor")
+		}
+	})
+
+	t.Run("spawns-without-unknown-flag-when-confirmed", func(t *testing.T) {
+		var rec jobRecord
+		withSeams(t, exe, nil, "", errNoShll, recordingJob(&rec))
+		s := newUpdateServer(majorSelfChecker(t, false))
+
+		res := postUpdate(t, s, `{"allowMajor":true}`)
+
+		if res.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
+		}
+		want := []string{exe, "update"}
+		if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
+			t.Errorf("job argv = %v, want %v (must not pass --allow-major to xk update in H3.5)", rec.argv, want)
+		}
+	})
+}

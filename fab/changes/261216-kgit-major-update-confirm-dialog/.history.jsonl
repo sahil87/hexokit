@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T15:17:50Z"}
+{"args":"Execute step H3.5 (Major-version update confirmation popup \u0026 allowMajor gate: amber major-bump UpdateChip, MajorUpdateConfirmDialog on all 4 UI update triggers, allowMajor check in POST /api/update forwarding --allow-major to shll update) of plan 26-12-16-fast-host-link-and-direct-install.md","cmd":"fab-new","event":"command","ts":"2026-12-16T15:17:50Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T15:19:27Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T15:19:39Z"}
+{"action":"exit","duration_s":109,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T15:19:39Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T15:24:06Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T15:24:12Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"7434d8cb","rung":"pane","stage":"apply","ts":"2026-12-16T15:26:00Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-16T15:28:45Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-16T15:31:12Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-16T15:34:11Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-16T15:35:06Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-16T15:36:57Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-16T15:45:16Z"}
+{"action":"end","cli":"pi","duration_s":1156,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"7434d8cb","rung":"pane","stage":"apply","state":"done","ts":"2026-12-16T15:45:16Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1279,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T15:45:31Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T15:45:31Z"}

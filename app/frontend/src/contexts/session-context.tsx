@@ -11,9 +11,9 @@ import {
 } from "react";
 import { useMatches } from "@tanstack/react-router";
 import { useChromeDispatch } from "./chrome-context";
-import { listServers, compareServersRanked, triggerUpdate, triggerForceUpdate, triggerRestart, type ServerInfo, type UpdateTriggerResult } from "@/api/client";
+import { listServers, compareServersRanked, triggerUpdate, triggerForceUpdate, triggerRestart, type ServerInfo, type UpdateTriggerOptions, type UpdateTriggerResult } from "@/api/client";
 import { StateSocket } from "@/lib/state-socket";
-import { computeUpdateKey } from "@/lib/palette/update";
+import { SELF_TOOL_NAMES, computeUpdateKey, findMajorHexokitUpdate, type MajorHexokitUpdate } from "@/lib/palette/update";
 import {
   TAILSCALE_STATES,
   narrowTailscaleSignal,
@@ -257,7 +257,7 @@ export type SessionContextType = {
    *  Best-effort — the daemon restart then drops the state socket, and the
    *  reconnect's differing `version` drives the reload guard. Rejects on a
    *  non-2xx so the caller can surface an error. */
-  updateNow: () => Promise<UpdateTriggerResult>;
+  updateNow: (opts?: UpdateTriggerOptions) => Promise<UpdateTriggerResult>;
   /** Dismiss the update notice for the current pending `latest`, persisted
    *  per-version in localStorage. A later release re-shows the chip. */
   dismissUpdate: () => void;
@@ -269,7 +269,7 @@ export type SessionContextType = {
    *  /api/update `{"force":true}`. Best-effort — the ensuing restart drops the
    *  state socket and the reconnect's differing version/boot drives the reload.
    *  Rejects on a non-2xx (e.g. 409 not-brew) so the caller can catch it. */
-  forceUpdateNow: () => Promise<UpdateTriggerResult>;
+  forceUpdateNow: (opts?: UpdateTriggerOptions) => Promise<UpdateTriggerResult>;
   /** Restart the daemon: POST /api/restart. Best-effort — the restart drops the
    *  state socket and the reconnect's differing `boot` drives the reload guard
    *  even at the same version. Rejects on a non-2xx (e.g. 409 on a dev build). */
@@ -672,13 +672,13 @@ export function SessionProvider({ children }: SessionProviderProps) {
     setUpdateDismissedKey(key);
   }, [updateAvailable, manualCheck, daemonVersion, updateDismissedKey]);
 
-  const updateNow = useCallback(() => triggerUpdate(), []);
+  const updateNow = useCallback((opts?: UpdateTriggerOptions) => triggerUpdate(opts), []);
   // Maintenance actions (palette-only): force a self-upgrade regardless of the
   // qualifying snapshot, and bounce the daemon. Thin wrappers over the client
   // helpers — same shape as updateNow. The ensuing state-socket drop +
   // boot/version-driven reload IS the feedback; the caller catches rejections
   // (no toast).
-  const forceUpdateNow = useCallback(() => triggerForceUpdate(), []);
+  const forceUpdateNow = useCallback((opts?: UpdateTriggerOptions) => triggerForceUpdate(opts), []);
   const restartNow = useCallback(() => triggerRestart(), []);
 
   // Last raw host-metrics payload applied to `hostMetrics`. The `metrics` event
@@ -1496,12 +1496,6 @@ export function useOptionalSessionContext(): SessionContextType | null {
   return useContext(SessionContext);
 }
 
-/** The roster names of this app's own row — `hexokit` (shll >= v0.1.34) plus the
- *  legacy `rk`/`run-kit` older shll reports. The self row is the single tool
- *  that keeps today's `⬆ v{latest}` chip form (any other single tool, or
- *  multiple, uses a count form). Mirrors the backend's `isSelfTool` names. */
-const SELF_TOOL_NAMES: ReadonlySet<string> = new Set(["hexokit", "xk", "rk", "run-kit"]);
-
 /** Frozen module-level empty tools list — the stable fallback for
  *  `updateAvailable?.tools ?? EMPTY_TOOLS` in `useUpdateNotification`, so a
  *  no-update render returns the SAME array reference every time instead of
@@ -1595,11 +1589,13 @@ export function useUpdateNotification(): {
   singleRunKit: boolean;
   latest: string | null;
   current: string | null;
-  updateNow: () => Promise<UpdateTriggerResult>;
+  majorHexokitUpdate: MajorHexokitUpdate | null;
+  isMajorUpdate: boolean;
+  updateNow: (opts?: UpdateTriggerOptions) => Promise<UpdateTriggerResult>;
   dismissUpdate: () => void;
   daemonVersion: string | null;
   brew: boolean;
-  forceUpdateNow: () => Promise<UpdateTriggerResult>;
+  forceUpdateNow: (opts?: UpdateTriggerOptions) => Promise<UpdateTriggerResult>;
   restartNow: () => Promise<UpdateTriggerResult>;
 } {
   // Tolerant of a missing provider: the update chip/palette are chrome that must
@@ -1611,10 +1607,10 @@ export function useUpdateNotification(): {
   const updateAvailable = ctx?.updateAvailable ?? null;
   const manualCheck = ctx?.manualCheck ?? null;
   const updateDismissedKey = ctx?.updateDismissedKey ?? null;
-  const updateNow = ctx?.updateNow ?? (() => Promise.resolve({ status: "" }));
+  const updateNow = ctx?.updateNow ?? ((_opts?: UpdateTriggerOptions) => Promise.resolve({ status: "" }));
   const dismissUpdate = ctx?.dismissUpdate ?? (() => {});
   const brew = ctx?.brew ?? false;
-  const forceUpdateNow = ctx?.forceUpdateNow ?? (() => Promise.resolve({ status: "" }));
+  const forceUpdateNow = ctx?.forceUpdateNow ?? ((_opts?: UpdateTriggerOptions) => Promise.resolve({ status: "" }));
   const restartNow = ctx?.restartNow ?? (() => Promise.resolve({ status: "" }));
   const isDev = daemonVersion === DEV_VERSION;
   // The payload's tools list is the FULL verdict list (incl. sub-threshold
@@ -1652,6 +1648,11 @@ export function useUpdateNotification(): {
   // a multi/non-run-kit chip uses the count form and per-tool detail.
   const latest = singleRunKit ? tools[0].latest : null;
   const current = singleRunKit ? tools[0].current : null;
+  const majorHexokitUpdate = useMemo(
+    () => (isDev ? null : findMajorHexokitUpdate(tools) ?? findMajorHexokitUpdate(ambientTools)),
+    [isDev, tools, ambientTools],
+  );
+  const isMajorUpdate = majorHexokitUpdate !== null;
   const qualifies = !isDev && tools.length > 0;
   const showChip = qualifies && key !== updateDismissedKey;
   return {
@@ -1663,6 +1664,8 @@ export function useUpdateNotification(): {
     singleRunKit,
     latest,
     current,
+    majorHexokitUpdate,
+    isMajorUpdate,
     updateNow,
     dismissUpdate,
     daemonVersion,

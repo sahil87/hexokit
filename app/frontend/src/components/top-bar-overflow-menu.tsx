@@ -337,7 +337,7 @@ type Props = {
  * state, never imperatively moved.
  */
 export function TopBarOverflowMenu({ rows, updateOverflowed, verticalTrigger = false }: Props) {
-  const { daemonVersion, tools, singleRunKit, latest, current, qualifies, showChip } =
+  const { daemonVersion, tools, singleRunKit, latest, current, isMajorUpdate, qualifies, showChip } =
     useUpdateNotification();
   const { addToast } = useToast();
   // Shared one-click-update behavior with the in-bar UpdateChip (review M5).
@@ -509,12 +509,18 @@ export function TopBarOverflowMenu({ rows, updateOverflowed, verticalTrigger = f
   // `updateChipToolSummary` (single source, consumed by the in-bar chip too — no
   // bar↔menu drift, A-024).
   const toolSummary = updateChipToolSummary(tools);
-  const updateRowText =
-    singleRunKit && current && latest
+  const updateRowText = isMajorUpdate
+    ? singleRunKit && current && latest
+      ? `HexoKit v${current} → v${latest} (major) ⬆`
+      : `Toolkit updates (${tools.length}) · major ⬆`
+    : singleRunKit && current && latest
       ? `HexoKit v${current} → v${latest} ⬆`
       : `Toolkit updates (${tools.length}) ⬆`;
-  const updateLabel =
-    singleRunKit && current
+  const updateLabel = isMajorUpdate
+    ? singleRunKit && current
+      ? `Major update HexoKit: v${current} → v${latest} — cycles all tmux sessions on this host`
+      : `Major update (${toolSummary}) — cycles all tmux sessions on this host`
+    : singleRunKit && current
       ? `Update HexoKit: v${current} → v${latest}`
       : `Update: ${toolSummary}`;
 
@@ -543,7 +549,7 @@ export function TopBarOverflowMenu({ rows, updateOverflowed, verticalTrigger = f
       disabled={updating}
       onClick={triggerUpdate}
       aria-label={updating ? "Updating HexoKit" : updateLabel}
-      className={`${controlClass({ variant: "menu-row", bare: true })} text-accent-green hover:bg-bg-card disabled:opacity-60 disabled:cursor-not-allowed`}
+      className={`${controlClass({ variant: "menu-row", bare: true })} ${isMajorUpdate ? "text-signal-yellow" : "text-accent-green"} hover:bg-bg-card disabled:opacity-60 disabled:cursor-not-allowed`}
     >
       {updating ? (
         <>
@@ -678,7 +684,7 @@ export function TopBarOverflowMenu({ rows, updateOverflowed, verticalTrigger = f
           <span
             data-testid="overflow-attention"
             aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-accent-green"
+            className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${isMajorUpdate ? "bg-signal-yellow" : "bg-accent-green"}`}
           />
         )}
       </button>

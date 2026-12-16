@@ -5,14 +5,32 @@ import { renderHook, act, cleanup, waitFor } from "@testing-library/react";
 // `feed` to drive the two click-routing branches without mounting a provider.
 const updateNow = vi.fn();
 const forceUpdateNow = vi.fn();
-let feed: { manualOnly: boolean; key: string | null } = { manualOnly: false, key: "run-kit@3.9.0" };
+let feed: {
+  manualOnly: boolean;
+  key: string | null;
+  majorHexokitUpdate: { current: string; latest: string } | null;
+} = {
+  manualOnly: false,
+  key: "run-kit@3.9.0",
+  majorHexokitUpdate: null,
+};
 vi.mock("@/contexts/session-context", () => ({
   useUpdateNotification: () => ({
     updateNow: (...args: unknown[]) => updateNow(...args),
     forceUpdateNow: (...args: unknown[]) => forceUpdateNow(...args),
     manualOnly: feed.manualOnly,
     key: feed.key,
+    majorHexokitUpdate: feed.majorHexokitUpdate,
   }),
+}));
+
+const confirmRequest = vi.fn();
+let confirmProviderPresent = true;
+vi.mock("@/contexts/major-update-context", () => ({
+  useMajorUpdateConfirm: () =>
+    confirmProviderPresent
+      ? { request: (...args: unknown[]) => confirmRequest(...args) }
+      : undefined,
 }));
 
 // Toast seam: capture failure messages without mounting the provider.
@@ -34,9 +52,11 @@ const WATCH = { server: "rk-daemon", session: "rk-jobs", window: "update", windo
 beforeEach(() => {
   updateNow.mockReset().mockResolvedValue({ status: "updating" });
   forceUpdateNow.mockReset().mockResolvedValue({ status: "updating" });
+  confirmRequest.mockReset().mockResolvedValue(true);
+  confirmProviderPresent = true;
   addToast.mockReset();
   mockNavigate.mockReset();
-  feed = { manualOnly: false, key: "run-kit@3.9.0" };
+  feed = { manualOnly: false, key: "run-kit@3.9.0", majorHexokitUpdate: null };
 });
 afterEach(() => {
   cleanup();
@@ -53,7 +73,7 @@ describe("useUpdateClick — click routing by feed (260807-s6zs)", () => {
   });
 
   it("runs the FORCE update when the surface is lit from the manual feed only", async () => {
-    feed = { manualOnly: true, key: "tu@0.9.2" };
+    feed = { manualOnly: true, key: "tu@0.9.2", majorHexokitUpdate: null };
     const { result } = renderHook(() => useUpdateClick());
     act(() => result.current.triggerUpdate());
     await waitFor(() => expect(forceUpdateNow).toHaveBeenCalledTimes(1));
@@ -80,7 +100,7 @@ describe("useUpdateClick — failure + completion (unchanged shape)", () => {
   });
 
   it("clears updating and toasts on a manual force-path rejection", async () => {
-    feed = { manualOnly: true, key: "tu@0.9.2" };
+    feed = { manualOnly: true, key: "tu@0.9.2", majorHexokitUpdate: null };
     forceUpdateNow.mockRejectedValue(new Error("update failed"));
     const { result } = renderHook(() => useUpdateClick());
     act(() => result.current.triggerUpdate());
@@ -95,7 +115,7 @@ describe("useUpdateClick — failure + completion (unchanged shape)", () => {
     await waitFor(() => expect(result.current.updating).toBe(true));
 
     // The post-remediation re-check broadcasts a cleared verdict.
-    feed = { manualOnly: false, key: null };
+    feed = { manualOnly: false, key: null, majorHexokitUpdate: null };
     rerender();
     await waitFor(() => expect(result.current.updating).toBe(false));
   });
@@ -164,5 +184,69 @@ describe("consumeUpdateWatchTarget (shared helper)", () => {
       params: { server: "rk-daemon", window: "@9" },
     });
     expect(addToast).not.toHaveBeenCalled();
+  });
+});
+
+describe("useUpdateClick — major-update confirm intercept", () => {
+  it("opens confirm dialog and passes allowMajor: true on confirm (ambient)", async () => {
+    feed = {
+      manualOnly: false,
+      key: "hexokit@4.0.0",
+      majorHexokitUpdate: { current: "3.44.0", latest: "4.0.0" },
+    };
+    let resolveConfirm!: (v: boolean) => void;
+    confirmRequest.mockImplementation(
+      () =>
+        new Promise<boolean>((res) => {
+          resolveConfirm = res;
+        }),
+    );
+
+    const { result } = renderHook(() => useUpdateClick());
+    act(() => result.current.triggerUpdate());
+    // Double-click while dialog is open is ignored.
+    act(() => result.current.triggerUpdate());
+    expect(confirmRequest).toHaveBeenCalledTimes(1);
+    expect(confirmRequest).toHaveBeenCalledWith({ current: "3.44.0", latest: "4.0.0" });
+    expect(result.current.updating).toBe(false);
+    expect(updateNow).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveConfirm(true);
+    });
+    await waitFor(() => expect(updateNow).toHaveBeenCalledWith({ allowMajor: true }));
+    expect(result.current.updating).toBe(true);
+  });
+
+  it("aborts cleanly with zero API calls when cancelled", async () => {
+    feed = {
+      manualOnly: true,
+      key: "hexokit@4.0.0",
+      majorHexokitUpdate: { current: "3.44.0", latest: "4.0.0" },
+    };
+    confirmRequest.mockResolvedValue(false);
+
+    const { result } = renderHook(() => useUpdateClick());
+    await act(async () => {
+      result.current.triggerUpdate();
+    });
+    expect(confirmRequest).toHaveBeenCalledTimes(1);
+    expect(forceUpdateNow).not.toHaveBeenCalled();
+    expect(updateNow).not.toHaveBeenCalled();
+    expect(result.current.updating).toBe(false);
+  });
+
+  it("fails closed when MajorUpdateConfirmProvider is absent", () => {
+    confirmProviderPresent = false;
+    feed = {
+      manualOnly: false,
+      key: "hexokit@4.0.0",
+      majorHexokitUpdate: { current: "3.44.0", latest: "4.0.0" },
+    };
+    const { result } = renderHook(() => useUpdateClick());
+    act(() => result.current.triggerUpdate());
+    expect(updateNow).not.toHaveBeenCalled();
+    expect(forceUpdateNow).not.toHaveBeenCalled();
+    expect(result.current.updating).toBe(false);
   });
 });

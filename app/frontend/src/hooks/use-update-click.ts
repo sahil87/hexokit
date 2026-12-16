@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useUpdateNotification } from "@/contexts/session-context";
+import { useMajorUpdateConfirm } from "@/contexts/major-update-context";
 import { useToast } from "@/components/toast";
 import type { UpdateTriggerResult } from "@/api/client";
 
@@ -80,7 +81,9 @@ export function consumeUpdateWatchTarget(
  * The ambient feed's scoped path is unchanged when the ambient feed is lit.
  */
 export function useUpdateClick(): { updating: boolean; triggerUpdate: () => void } {
-  const { updateNow, forceUpdateNow, manualOnly, key } = useUpdateNotification();
+  const { updateNow, forceUpdateNow, manualOnly, key, majorHexokitUpdate } =
+    useUpdateNotification();
+  const confirmMajor = useMajorUpdateConfirm();
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [updating, setUpdating] = useState(false);
@@ -89,12 +92,40 @@ export function useUpdateClick(): { updating: boolean; triggerUpdate: () => void
   // surfaced here as `null`) is the completion signal for the siblings-only
   // path. `undefined` when not updating.
   const clickKeyRef = useRef<string | null | undefined>(undefined);
+  const awaitingConfirmRef = useRef(false);
 
   const triggerUpdate = useCallback(() => {
-    if (updating) return;
+    if (updating || awaitingConfirmRef.current) return;
+    const run = manualOnly ? forceUpdateNow : updateNow;
+
+    if (majorHexokitUpdate) {
+      // Fail closed when no MajorUpdateConfirmProvider is mounted so an
+      // unconfirmed allowMajor: true request can never fire.
+      if (!confirmMajor) return;
+      awaitingConfirmRef.current = true;
+      void confirmMajor
+        .request(majorHexokitUpdate)
+        .then((confirmed) => {
+          awaitingConfirmRef.current = false;
+          if (!confirmed) return;
+          clickKeyRef.current = key;
+          setUpdating(true);
+          return run({ allowMajor: true })
+            .then((result) => consumeUpdateWatchTarget(result, navigate, addToast))
+            .catch((err: unknown) => {
+              setUpdating(false);
+              clickKeyRef.current = undefined;
+              addToast(err instanceof Error ? err.message : "Update failed", "error");
+            });
+        })
+        .catch(() => {
+          awaitingConfirmRef.current = false;
+        });
+      return;
+    }
+
     clickKeyRef.current = key;
     setUpdating(true);
-    const run = manualOnly ? forceUpdateNow : updateNow;
     void run()
       .then((result) => consumeUpdateWatchTarget(result, navigate, addToast))
       .catch((err: unknown) => {
@@ -102,7 +133,17 @@ export function useUpdateClick(): { updating: boolean; triggerUpdate: () => void
         clickKeyRef.current = undefined;
         addToast(err instanceof Error ? err.message : "Update failed", "error");
       });
-  }, [updating, updateNow, forceUpdateNow, manualOnly, key, addToast, navigate]);
+  }, [
+    updating,
+    updateNow,
+    forceUpdateNow,
+    manualOnly,
+    key,
+    majorHexokitUpdate,
+    confirmMajor,
+    addToast,
+    navigate,
+  ]);
 
   // Clear `updating` once the verdict's composite key changes away from the
   // click-time key — the siblings-only completion signal (R13). Keyed on `key`

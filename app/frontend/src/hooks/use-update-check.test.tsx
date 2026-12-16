@@ -13,6 +13,7 @@ vi.mock("@/api/client", () => ({
 // (no provider is mounted in these renderHook calls).
 const forceUpdateNow = vi.fn();
 const applyManualCheckResult = vi.fn();
+let mockMajorHexokitUpdate: { current: string; latest: string } | null = null;
 vi.mock("@/contexts/session-context", async () => {
   const { createContext } = await import("react");
   return {
@@ -25,10 +26,20 @@ vi.mock("@/contexts/session-context", async () => {
     useUpdateNotification: () => ({
       brew: true,
       daemonVersion: "3.8.0",
+      majorHexokitUpdate: mockMajorHexokitUpdate,
       forceUpdateNow: (...args: unknown[]) => forceUpdateNow(...args),
     }),
   };
 });
+
+const confirmRequest = vi.fn();
+let confirmProviderPresent = true;
+vi.mock("@/contexts/major-update-context", () => ({
+  useMajorUpdateConfirm: () =>
+    confirmProviderPresent
+      ? { request: (...args: unknown[]) => confirmRequest(...args) }
+      : undefined,
+}));
 
 // Toast seam: capture composed messages without mounting the provider.
 const addToast = vi.fn();
@@ -41,8 +52,11 @@ import { useUpdateCheck } from "./use-update-check";
 beforeEach(() => {
   checkForUpdates.mockReset().mockResolvedValue({ tools: [], key: "", source: "released" });
   addToast.mockReset();
-  forceUpdateNow.mockReset();
+  forceUpdateNow.mockReset().mockResolvedValue({ status: "updating" });
   applyManualCheckResult.mockReset();
+  confirmRequest.mockReset().mockResolvedValue(true);
+  confirmProviderPresent = true;
+  mockMajorHexokitUpdate = null;
 });
 afterEach(() => {
   cleanup();
@@ -179,5 +193,91 @@ describe("useUpdateCheck manual-feed persistence (260807-s6zs)", () => {
     await waitFor(() => expect(addToast).toHaveBeenCalled());
 
     expect(applyManualCheckResult).not.toHaveBeenCalled();
+  });
+});
+
+describe("useUpdateCheck — major-update confirm intercept on toast Update Now", () => {
+  it("intercepts Update Now with confirm dialog when check finds a major HexoKit update", async () => {
+    checkForUpdates.mockResolvedValue({
+      tools: [
+        { tool: "hexokit", current: "3.44.0", latest: "4.0.0", updateAvailable: true, notable: true },
+      ],
+      key: "hexokit@4.0.0",
+      source: "released",
+    });
+    confirmRequest.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    const { result } = renderHook(() => useUpdateCheck());
+    act(() => result.current.runUpdateCheck(false));
+    await waitFor(() => expect(addToast).toHaveBeenCalled());
+
+    const [, , action] = addToast.mock.calls[0] as [
+      string,
+      string,
+      { label: string; onSelect: () => void },
+    ];
+    expect(action.label).toBe("Update Now");
+
+    // Cancel leaves forceUpdateNow uncalled.
+    await act(async () => {
+      action.onSelect();
+    });
+    expect(confirmRequest).toHaveBeenCalledWith({ current: "3.44.0", latest: "4.0.0" });
+    expect(forceUpdateNow).not.toHaveBeenCalled();
+
+    // Confirm triggers forceUpdateNow({ allowMajor: true }).
+    await act(async () => {
+      action.onSelect();
+    });
+    expect(forceUpdateNow).toHaveBeenCalledWith({ allowMajor: true });
+  });
+
+  it("intercepts even when check returns only sibling updates if ambient majorHexokitUpdate is pending", async () => {
+    mockMajorHexokitUpdate = { current: "3.44.0", latest: "4.0.0" };
+    checkForUpdates.mockResolvedValue({
+      tools: [
+        { tool: "tu", current: "0.9.1", latest: "0.9.2", updateAvailable: true, notable: false },
+      ],
+      key: "",
+      source: "github",
+    });
+
+    const { result } = renderHook(() => useUpdateCheck());
+    act(() => result.current.runUpdateCheck(true));
+    await waitFor(() => expect(addToast).toHaveBeenCalled());
+
+    const [, , action] = addToast.mock.calls[0] as [
+      string,
+      string,
+      { label: string; onSelect: () => void },
+    ];
+    await act(async () => {
+      action.onSelect();
+    });
+    expect(confirmRequest).toHaveBeenCalledWith({ current: "3.44.0", latest: "4.0.0" });
+    expect(forceUpdateNow).toHaveBeenCalledWith({ allowMajor: true });
+  });
+
+  it("calls forceUpdateNow() directly for non-major updates without confirm dialog", async () => {
+    checkForUpdates.mockResolvedValue({
+      tools: [
+        { tool: "hexokit", current: "3.44.0", latest: "3.45.0", updateAvailable: true, notable: true },
+      ],
+      key: "hexokit@3.45.0",
+      source: "released",
+    });
+
+    const { result } = renderHook(() => useUpdateCheck());
+    act(() => result.current.runUpdateCheck(false));
+    await waitFor(() => expect(addToast).toHaveBeenCalled());
+
+    const [, , action] = addToast.mock.calls[0] as [
+      string,
+      string,
+      { label: string; onSelect: () => void },
+    ];
+    act(() => action.onSelect());
+    expect(confirmRequest).not.toHaveBeenCalled();
+    expect(forceUpdateNow).toHaveBeenCalledWith();
   });
 });
