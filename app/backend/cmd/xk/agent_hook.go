@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -412,23 +410,42 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// active state.
 	bootStamp := token == agentHookStampToken && payloadOK && !isMidTurnSource(in.Source, facts)
 	pid := resolveAgentPID(ctx, os.Getppid(), cli.Process)
-	if pid > 0 && nestedPaneAgent(ctx, pane, pid) {
+
+	// Read existing pane options lazily at most once per hook fire via a
+	// single `tmux display-message -p` invocation.
+	var (
+		snap       hookPaneSnapshot
+		snapLoaded bool
+	)
+	loadSnapshot := func() hookPaneSnapshot {
+		if !snapLoaded {
+			snap = readHookPaneSnapshot(ctx, pane)
+			snapLoaded = true
+		}
+		return snap
+	}
+
+	if pid > 0 && nestedPaneAgent(ctx, loadSnapshot().agentState, pid) {
 		return
 	}
 	validSession := payloadOK && isValidSessionID(sessionID)
+
+	// Collect all pane-option mutations in semantic order and flush them in
+	// ONE `;`-chained tmux invocation.
+	var batch hookOptionBatch
 	if validSession {
 		// Publish evidence before idle, so a cancellation can never be
 		// mistaken for an answer by a poll between hook writes.
 		switch {
 		case cancelled:
-			hookPaneOptionSetFn(ctx, pane, tmux.AgentTurnOption, "cancelled|"+agent+":"+sessionID)
+			batch.set(pane, tmux.AgentTurnOption, "cancelled|"+agent+":"+sessionID)
 		case cancelSource == tmux.CancellationHook && (moment == momentTurnStart || moment == momentIdle):
-			hookPaneOptionUnsetFn(ctx, pane, tmux.AgentTurnOption)
+			batch.unset(pane, tmux.AgentTurnOption)
 		case cancelSource != tmux.CancellationNone && moment == momentTurnStart:
 			if evidence := tmux.TurnEvidence(agent, sessionID, in.TranscriptPath, hookNowFn()); evidence != "" {
-				hookPaneOptionSetFn(ctx, pane, tmux.AgentTurnOption, evidence)
+				batch.set(pane, tmux.AgentTurnOption, evidence)
 			} else {
-				hookPaneOptionUnsetFn(ctx, pane, tmux.AgentTurnOption)
+				batch.unset(pane, tmux.AgentTurnOption)
 			}
 		}
 	}
@@ -441,7 +458,9 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 		if bootStamp {
 			state = agentStateIdle
 		}
-		writeAgentState(ctx, pane, state, pid)
+		val := formatAgentStateValue(state, hookNowFn().Unix(), pid)
+		batch.set(pane, tmux.AgentStateOption, val)
+		batch.set(pane, tmux.LegacyAgentStateOption, val)
 	}
 
 	// Stamp @rk_pane_agent_session from the payload's chat field on EVERY fire
@@ -449,18 +468,21 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// agent-state write above still proceeded. The prefix is the canonical CLI
 	// name (never the process name — kimi's comm is kimi-code).
 	if validSession {
-		writeAgentSession(ctx, pane, agent, sessionID)
+		sessionVal := fmt.Sprintf("%s:%s", agent, sessionID)
+		batch.set(pane, agentSessionOption, sessionVal)
+		batch.set(pane, tmux.LegacyAgentSessionOption, sessionVal)
 		// Stop with actual output is evidence of a result. Neither session
 		// teardown nor an interrupt is a delivery. Keep prior unread results.
 		if writeState && token == agentStateIdle && in.Event == "Stop" && strings.TrimSpace(in.stringField("last_assistant_message")) != "" {
-			hookPaneOptionSetFn(ctx, pane, tmux.AgentResultOption, fmt.Sprintf("%d|%s:%s", hookNowFn().UnixNano(), agent, sessionID))
+			batch.set(pane, tmux.AgentResultOption, fmt.Sprintf("%d|%s:%s", hookNowFn().UnixNano(), agent, sessionID))
 		}
 	}
 
-	// Context-usage & step-TPS bookkeeping (best-effort, after the primary
-	// lifecycle/session writes so a slow or failing stats read never delays the
-	// state transition).
-	updateHookContextUsage(ctx, pane, agent, sessionID, validSession, moment, writeState, payloadOK, in.Source, facts, pid)
+	// Step-start and compaction/session-rotation bookkeeping (zero gig calls:
+	// daemon's async ChatStatsWorker handles gigfacts.ChatStats).
+	appendHookContextUsageOps(&batch, pane, agent, sessionID, validSession, moment, writeState, payloadOK, in.Source, facts, pid, loadSnapshot)
+
+	batch.flush(ctx)
 }
 
 // isMidTurnSource reports whether source is one of the CLI's mid-turn
@@ -631,8 +653,8 @@ func isAgentState(s string) bool {
 // An agent launched as a tool inherits the parent's TMUX_PANE. Ignore all
 // its writes (including stamp-only events) while the parent owns the pane.
 // A previous unrelated PID must not prevent a new foreground launch.
-func nestedPaneAgent(ctx context.Context, pane string, pid int) bool {
-	owner := tmux.AgentStatePID(hookPaneOptionGetFn(ctx, pane, tmux.AgentStateOption))
+func nestedPaneAgent(ctx context.Context, currentAgentState string, pid int) bool {
+	owner := tmux.AgentStatePID(currentAgentState)
 	if owner == 0 || owner == pid {
 		return false
 	}
@@ -793,84 +815,113 @@ func parseProcStatusPPID(content string) int {
 	return 0
 }
 
-// writeAgentStateFn is a package-level seam so runAgentHook can be tested without
-// spawning tmux; the default writes via exec.CommandContext.
-var writeAgentStateFn = writeAgentStateImpl
-
-// writeAgentState writes the pane option with the UNCHANGED value schema
-// "<state>:<epoch>[:<pid>]" — the pid segment is included only when pid > 0.
-// Indirects through the test seam.
-func writeAgentState(ctx context.Context, pane, state string, pid int) {
-	writeAgentStateFn(ctx, pane, state, pid)
-}
-
-// agentHookTmuxRun is a package-level seam for the dual-write tmux invocation
-// so tests can capture the argv without spawning tmux.
+// agentHookTmuxRun is the single package-level seam for batched tmux write
+// invocations so tests can capture the argv without spawning tmux.
 var agentHookTmuxRun = func(ctx context.Context, args []string) error {
 	return tmux.Run(ctx, args, tmux.RunOpts{})
 }
 
-// dualWritePaneOption runs ONE tmux invocation that writes value to both the
-// current pane option name and its retired previous-generation sibling:
-//
-//	tmux [-S <socket>] set-option -pt <pane> <new> <value> ; set-option -pt <pane> <old> <value>
-//
-// The `;` is a discrete argv element — tmux command chaining, no shell
-// (Constitution §I), and one subprocess per hook fire instead of two. The
-// legacy write is the deprecation-window contract: readers on older installs
-// (and fab-kit) still read the retired name, so the write must land under both
-// until the follow-up removal change drops the second command. Any error is
-// swallowed — the hook must never fail the agent.
+// agentHookTmuxOutput is the single package-level seam for the batched tmux
+// pane-option read (`display-message -p`) so tests can inject existing option
+// values and count read invocations without spawning tmux.
+var agentHookTmuxOutput = func(ctx context.Context, args []string) ([]byte, error) {
+	return tmux.RunOutput(ctx, args, tmux.RunOpts{})
+}
+
+// hookPaneSnapshotFormat fetches all four hook-relevant pane options in one
+// `tmux display-message -p` call. None of these option schemas permit tabs.
+const hookPaneSnapshotFormat = "#{" + tmux.AgentStateOption + "}\t#{" + tmux.AgentSessionOption + "}\t#{" + tmux.PaneContextUsageOption + "}\t#{" + tmux.PaneStepStartOption + "}"
+
+type hookPaneSnapshot struct {
+	agentState   string
+	agentSession string
+	contextUsage string
+	stepStart    string
+}
+
+// readHookPaneSnapshot reads the four hook-relevant pane options in a single
+// `tmux [-S <socket>] display-message -p -t <pane>` invocation. Any error
+// yields a zero snapshot (never-fail contract).
+func readHookPaneSnapshot(ctx context.Context, pane string) hookPaneSnapshot {
+	args := tmuxSocketArgs(tmux.OriginalTMUX)
+	args = append(args, "display-message", "-p", "-t", pane, hookPaneSnapshotFormat)
+	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
+	defer cancel()
+	out, err := agentHookTmuxOutput(cctx, args)
+	if err != nil {
+		return hookPaneSnapshot{}
+	}
+	parts := strings.SplitN(strings.TrimRight(string(out), "\r\n"), "\t", 4)
+	var snap hookPaneSnapshot
+	if len(parts) > 0 {
+		snap.agentState = strings.TrimSpace(parts[0])
+	}
+	if len(parts) > 1 {
+		snap.agentSession = strings.TrimSpace(parts[1])
+	}
+	if len(parts) > 2 {
+		snap.contextUsage = strings.TrimSpace(parts[2])
+	}
+	if len(parts) > 3 {
+		snap.stepStart = strings.TrimSpace(parts[3])
+	}
+	return snap
+}
+
+type hookOptionOp struct {
+	pane   string
+	option string
+	value  string
+	unset  bool
+}
+
+// hookOptionBatch collects all pane-option writes/unsets for a single hook fire
+// and flushes them in ONE `tmux [-S <socket>]` invocation chaining discrete
+// `;` argv elements (tmux command chaining, no shell — Constitution §I).
 //
 // The server is targeted via `-S <socket>` derived from the ORIGINAL $TMUX
 // (tmux.OriginalTMUX), NOT os.Getenv("TMUX"): internal/tmux's init() strips
-// $TMUX from the process so the daemon's bare tmux calls hit the default socket,
-// and importing that package here triggers that strip. OriginalTMUX captures the
-// value in a package-level var initializer that runs before init(), so it holds
-// the caller's real socket — the pane's own server. Deriving -S from it (rather
-// than relying on the child re-exporting $TMUX) also survives hook contexts like
-// `tmux run-shell` that set $TMUX_PANE but not $TMUX. When it is empty we fall
-// back to a bare invocation (best effort — the wrapper's `|| true` still holds).
-func dualWritePaneOption(ctx context.Context, pane, option, legacyOption, value string) {
-	args := tmuxSocketArgs(tmux.OriginalTMUX)
-	args = append(args,
-		"set-option", "-pt", pane, option, value,
-		";",
-		"set-option", "-pt", pane, legacyOption, value,
-	)
+// $TMUX from the process so the daemon's bare tmux calls hit the default
+// socket, and importing that package here triggers that strip.
+type hookOptionBatch struct {
+	ops []hookOptionOp
+}
+
+func (b *hookOptionBatch) set(pane, option, value string) {
+	b.ops = append(b.ops, hookOptionOp{pane: pane, option: option, value: value})
+}
+
+func (b *hookOptionBatch) unset(pane, option string) {
+	b.ops = append(b.ops, hookOptionOp{pane: pane, option: option, unset: true})
+}
+
+func (b *hookOptionBatch) args(tmuxEnv string) []string {
+	if len(b.ops) == 0 {
+		return nil
+	}
+	args := tmuxSocketArgs(tmuxEnv)
+	for i, op := range b.ops {
+		if i > 0 {
+			args = append(args, ";")
+		}
+		if op.unset {
+			args = append(args, "set-option", "-p", "-u", "-t", op.pane, op.option)
+		} else {
+			args = append(args, "set-option", "-pt", op.pane, op.option, op.value)
+		}
+	}
+	return args
+}
+
+func (b *hookOptionBatch) flush(ctx context.Context) {
+	args := b.args(tmux.OriginalTMUX)
+	if len(args) == 0 {
+		return
+	}
 	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
 	defer cancel()
 	// Errors are intentionally ignored (never-fail contract).
 	_ = agentHookTmuxRun(cctx, args)
-}
-
-// writeAgentStateImpl writes the agent-state pane option under both names
-// (dual-write — see dualWritePaneOption). Nothing user-provided is
-// interpolated into a shell: state is a fixed registry literal, pane and
-// socket are passed as discrete argv elements, and pid is an integer.
-func writeAgentStateImpl(ctx context.Context, pane, state string, pid int) {
-	value := formatAgentStateValue(state, time.Now().Unix(), pid)
-	dualWritePaneOption(ctx, pane, tmux.AgentStateOption, tmux.LegacyAgentStateOption, value)
-}
-
-// writeAgentSessionFn is a package-level seam so runAgentHook can be tested
-// without spawning tmux; the default writes via exec.CommandContext.
-var writeAgentSessionFn = writeAgentSessionImpl
-
-// writeAgentSession writes the @rk_pane_agent_session pane option with value
-// "<provider>:<sessionID>". Indirects through the test seam.
-func writeAgentSession(ctx context.Context, pane, provider, sessionID string) {
-	writeAgentSessionFn(ctx, pane, provider, sessionID)
-}
-
-// writeAgentSessionImpl writes the agent-session pane option under both names
-// (dual-write — see dualWritePaneOption). Nothing user-provided is interpolated
-// into a shell: provider is a fixed registry comm literal, sessionID is a
-// pre-validated argv element (isValidSessionID rejects whitespace/control),
-// and pane/socket are discrete argv elements.
-func writeAgentSessionImpl(ctx context.Context, pane, provider, sessionID string) {
-	value := fmt.Sprintf("%s:%s", provider, sessionID)
-	dualWritePaneOption(ctx, pane, agentSessionOption, tmux.LegacyAgentSessionOption, value)
 }
 
 // formatAgentStateValue formats the cross-repo @rk_agent_state value
@@ -905,181 +956,38 @@ func tmuxSocketArgs(tmuxEnv string) []string {
 	return []string{"-S", socket}
 }
 
-const (
-	stepTPSMinElapsedMS = 200
-	stepTPSMaxElapsedMS = 600_000
-)
+var hookNowFn = time.Now
 
-var (
-	hookChatStatsFn       = gigfacts.ChatStats
-	hookNowFn             = time.Now
-	hookPaneOptionGetFn   = hookPaneOptionGetImpl
-	hookPaneOptionSetFn   = hookPaneOptionSetImpl
-	hookPaneOptionUnsetFn = hookPaneOptionUnsetImpl
-)
-
-func hookPaneOptionGetImpl(ctx context.Context, pane, option string) string {
-	args := tmuxSocketArgs(tmux.OriginalTMUX)
-	args = append(args, "show-options", "-p", "-qv", "-t", pane, option)
-	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
-	defer cancel()
-	out, err := tmux.RunOutput(cctx, args, tmux.RunOpts{})
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-
-func hookPaneOptionSetImpl(ctx context.Context, pane, option, value string) {
-	args := tmuxSocketArgs(tmux.OriginalTMUX)
-	args = append(args, "set-option", "-p", "-t", pane, option, value)
-	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
-	defer cancel()
-	_ = agentHookTmuxRun(cctx, args)
-}
-
-func hookPaneOptionUnsetImpl(ctx context.Context, pane, option string) {
-	args := tmuxSocketArgs(tmux.OriginalTMUX)
-	args = append(args, "set-option", "-p", "-u", "-t", pane, option)
-	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
-	defer cancel()
-	_ = agentHookTmuxRun(cctx, args)
-}
-
-// updateHookContextUsage brackets LLM generation steps with @rk_pane_step_start,
-// clears @rk_pane_context_usage on mid-turn compaction or session change, and
-// queries gigfacts.ChatStats on idle/tool_start/waiting/session_end to stamp
-// @rk_pane_context_usage.
-func updateHookContextUsage(ctx context.Context, pane, agent, sessionID string, validSession bool, moment agentHookMoment, writeState, payloadOK bool, source string, facts hookFacts, pid int) {
+// appendHookContextUsageOps brackets LLM generation steps with
+// @rk_pane_step_start and clears @rk_pane_context_usage on /clear, mid-turn
+// compaction, or session rotation. It never invokes gig — daemon-side async
+// ChatStatsWorker queries gig chat stats, stamps @rk_pane_context_usage, and
+// clears @rk_pane_step_start.
+func appendHookContextUsageOps(batch *hookOptionBatch, pane, agent, sessionID string, validSession bool, moment agentHookMoment, writeState, payloadOK bool, source string, facts hookFacts, pid int, loadSnapshot func() hookPaneSnapshot) {
 	//exhaustive:enforce
 	switch moment {
 	case momentStamp, momentSessionStart:
 		if payloadOK && (source == "clear" || isMidTurnSource(source, facts)) {
-			hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
-			hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+			batch.unset(pane, tmux.PaneContextUsageOption)
+			batch.unset(pane, tmux.PaneStepStartOption)
 			return
 		}
 		if validSession {
 			newRef := agent + ":" + sessionID
-			if existing := hookPaneOptionGetFn(ctx, pane, tmux.PaneContextUsageOption); existing != "" {
+			if existing := loadSnapshot().contextUsage; existing != "" {
 				parts := strings.Split(existing, "|")
 				if len(parts) >= 6 && parts[5] != newRef {
-					hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
-					hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+					batch.unset(pane, tmux.PaneContextUsageOption)
+					batch.unset(pane, tmux.PaneStepStartOption)
 				}
 			}
 		}
 	case momentActive, momentTurnStart, momentToolEnd:
 		if writeState && pid > 0 {
-			hookPaneOptionSetFn(ctx, pane, tmux.PaneStepStartOption, fmt.Sprintf("%d:%d", hookNowFn().UnixMilli(), pid))
+			batch.set(pane, tmux.PaneStepStartOption, fmt.Sprintf("%d:%d", hookNowFn().UnixMilli(), pid))
 		}
 	case momentIdle, momentToolStart, momentWaiting, momentSessionEnd:
-		if !writeState || pid <= 0 {
-			return
-		}
-		var ref string
-		if validSession {
-			ref = agent + ":" + sessionID
-		} else {
-			ref = hookPaneOptionGetFn(ctx, pane, tmux.AgentSessionOption)
-		}
-		if !gigfacts.ValidChatRef(ref) {
-			return
-		}
-		stats, err := hookChatStatsFn(ctx, ref)
-		if err != nil {
-			if errors.Is(err, gigfacts.ErrChatStatsUnavailable) {
-				hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
-			}
-			return
-		}
-		observedTime, err := time.Parse(time.RFC3339Nano, stats.ObservedAt)
-		if err != nil {
-			observedTime, err = time.Parse(time.RFC3339, stats.ObservedAt)
-			if err != nil {
-				return
-			}
-		}
-		observedUnix := observedTime.Unix()
-		if observedUnix <= 0 {
-			return
-		}
-
-		tps := 0.0
-		if stats.TPS != nil && *stats.TPS > 0 {
-			tps = *stats.TPS
-		} else if stats.OutputTokens != nil && *stats.OutputTokens > 0 {
-			if stepStartMS, stepPID, ok := parseStepStartValue(hookPaneOptionGetFn(ctx, pane, tmux.PaneStepStartOption)); ok && stepPID == pid {
-				elapsedMS := hookNowFn().UnixMilli() - stepStartMS
-				if elapsedMS >= stepTPSMinElapsedMS && elapsedMS <= stepTPSMaxElapsedMS {
-					tps = math.Round((float64(*stats.OutputTokens)/(float64(elapsedMS)/1000.0))*10) / 10
-				}
-			}
-		}
-		if tps <= 0 {
-			if prevTPS := preservedSameObservationTPS(hookPaneOptionGetFn(ctx, pane, tmux.PaneContextUsageOption), observedUnix, pid, ref); prevTPS > 0 {
-				tps = prevTPS
-			}
-		}
-
-		capTokens := 0
-		if stats.CapacityTokens != nil && *stats.CapacityTokens > 0 {
-			capTokens = *stats.CapacityTokens
-		}
-		outTokens := 0
-		if stats.OutputTokens != nil && *stats.OutputTokens > 0 {
-			outTokens = *stats.OutputTokens
-		}
-		model := ""
-		if stats.Model != nil {
-			model = *stats.Model
-		}
-		effort := ""
-		if stats.Effort != nil {
-			effort = *stats.Effort
-		}
-		val := tmux.FormatPaneContextUsage(stats.UsedTokens, capTokens, outTokens, tps, observedUnix, pid, ref, model, effort)
-		hookPaneOptionSetFn(ctx, pane, tmux.PaneContextUsageOption, val)
-		hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+		// No-op in the hook: keep @rk_pane_step_start intact for the daemon's
+		// async ChatStatsWorker and never spawn gig on the hook hot path.
 	}
-}
-
-func parseStepStartValue(raw string) (epochMS int64, pid int, ok bool) {
-	raw = strings.TrimSpace(raw)
-	msStr, pidStr, found := strings.Cut(raw, ":")
-	if !found {
-		return 0, 0, false
-	}
-	ms, err := strconv.ParseInt(msStr, 10, 64)
-	if err != nil || ms <= 0 {
-		return 0, 0, false
-	}
-	p, err := strconv.Atoi(pidStr)
-	if err != nil || p <= 0 {
-		return 0, 0, false
-	}
-	return ms, p, true
-}
-
-func preservedSameObservationTPS(existingRaw string, observedUnix int64, pid int, ref string) float64 {
-	parts := strings.Split(strings.TrimSpace(existingRaw), "|")
-	if len(parts) < 7 || len(parts) > 9 {
-		return 0
-	}
-	prevObs, err := strconv.ParseInt(parts[3], 10, 64)
-	if err != nil || prevObs != observedUnix {
-		return 0
-	}
-	prevPID, err := strconv.Atoi(parts[4])
-	if err != nil || prevPID != pid {
-		return 0
-	}
-	if parts[5] != ref {
-		return 0
-	}
-	prevTPS, err := strconv.ParseFloat(parts[2], 64)
-	if err != nil || prevTPS <= 0 || math.IsNaN(prevTPS) || math.IsInf(prevTPS, 0) {
-		return 0
-	}
-	return prevTPS
 }

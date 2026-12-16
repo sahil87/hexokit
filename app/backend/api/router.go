@@ -506,6 +506,23 @@ func (s *Server) wakeAllSSE() {
 	h.wakeAll()
 }
 
+// WakeSSE wakes the SSE hub for a single server so background writers (such as
+// the async ChatStats worker) surface newly stamped pane options immediately.
+func (s *Server) WakeSSE(server string) {
+	h := s.sseHubRef.Load()
+	if h == nil {
+		return
+	}
+	h.wake(server)
+}
+
+// SetChatStatsObserver wires the daemon's async ChatStats worker into the SSE
+// hub's per-server observation and retention sweeps.
+func (s *Server) SetChatStatsObserver(obs ChatStatsObserver) {
+	s.initSSEHub()
+	s.sseHub.setChatStats(obs)
+}
+
 // operatorQueueDeliver fetches fresh sessions inside the detached delivery
 // worker, revalidates the queued request, renders current facts, and enters the
 // shared prompt-level delivery core.

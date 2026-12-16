@@ -811,6 +811,41 @@ func SetPaneOption(ctx context.Context, paneID, server, option, value string) er
 	return err
 }
 
+// UnsetPaneOption removes a user-defined pane option on the specified server
+// (`set-option -p -u`). Already-unset options succeed silently.
+func UnsetPaneOption(ctx context.Context, paneID, server, option string) error {
+	_, err := tmuxExecRawServer(ctx, server, "set-option", "-p", "-u", "-t", paneID, option)
+	if err != nil && isUnsetOptionErr(err) {
+		return nil
+	}
+	return err
+}
+
+// ReadPaneOptions reads one or more pane-scoped user option values in a single
+// `display-message -p` call, returning values aligned with options.
+func ReadPaneOptions(ctx context.Context, paneID, server string, options ...string) ([]string, error) {
+	if len(options) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	parts := make([]string, len(options))
+	for i, opt := range options {
+		parts[i] = "#{" + opt + "}"
+	}
+	raw, err := tmuxExecRawServer(ctx, server, "display-message", "-p", "-t", paneID, strings.Join(parts, listDelim))
+	if err != nil {
+		return nil, err
+	}
+	line := strings.TrimRight(raw, "\r\n")
+	vals := strings.SplitN(line, listDelim, len(options))
+	out := make([]string, len(options))
+	for i := 0; i < len(vals) && i < len(out); i++ {
+		out[i] = strings.TrimSpace(vals[i])
+	}
+	return out, nil
+}
+
 // GetPaneOption reads a user-defined pane option on the specified server —
 // the read counterpart to SetPaneOption, via `show-options -p -qv`. Returns
 // ("", nil) when the option is unset (tmux prints nothing with -qv). The call
@@ -893,6 +928,13 @@ func agentStateStale(pid int, command string) bool {
 		return !agentProcessAlive(pid)
 	}
 	return IsShellCommand(command)
+}
+
+// ParseAgentStateValue parses a raw @rk_pane_agent_state value
+// ("<state>:<epoch>[:<pid>]") into its canonical state, epoch seconds, and
+// optional agent PID. Malformed values yield (AgentStateUnknown, 0, 0).
+func ParseAgentStateValue(raw string) (AgentState, int64, int) {
+	return parseAgentState(raw)
 }
 
 // AgentStatePID returns the owning PID of a well-formed hook stamp, if present.
@@ -1244,6 +1286,11 @@ type PaneInfo struct {
 	// ContextUsage is the reconciled context-window occupancy and generation
 	// throughput from @rk_pane_context_usage, nil when uninstrumented or stale.
 	ContextUsage *PaneContextUsage `json:"contextUsage,omitempty"`
+	// ContextUsageRaw and StepStartRaw hold the raw pane option values from
+	// list-panes (zeroed when stale) for daemon-side ChatStats derivation
+	// without growing the /ws/state JSON payload.
+	ContextUsageRaw string `json:"-"`
+	StepStartRaw    string `json:"-"`
 	// AltScreen is true when the pane's application is on tmux's alternate
 	// screen (alternate_on). Alt-screen panes have no scrollback, so
 	// capture-pane history for them is structurally empty — the export menu
@@ -2045,7 +2092,9 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			agentProvider, agentSessionRef = "", ""
 		}
 		var contextUsage *PaneContextUsage
+		var contextUsageRaw, stepStartRaw string
 		if len(parts) > 12 && !stale {
+			contextUsageRaw = strings.TrimSpace(parts[12])
 			var ctxPID int
 			contextUsage, ctxPID = parsePaneContextUsage(parts[12], time.Now().Unix())
 			if contextUsage != nil {
@@ -2057,6 +2106,9 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 					contextUsage = nil
 				}
 			}
+		}
+		if len(parts) > 17 && !stale {
+			stepStartRaw = strings.TrimSpace(parts[17])
 		}
 		p := PaneInfo{
 			PaneID:          strings.TrimSpace(parts[1]),
@@ -2071,6 +2123,8 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			AgentProvider:   agentProvider,
 			AgentSessionRef: agentSessionRef,
 			ContextUsage:    contextUsage,
+			ContextUsageRaw: contextUsageRaw,
+			StepStartRaw:    stepStartRaw,
 			AltScreen:       altScreen,
 		}
 		if len(parts) > 15 {
@@ -2450,6 +2504,7 @@ var paneFormat = strings.Join([]string{
 	"#{" + AgentResultOption + "}",
 	"#{" + AgentTurnOption + "}",
 	codexIndicatorFormat,
+	"#{" + PaneStepStartOption + "}",
 }, listDelim)
 
 // ListWindows returns windows for a given session on the specified server.

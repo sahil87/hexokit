@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"hexokit/internal/tmux"
 )
 
 const (
@@ -321,9 +323,7 @@ func TestCodexServerCannotStampInheritedPane(t *testing.T) {
 func TestNestedAgentCannotReplaceParent(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%5")
 	installFakeProcTree(t, map[int]fakeProc{os.Getppid(): {comm: "codex", args: []string{"codex", "exec"}, ppid: 777}, 777: {comm: "bash", ppid: 888}, 888: {comm: "claude"}})
-	oldGet := hookPaneOptionGetFn
-	t.Cleanup(func() { hookPaneOptionGetFn = oldGet })
-	hookPaneOptionGetFn = func(_ context.Context, pane, option string) string { return "active:1700000000:888" }
+	setHookPaneSnapshot(t, hookPaneSnapshot{agentState: "active:1700000000:888"})
 	state, identity := captureWrite(t), captureAgentSession(t)
 	setHookStdin(t, `{"session_id":"child","hook_event_name":"SessionStart","source":"startup"}`)
 	runAgentHook(context.Background(), "codex", "stamp", hookFlagSet{chatField: "session_id", chatFieldSet: true, midTurnSourcesSet: true})
@@ -337,24 +337,19 @@ func TestOnlyDeliveredStopStampsResult(t *testing.T) {
 	installFakeProcTree(t, nil)
 	captureWrite(t)
 	captureAgentSession(t)
-	var got string
-	oldSet := hookPaneOptionSetFn
-	t.Cleanup(func() { hookPaneOptionSetFn = oldSet })
-	hookPaneOptionSetFn = func(_ context.Context, pane, option, value string) {
-		if option == "@rk_pane_agent_result" {
-			got = value
-		}
-	}
+	opts := captureHookOptions(t)
 	flags := hookFlagSet{chatField: "session_id", chatFieldSet: true}
 	for _, event := range []string{"Interrupt", "SessionEnd", "Stop"} {
+		delete(opts, tmux.AgentResultOption)
 		setHookStdin(t, fmt.Sprintf(`{"session_id":"session","hook_event_name":%q}`, event))
 		runAgentHook(context.Background(), "claude", "idle", flags)
-		if got != "" {
+		if opts[tmux.AgentResultOption] != "" {
 			t.Fatalf("unexpected result from %s", event)
 		}
 	}
 	setHookStdin(t, `{"session_id":"session","hook_event_name":"Stop","last_assistant_message":"private text"}`)
 	runAgentHook(context.Background(), "claude", "idle", flags)
+	got := opts[tmux.AgentResultOption]
 	if !strings.HasSuffix(got, "|claude:session") || strings.Contains(got, "private text") {
 		t.Fatalf("bad result %q", got)
 	}
