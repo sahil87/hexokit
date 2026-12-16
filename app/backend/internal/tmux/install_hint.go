@@ -1,19 +1,8 @@
 package tmux
 
-// linuxPackageManagers maps package-manager binaries to their tmux install
-// commands, probed in slice order (first found wins) so multi-manager hosts
-// resolve deterministically.
-var linuxPackageManagers = []struct {
-	binary  string
-	command string
-}{
-	{"apt-get", "sudo apt-get install tmux"},
-	{"dnf", "sudo dnf install tmux"},
-	{"yum", "sudo yum install tmux"},
-	{"pacman", "sudo pacman -S tmux"},
-	{"zypper", "sudo zypper install tmux"},
-	{"apk", "sudo apk add tmux"},
-}
+// shllInstallScript is the official Brew-free HexoKit/shll installer URL used
+// in remediation hints when `shll` is not yet on PATH.
+const shllInstallScript = "curl -fsSL https://hexokit.com/install | sh"
 
 // genericInstallHint is the fallback when no platform-specific instruction
 // applies — the historical doctor hint text, preserved byte-identically.
@@ -21,42 +10,38 @@ const genericInstallHint = "install tmux and ensure it is on PATH"
 
 // InstallHint returns a platform-appropriate tmux install instruction for
 // remediation messages (the doctor tmux check, the daemon-start precheck).
+// Because stock Linux distros and macOS do not ship tmux >= 3.8, `shll install`
+// (which provisions a managed static tmux >= 3.8 binary) is the primary fix.
 // goos is runtime.GOOS; lookPath is exec.LookPath, injected so tests can
 // exercise every branch without depending on the host PATH. The helper only
 // probes — it never executes anything.
 func InstallHint(goos string, lookPath func(string) (string, error)) string {
 	switch goos {
-	case "darwin":
-		return "install with: brew install tmux"
-	case "linux":
-		for _, pm := range linuxPackageManagers {
-			if _, err := lookPath(pm.binary); err == nil {
-				return "install with: " + pm.command
-			}
+	case "darwin", "linux":
+		if _, err := lookPath("shll"); err == nil {
+			return "install with: shll install"
 		}
+		return "install with: " + shllInstallScript
 	}
 	return genericInstallHint
 }
 
 // UpgradeHint composes the full below-floor message shared by every consumer
-// (the daemon-start warning, the `rk serve` startup warning, the doctor tmux
-// note, and the remote-tunnels gate) so all four render byte-identical text.
-// The ladder deliberately never recommends apt — apt cannot deliver tmux ≥
-// 3.4 on the frozen-LTS releases where the warning fires, so brew is the
-// answer on both platforms (the shll.ai install path already hard-requires
-// Homebrew on Linux). goos is runtime.GOOS; lookPath is exec.LookPath,
-// injected so tests exercise every branch without depending on the host PATH
-// (the helper only probes — it never executes anything).
+// (the daemon-start warning, the `xk serve` startup warning, and the doctor
+// tmux note) so all render byte-identical text. Stock distro package managers
+// (including apt) and older Homebrew installs cannot be relied on to deliver
+// tmux >= 3.8, so `shll install` (managed static tmux >= 3.8) is the primary
+// remediation on both macOS and Linux. goos is runtime.GOOS; lookPath is
+// exec.LookPath, injected so tests exercise every branch without depending on
+// the host PATH. The helper only probes — it never executes anything.
 func UpgradeHint(goos string, lookPath func(string) (string, error), raw string) string {
 	fix := "upgrade tmux to " + FloorString + " or newer"
 	switch goos {
-	case "darwin":
-		fix = "upgrade with: brew upgrade tmux"
-	case "linux":
-		if _, err := lookPath("brew"); err == nil {
-			fix = "upgrade with: brew install tmux"
+	case "darwin", "linux":
+		if _, err := lookPath("shll"); err == nil {
+			fix = "upgrade with: shll install"
 		} else {
-			fix = "your distro's tmux is too old; install Homebrew (https://brew.sh) then: brew install tmux"
+			fix = "install shll (" + shllInstallScript + ") then run: shll install"
 		}
 	}
 	return "tmux " + raw + " is below the supported " + FloorString + " — " + fix

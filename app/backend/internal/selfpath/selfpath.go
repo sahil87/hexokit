@@ -1,22 +1,25 @@
 // Package selfpath resolves the running binary's own on-disk executable path and
-// detects a Homebrew ("brew") install via its Cellar keg path. Both the CLI
-// upgrade command (cmd/xk/upgrade.go) and the web update handler (api/update.go)
-// share these so the brew-install detection cannot drift between the two entry
-// points into the same self-upgrade behavior.
+// detects managed installs: shll direct installs (<root>/libexec/hexokit/<ver>/
+// or <root>/shll/bin/) and Homebrew ("brew") installs via their Cellar keg path.
+// Both the CLI upgrade command (cmd/xk/upgrade.go) and the web/daemon paths
+// (cmd/xk/serve.go, api/update.go) share these so managed-install detection
+// cannot drift across entry points.
 //
 // Three resolvers, three audiences. Resolve names the binary that is actually
-// running — the input brew detection needs (the Cellar keg) and the path the
-// daemon's own respawn wants. Stable names the path that survives a
-// `brew upgrade` as a whole: on a Homebrew install the old keg is deleted, so
-// any process spawned to outlive this binary's version (a tmux session's argv,
-// an RK_BIN env element, a shell chain) must carry the brew-prefix symlink
-// instead. Launcher names the rk-owned symlink in the per-machine launcher
-// directory; its target is the Cellar binary, which Homebrew deletes only in
-// cleanup, AFTER the new keg is linked — so the launcher is live exactly during
-// the unlink→install→link window in which the stable symlink dangles. Callers
-// that must keep working mid-upgrade (the installed hook wrapper, code-server's
-// RK_BIN) exec the launcher first and the stable path as fallback;
-// LauncherOrStable codifies that ladder for single-path consumers.
+// running — the input install-source detection needs (the shll libexec version
+// dir or Homebrew Cellar keg) and the path the daemon's own respawn wants.
+// Stable names the path that survives an upgrade as a whole: both shll (which
+// flips libexec/hexokit/current and prunes old version dirs) and Homebrew (which
+// deletes the old Cellar keg) invalidate the resolved versioned path, so any
+// process spawned to outlive this binary's version (a tmux session's argv, an
+// RK_BIN env element, a shell chain) must carry the stable bin symlink instead.
+// Launcher names the rk-owned symlink in the per-machine launcher directory; its
+// target is the resolved binary, which Homebrew deletes only in cleanup, AFTER
+// the new keg is linked — so the launcher is live during the unlink→install→link
+// window in which the brew stable symlink dangles. Callers that must keep
+// working mid-upgrade (the installed hook wrapper, code-server's RK_BIN) exec
+// the launcher first and the stable path as fallback; LauncherOrStable codifies
+// that ladder for single-path consumers.
 package selfpath
 
 import (
@@ -53,6 +56,33 @@ func cellarKeg(resolved string) (int, string) {
 	return -1, ""
 }
 
+// shllLibexecRoot returns the shll install root when resolved sits inside
+// shll's versioned libexec directory (<root>/libexec/hexokit/<ver>/<bin> or
+// legacy <root>/libexec/run-kit/<ver>/<bin>). Pure string check so both the
+// default ~/.local/share/shll root and custom SHLL_HOME roots match without
+// statting disk.
+func shllLibexecRoot(resolved string) (string, bool) {
+	for _, keg := range BrewKegs {
+		if idx := strings.Index(resolved, "/libexec/"+keg+"/"); idx > 0 {
+			return resolved[:idx], true
+		}
+	}
+	return "", false
+}
+
+// ShllRootFor returns the shll root directory when resolvedPath belongs to a
+// shll-managed install — either a versioned libexec target
+// (<root>/libexec/hexokit/<ver>/...) or a direct <root>/shll/bin/... binary.
+func ShllRootFor(resolvedPath string) (string, bool) {
+	if root, ok := shllLibexecRoot(resolvedPath); ok {
+		return root, true
+	}
+	if idx := strings.Index(resolvedPath, "/shll/bin/"); idx >= 0 {
+		return resolvedPath[:idx] + "/shll", true
+	}
+	return "", false
+}
+
 // Resolve returns this binary's on-disk executable path, following symlinks. It
 // is the default behind both upgrade.go's resolveExeFn and update.go's
 // resolveSelfPathFn seams. When the symlink cannot be resolved it falls back to
@@ -76,18 +106,34 @@ func IsBrewInstalled(resolvedPath string) bool {
 	return idx != -1
 }
 
-// StableFor maps a resolved executable path to the path that survives a
-// Homebrew upgrade. A Cellar path (…/Cellar/<keg>/<version>/bin/<name>) becomes
-// the keg's own brew-prefix symlink <prefix>/bin/<keg>, which brew repoints on
-// every upgrade; any other path is returned unchanged. Pure string derivation —
-// it never stats the result, because during `brew upgrade` the stable symlink
-// dangles for a moment and a stat-then-fallback would re-pin the Cellar path.
+// IsShllInstalled reports whether the given resolved executable path is a
+// shll-managed direct install.
+func IsShllInstalled(resolvedPath string) bool {
+	_, ok := ShllRootFor(resolvedPath)
+	return ok
+}
+
+// IsManagedInstalled reports whether the given resolved executable path is
+// managed by either shll or Homebrew (and therefore eligible for self-updates
+// and serve-time launcher repair).
+func IsManagedInstalled(resolvedPath string) bool {
+	return IsShllInstalled(resolvedPath) || IsBrewInstalled(resolvedPath)
+}
+
+// StableFor maps a resolved executable path to the path that survives an
+// upgrade. A Homebrew Cellar path (…/Cellar/<keg>/<version>/bin/<name>) becomes
+// <prefix>/bin/<keg>; a shll libexec path (<root>/libexec/<keg>/<ver>/<name>)
+// becomes <root>/bin/hexokit (the stable symlink shll updates atomically before
+// pruning old version directories); any other path is returned unchanged. Pure
+// string derivation — never stats the result.
 func StableFor(resolved string) string {
-	idx, keg := cellarKeg(resolved)
-	if idx == -1 {
-		return resolved
+	if idx, keg := cellarKeg(resolved); idx != -1 {
+		return resolved[:idx] + "/bin/" + keg
 	}
-	return resolved[:idx] + "/bin/" + keg
+	if root, ok := shllLibexecRoot(resolved); ok {
+		return root + "/bin/hexokit"
+	}
+	return resolved
 }
 
 // Stable is Resolve followed by StableFor: the path to hand to processes that

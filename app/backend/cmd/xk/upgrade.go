@@ -51,13 +51,79 @@ const (
 	// so the old Cellar keg stays live until the hook launcher symlink has been
 	// atomically re-pointed at the newly linked keg.
 	brewNoInstallCleanupEnv = "HOMEBREW_NO_INSTALL_CLEANUP"
+	// shllUpdateTimeout bounds delegated `shll update hexokit` runs (network
+	// download + atomic swap + post-swap hook).
+	shllUpdateTimeout = 30 * time.Minute
+	// shllCancelGrace gives a delegated `shll update` SIGTERM window before
+	// final kill so an in-flight swap/hook can unwind cleanly.
+	shllCancelGrace = 30 * time.Second
 )
 
 // skipBrewUpdate is bound to the --skip-brew-update flag (registered in init).
-// When true, the update command skips ONLY the internal `brew update --quiet`
-// tap-metadata refresh; all other behavior (version check, upgrade, daemon
-// restart) is unchanged.
+// Retained for backward compatibility with older shll releases: honored on the
+// Homebrew fallback path and ignored as a no-op when delegating to shll or
+// running --post-swap.
 var skipBrewUpdate bool
+
+// postSwap is bound to the --post-swap flag (registered in init, intentionally
+// visible in --help because shll update probes `hexokit update --help` for
+// `--post-swap`). When true, `xk update` skips binary download/delegation and
+// executes only post-swap side effects on the current binary.
+var postSwap bool
+
+// allowMajor is bound to the --allow-major flag (registered in init) and
+// forwarded to `shll update --allow-major hexokit` when delegating.
+var allowMajor bool
+
+// lookShllForUpdateFn locates the `shll` binary for upward delegation. Defaults
+// to exec.LookPath("shll") with a sibling `<shllRoot>/bin/shll` fallback when
+// this binary is shll-managed so an install invoked off ambient PATH still
+// delegates cleanly.
+var lookShllForUpdateFn = defaultLookShllForUpdate
+
+func defaultLookShllForUpdate(resolved string) (string, error) {
+	if p, err := exec.LookPath("shll"); err == nil {
+		return p, nil
+	}
+	if root, ok := selfpath.ShllRootFor(resolved); ok {
+		candidate := filepath.Join(root, "bin", "shll")
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
+// newShllUpdateCmd builds the *exec.Cmd for delegated `shll update` calls with
+// graceful SIGTERM + WaitDelay cancellation (standalone helper for unit tests).
+func newShllUpdateCmd(ctx context.Context, shllPath string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, shllPath, args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = shllCancelGrace
+	return cmd
+}
+
+// runShllUpdateFn is the package-level seam for delegating `xk update` up to
+// `shll update hexokit`. Reuses brewStreams(quiet) to honor --quiet without
+// passing an unsupported --quiet flag to shll.
+var runShllUpdateFn = func(ctx context.Context, shllPath string, args ...string) error {
+	cmd := newShllUpdateCmd(ctx, shllPath, args...)
+	stdout, stderr, errBuf := brewStreams(quiet)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	err := cmd.Run()
+	if err != nil && errBuf != nil {
+		if detail := strings.TrimSpace(errBuf.String()); detail != "" {
+			return fmt.Errorf("%w: %s", err, detail)
+		}
+	}
+	return err
+}
+
+// updateDaemonRunningFn probes whether the HexoKit daemon is currently running
+// so `--post-swap` restarts it only when already live (never starting a stopped
+// daemon during `shll install` or `shll update`).
+var updateDaemonRunningFn = daemon.IsRunning
 
 // runBrewFn is the package-level seam for invoking `brew`. All three call sites
 // (update, info, upgrade) route through it so tests can observe which brew
@@ -196,20 +262,33 @@ var evalSymlinksFn = filepath.EvalSymlinks
 
 func init() {
 	updateCmd.Flags().BoolVar(&skipBrewUpdate, "skip-brew-update", false,
-		"Skip the internal 'brew update' tap-metadata refresh (still runs brew info/upgrade and restarts the daemon)")
+		"Skip the internal 'brew update' tap-metadata refresh on the Homebrew fallback path (no-op when delegating to shll)")
+	// --post-swap MUST stay visible in --help (never MarkHidden): shll update
+	// probes `hexokit update --help` for `--post-swap` before invoking it.
+	updateCmd.Flags().BoolVar(&postSwap, "post-swap", false,
+		"Run post-swap side effects only (launcher check, daemon restart if running, desktop and code-server legs) without downloading the CLI binary")
+	updateCmd.Flags().BoolVar(&allowMajor, "allow-major", false,
+		"Allow crossing a major HexoKit version boundary and cycling live < 3.8 tmux sessions (forwarded to shll update)")
 }
 
 var updateCmd = &cobra.Command{
 	Use:     "update",
 	Aliases: []string{"upgrade"},
 	Short:   "Update the HexoKit CLI and desktop app to the latest version",
-	Long: `Update everything HexoKit that is installed on this machine, in two
-independent legs:
+	Long: `Update everything HexoKit that is installed on this machine.
 
-  CLI leg      When this binary is a Homebrew install: brew update (skippable
-               via --skip-brew-update), brew upgrade, then a daemon restart so
-               the server picks up the new binary. A non-brew install prints
-               manual-update guidance instead and moves on.
+When this binary is managed by shll or Homebrew and 'shll' is available,
+'xk update' delegates the CLI upgrade up to 'shll update hexokit' (forwarding
+--allow-major when set). After swapping the binary, shll invokes
+'hexokit update --post-swap' to run HexoKit's post-swap side effects:
+
+  CLI leg      Via shll (preferred): direct SHA256-verified GitHub Release swap
+               and legacy Homebrew cleanup, followed by --post-swap (hook
+               launcher re-point and daemon restart if currently running).
+               Homebrew fallback (when shll is absent on a Cellar install):
+               brew update (skippable via --skip-brew-update), brew upgrade,
+               launcher re-point, brew cleanup, and daemon restart.
+               Unmanaged/dev builds print manual-update guidance and move on.
   Desktop leg  (macOS, Linux) When the HexoKit desktop app is installed at
                the platform's default install root (/Applications on macOS,
                ~/.local/state/hexokit/desktop on Linux): update it to the
@@ -233,26 +312,34 @@ The desktop leg only looks at the platform's default install root
 installed elsewhere is invisible to this command; keep using 'xk desktop
 update --path <dir>' for custom locations.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// stdout carries data (outcome lines + the not-brew guidance), stderr
-		// carries chatter (progress/decoration + streamed brew output) which
-		// --quiet drops (Toolkit Principle 9). Adopting the convention re-routes
-		// update's former stdout progress lines onto stderr on non-quiet runs —
-		// intentional per "decide the stdout-vs-stderr convention once".
+		// stdout carries data (outcome lines + unmanaged guidance), stderr
+		// carries chatter (progress/decoration + streamed subprocess output)
+		// which --quiet drops (Toolkit Principle 9).
 		sink := newSink(cmd)
 
-		// Two independent, fail-independent legs — CLI first ("update the
-		// tool, then its artifacts"), desktop second. A leg failure never
-		// stops the other leg; the joined error reports every failing leg
-		// (leg-labelled) and yields the non-zero exit.
-		cliErr := runUpdateCLILeg(sink)
-		if cliErr != nil {
-			cliErr = fmt.Errorf("CLI update: %w", cliErr)
-		}
 		// cmd.Context() is set by Execute(); direct RunE invocations (the
 		// package's test idiom) leave it nil, so fall back explicitly.
 		ctx := cmd.Context()
 		if ctx == nil {
 			ctx = context.Background()
+		}
+
+		if postSwap {
+			return runUpdatePostSwap(cmd, ctx, sink)
+		}
+
+		resolved, resolveErr := resolveExeFn()
+		if resolveErr == nil && selfpath.IsManagedInstalled(resolved) {
+			if shllPath, err := lookShllForUpdateFn(resolved); err == nil {
+				return delegateUpdateToShll(ctx, shllPath)
+			}
+		}
+
+		var cliErr error
+		if resolveErr != nil {
+			cliErr = fmt.Errorf("CLI update: could not determine executable path: %w", resolveErr)
+		} else if err := runUpdateCLILeg(sink, resolved); err != nil {
+			cliErr = fmt.Errorf("CLI update: %w", err)
 		}
 		desktopErr := runUpdateDesktopLeg(ctx, sink)
 		if desktopErr != nil {
@@ -265,23 +352,71 @@ update --path <dir>' for custom locations.`,
 	},
 }
 
-// runUpdateCLILeg updates the run-kit CLI via Homebrew (the pre-umbrella
-// `rk update` body, unchanged in behavior): brew update (skippable) → brew
-// info → brew upgrade → daemon restart. A non-brew install prints the manual
-// guidance and returns nil — a skip, not a failure — so the desktop leg still
-// runs.
-func runUpdateCLILeg(sink outputSink) error {
+// delegateUpdateToShll delegates a managed install's update up to
+// `shll update [--allow-major] hexokit`. shll owns downloading, SHA256
+// verification, atomic swap, legacy Homebrew cleanup, and invoking
+// `hexokit update --post-swap`.
+func delegateUpdateToShll(ctx context.Context, shllPath string) error {
+	args := []string{"update"}
+	if allowMajor {
+		args = append(args, "--allow-major")
+	}
+	args = append(args, "hexokit")
+
+	shllCtx, cancel := context.WithTimeout(ctx, shllUpdateTimeout)
+	defer cancel()
+	if err := runShllUpdateFn(shllCtx, shllPath, args...); err != nil {
+		return fmt.Errorf("CLI update: %w", err)
+	}
+	return nil
+}
+
+// runUpdatePostSwap executes only the post-swap side effects on the current
+// (newly swapped) binary: launcher symlink check/re-point, daemon restart if
+// currently running, desktop leg, and best-effort code-server leg.
+func runUpdatePostSwap(cmd *cobra.Command, ctx context.Context, sink outputSink) error {
+	var cliErr error
 	resolved, err := resolveExeFn()
 	if err != nil {
-		return fmt.Errorf("could not determine executable path: %w", err)
+		cliErr = fmt.Errorf("CLI update: could not determine executable path: %w", err)
+	} else {
+		stableBin := selfpath.StableFor(resolved)
+		if _, repointErr := repointLauncherTarget(func() (string, error) {
+			return resolved, nil
+		}); repointErr != nil {
+			sink.Notef("warning: could not re-point hook launcher: %v\n", repointErr)
+		}
+		if updateDaemonRunningFn() {
+			sink.Notef("Restarting HexoKit daemon...\n")
+			if err := restartDaemonFn(stableBin); err != nil {
+				cliErr = fmt.Errorf("CLI update: restarting daemon after upgrade: %w", err)
+			} else {
+				sink.Notef("HexoKit daemon started (%s/%s/%s)\n",
+					daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
+			}
+		}
 	}
 
+	desktopErr := runUpdateDesktopLeg(ctx, sink)
+	if desktopErr != nil {
+		desktopErr = fmt.Errorf("desktop update: %w", desktopErr)
+	}
+	runUpdateCodeServerLeg(cmd, sink)
+	return errors.Join(cliErr, desktopErr)
+}
+
+// runUpdateCLILeg updates the HexoKit CLI via Homebrew when shll is absent on a
+// Cellar install (brew update → brew info → brew upgrade → launcher re-point →
+// brew cleanup → daemon restart). An unmanaged/dev install prints manual-update
+// guidance and returns nil — a skip, not a failure — so the desktop and
+// code-server legs still run.
+func runUpdateCLILeg(sink outputSink, resolved string) error {
 	if !selfpath.IsBrewInstalled(resolved) {
-		// The not-a-brew-install guidance is data: it explains why nothing
-		// happened, and silence there would misreport a no-op as success.
-		sink.Dataf("hexokit v%s was not installed via Homebrew.\n", version)
-		sink.Dataf("Update manually (git pull && just build), or reinstall with:\n")
-		sink.Dataf("  brew install %s\n", selfpath.BrewFormula)
+		// Unmanaged guidance is data: it explains why nothing happened, and
+		// silence there would misreport a no-op as success.
+		sink.Dataf("hexokit v%s was not installed via shll or Homebrew.\n", version)
+		sink.Dataf("Update manually (git pull && just build), or install with:\n")
+		sink.Dataf("  curl -fsSL https://hexokit.com/install | sh\n")
 		return nil
 	}
 

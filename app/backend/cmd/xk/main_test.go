@@ -107,6 +107,9 @@ func TestMain(m *testing.M) {
 	tailscaleDoctorStatusFn = func(context.Context) (*tailnet.Status, error) {
 		return nil, errors.New("stubbed daemon unreachable")
 	}
+	// Keep update tests off the host's ambient shll binary; shll-delegation
+	// tests explicitly stub lookShllForUpdateFn.
+	lookShllForUpdateFn = func(string) (string, error) { return "", exec.ErrNotFound }
 	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
 	// test reaches the host's gig. Tests of the loading paths override the seams.
 	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())

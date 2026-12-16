@@ -76,13 +76,43 @@ func withRestartRecorder(t *testing.T, calls *int, lastPath *string) {
 	t.Cleanup(func() { restartDaemonFn = orig })
 }
 
-// resetSkipFlag forces skipBrewUpdate back to false after the test. Cobra does
-// not reset package-global flag vars between Execute() calls, so tests that set
-// it must restore it.
+// resetSkipFlag forces all update command flags back to false after the test.
+// Cobra does not reset package-global flag vars between Execute() calls, so
+// tests that set them must restore them.
 func resetSkipFlag(t *testing.T) {
 	t.Helper()
-	orig := skipBrewUpdate
-	t.Cleanup(func() { skipBrewUpdate = orig })
+	origSkip, origPostSwap, origAllowMajor := skipBrewUpdate, postSwap, allowMajor
+	skipBrewUpdate, postSwap, allowMajor = false, false, false
+	t.Cleanup(func() {
+		skipBrewUpdate = origSkip
+		postSwap = origPostSwap
+		allowMajor = origAllowMajor
+	})
+}
+
+func withShllLookup(t *testing.T, path string, err error) {
+	t.Helper()
+	orig := lookShllForUpdateFn
+	lookShllForUpdateFn = func(string) (string, error) { return path, err }
+	t.Cleanup(func() { lookShllForUpdateFn = orig })
+}
+
+func withShllUpdateRecorder(t *testing.T, gotPath *string, gotArgs *[]string, retErr error) {
+	t.Helper()
+	orig := runShllUpdateFn
+	runShllUpdateFn = func(ctx context.Context, shllPath string, args ...string) error {
+		*gotPath = shllPath
+		*gotArgs = append([]string(nil), args...)
+		return retErr
+	}
+	t.Cleanup(func() { runShllUpdateFn = orig })
+}
+
+func withUpdateDaemonRunning(t *testing.T, running bool) {
+	t.Helper()
+	orig := updateDaemonRunningFn
+	updateDaemonRunningFn = func() bool { return running }
+	t.Cleanup(func() { updateDaemonRunningFn = orig })
 }
 
 // brewInfoJSON builds a canned `brew info --json=v2` payload with the given
@@ -368,11 +398,11 @@ func TestUpdate_Quiet_NotBrewGuidanceSurvives(t *testing.T) {
 	if err := updateCmd.RunE(updateCmd, nil); err != nil {
 		t.Fatalf("updateCmd.RunE returned error: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "was not installed via Homebrew") {
-		t.Errorf("--quiet must keep the not-brew guidance on stdout, got: %q", stdout.String())
+	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
+		t.Errorf("--quiet must keep the unmanaged guidance on stdout, got: %q", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "brew install sahil87/tap/hexokit") {
-		t.Errorf("--quiet must keep the reinstall hint, got: %q", stdout.String())
+	if !strings.Contains(stdout.String(), "https://hexokit.com/install") {
+		t.Errorf("--quiet must keep the install hint, got: %q", stdout.String())
 	}
 }
 
@@ -618,8 +648,8 @@ func TestUpdate_Umbrella_NonBrewContinuesToDesktopLeg(t *testing.T) {
 	if err := updateCmd.RunE(updateCmd, nil); err != nil {
 		t.Fatalf("updateCmd.RunE returned error: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "was not installed via Homebrew") {
-		t.Errorf("stdout = %q, want the not-brew guidance (still data)", stdout.String())
+	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
+		t.Errorf("stdout = %q, want the unmanaged guidance (still data)", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "Updated HexoKit v3.12.2 -> v3.13.0") {
 		t.Errorf("stdout = %q, want the desktop leg to have run and updated", stdout.String())
@@ -860,7 +890,7 @@ func TestUpdate_Umbrella_QuietKeepsBothLegsData(t *testing.T) {
 		t.Fatalf("updateCmd.RunE returned error: %v", err)
 	}
 	for _, want := range []string{
-		"was not installed via Homebrew",
+		"was not installed via shll or Homebrew",
 		"Updated HexoKit v3.12.2 -> v3.13.0",
 		"HexoKit was running — restarted on the new version.",
 	} {
@@ -1006,7 +1036,7 @@ func TestUpdate_CodeServerLeg_FailureStillExitZero(t *testing.T) {
 	if !strings.Contains(stderr.String(), "warning: code-server update failed") {
 		t.Errorf("stderr = %q, want the leg failure warning", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "was not installed via Homebrew") {
+	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
 		t.Errorf("stdout = %q, want the CLI leg's guidance (it still ran)", stdout.String())
 	}
 }
@@ -1296,5 +1326,306 @@ func TestUpdate_ForeignLauncherUntouchedAndCleanupRuns(t *testing.T) {
 	}
 	if !containsStr(rec, "cleanup") {
 		t.Errorf("brew cleanup should still run for foreign launcher; recorded: %v", rec)
+	}
+}
+
+func TestUpdate_FlagsVisibleInHelp(t *testing.T) {
+	usage := updateCmd.UsageString()
+	for _, flagName := range []string{"post-swap", "allow-major", "skip-brew-update"} {
+		f := updateCmd.Flags().Lookup(flagName)
+		if f == nil {
+			t.Fatalf("updateCmd missing --%s flag", flagName)
+		}
+		if f.Value.Type() != "bool" || f.DefValue != "false" {
+			t.Errorf("--%s = (%s, %s), want (bool, false)", flagName, f.Value.Type(), f.DefValue)
+		}
+		if f.Hidden {
+			t.Errorf("--%s must not be hidden (shll probes --help for --post-swap)", flagName)
+		}
+		if !strings.Contains(usage, "--"+flagName) {
+			t.Errorf("updateCmd.UsageString() missing --%s:\n%s", flagName, usage)
+		}
+	}
+}
+
+func TestUpdate_DelegatesToShll(t *testing.T) {
+	cases := []struct {
+		name           string
+		exe            string
+		allowMajorFlag bool
+		skipBrewFlag   bool
+		wantArgs       []string
+	}{
+		{
+			name:     "shll libexec default",
+			exe:      "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit",
+			wantArgs: []string{"update", "hexokit"},
+		},
+		{
+			name:           "shll libexec with allow-major and skip-brew-update noop",
+			exe:            "/home/u/.local/share/shll/libexec/hexokit/3.44.0/hexokit",
+			allowMajorFlag: true,
+			skipBrewFlag:   true,
+			wantArgs:       []string{"update", "--allow-major", "hexokit"},
+		},
+		{
+			name:     "shll bin direct",
+			exe:      "/home/u/.local/share/shll/bin/hexokit",
+			wantArgs: []string{"update", "hexokit"},
+		},
+		{
+			name:     "homebrew migrates through shll when shll is present",
+			exe:      "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit",
+			wantArgs: []string{"update", "hexokit"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetSkipFlag(t)
+			withResolveExe(t, tc.exe, nil)
+			withShllLookup(t, "/home/u/.local/share/shll/bin/shll", nil)
+
+			var gotPath string
+			var gotArgs []string
+			withShllUpdateRecorder(t, &gotPath, &gotArgs, nil)
+
+			var brewRec []string
+			withBrewRecorder(t, &brewRec, brewInfoJSON("9.9.9"))
+
+			// Desktop installer must NOT be constructed on delegation (shll invokes --post-swap).
+			origGOOS := desktopGOOS
+			desktopGOOS = "darwin"
+			origFactory := newDesktopInstallerFn
+			newDesktopInstallerFn = func() *desktop.Installer {
+				t.Error("desktop leg must not run twice when delegating to shll")
+				return desktop.New()
+			}
+			t.Cleanup(func() {
+				desktopGOOS = origGOOS
+				newDesktopInstallerFn = origFactory
+			})
+
+			allowMajor = tc.allowMajorFlag
+			skipBrewUpdate = tc.skipBrewFlag
+			if err := updateCmd.RunE(updateCmd, nil); err != nil {
+				t.Fatalf("updateCmd.RunE returned error: %v", err)
+			}
+			if gotPath != "/home/u/.local/share/shll/bin/shll" {
+				t.Errorf("shllPath = %q, want /home/u/.local/share/shll/bin/shll", gotPath)
+			}
+			if fmt.Sprint(gotArgs) != fmt.Sprint(tc.wantArgs) {
+				t.Errorf("shll args = %v, want %v", gotArgs, tc.wantArgs)
+			}
+			if len(brewRec) != 0 {
+				t.Errorf("brew must not be called on shll delegation; got %v", brewRec)
+			}
+		})
+	}
+}
+
+func TestUpdate_ShllDelegation_ErrorPropagates(t *testing.T) {
+	resetSkipFlag(t)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/3.44.0/hexokit", nil)
+	withShllLookup(t, "/home/u/.local/share/shll/bin/shll", nil)
+
+	var gotPath string
+	var gotArgs []string
+	withShllUpdateRecorder(t, &gotPath, &gotArgs, errors.New("refused: pass --allow-major"))
+
+	err := updateCmd.RunE(updateCmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "pass --allow-major") {
+		t.Fatalf("err = %v, want shll error propagated", err)
+	}
+}
+
+func TestRunShllUpdateFn_QuietFailureSurfacesStderrWithoutPassingQuietFlag(t *testing.T) {
+	dir := t.TempDir()
+	fakeShll := filepath.Join(dir, "shll")
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do\n" +
+		"  if [ \"$a\" = \"--quiet\" ]; then echo 'unexpected --quiet flag' >&2; exit 2; fi\n" +
+		"done\n" +
+		"echo 'stdout chatter'\n" +
+		"echo 'major upgrade requires --allow-major' >&2\n" +
+		"exit 1\n"
+	if err := os.WriteFile(fakeShll, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	resetSkipFlag(t)
+	withQuiet(t, true)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/3.44.0/hexokit", nil)
+	withShllLookup(t, fakeShll, nil)
+
+	err := updateCmd.RunE(updateCmd, nil)
+	if err == nil {
+		t.Fatal("expected error from failing shll script")
+	}
+	if strings.Contains(err.Error(), "unexpected --quiet") {
+		t.Fatalf("--quiet must never be passed to shll update: %v", err)
+	}
+	if !strings.Contains(err.Error(), "major upgrade requires --allow-major") {
+		t.Errorf("quiet failure must surface buffered stderr detail, got: %v", err)
+	}
+}
+
+func TestNewShllUpdateCmd_GracefulCancelConfig(t *testing.T) {
+	cmd := newShllUpdateCmd(context.Background(), "/bin/shll", "update", "hexokit")
+	if cmd.Cancel == nil {
+		t.Error("newShllUpdateCmd must configure graceful SIGTERM cmd.Cancel")
+	}
+	if cmd.WaitDelay != shllCancelGrace {
+		t.Errorf("WaitDelay = %v, want %v", cmd.WaitDelay, shllCancelGrace)
+	}
+}
+
+func TestDefaultLookShllForUpdate_SiblingFallback(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shllBin := filepath.Join(binDir, "shll")
+	if err := os.WriteFile(shllBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+
+	resolved := filepath.Join(root, "libexec", "hexokit", "4.0.0", "hexokit")
+	got, err := defaultLookShllForUpdate(resolved)
+	if err != nil {
+		t.Fatalf("defaultLookShllForUpdate(%q) err = %v", resolved, err)
+	}
+	if got != shllBin {
+		t.Errorf("defaultLookShllForUpdate = %q, want %q", got, shllBin)
+	}
+
+	if _, err := defaultLookShllForUpdate("/home/u/code/hexokit/dist/hexokit"); err == nil {
+		t.Error("dev binary with empty PATH must not find shll")
+	}
+}
+
+func TestUpdate_PostSwap_DaemonRunningRepointsAndRestartsStable(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+
+	resolved := "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit"
+	withResolveExe(t, resolved, nil)
+	withUpdateDaemonRunning(t, true)
+
+	// Even with shll available, --post-swap must never delegate back to shll.
+	withShllLookup(t, "/home/u/.local/share/shll/bin/shll", nil)
+	var shllPath string
+	var shllArgs []string
+	withShllUpdateRecorder(t, &shllPath, &shllArgs, nil)
+
+	var brewRec []string
+	withBrewRecorder(t, &brewRec, brewInfoJSON("9.9.9"))
+
+	st := &serveLauncherSeams{
+		lstatInfo:  fakeFileInfo{mode: os.ModeSymlink},
+		linkTarget: "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit",
+	}
+	stubServeLauncherSeams(t, st)
+
+	var restartCalls int
+	var restartPath string
+	withRestartRecorder(t, &restartCalls, &restartPath)
+
+	var assetHits int
+	srv := desktopReleaseServer(t, "4.0.0", &assetHits)
+	dir := t.TempDir()
+	writeDesktopBundle(t, dir)
+	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.44.0", false), dir)
+
+	postSwap = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE(--post-swap) error: %v", err)
+	}
+	if shllPath != "" || len(brewRec) != 0 {
+		t.Errorf("--post-swap must not call shll or brew (shll=%q brew=%v)", shllPath, brewRec)
+	}
+	if !st.replaceCalled || st.replaceTarget != resolved {
+		t.Errorf("launcher repoint = (%v, %q), want (true, %q)", st.replaceCalled, st.replaceTarget, resolved)
+	}
+	if restartCalls != 1 || restartPath != "/home/u/.local/share/shll/bin/hexokit" {
+		t.Errorf("restart = (%d, %q), want (1, /home/u/.local/share/shll/bin/hexokit)", restartCalls, restartPath)
+	}
+	if assetHits != 1 {
+		t.Errorf("desktop leg downloads = %d, want 1", assetHits)
+	}
+}
+
+func TestUpdate_PostSwap_DaemonStoppedSkipsRestart(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withNoDesktopLeg(t)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
+	withUpdateDaemonRunning(t, false)
+
+	st := &serveLauncherSeams{lstatErr: os.ErrNotExist}
+	stubServeLauncherSeams(t, st)
+
+	var restartCalls int
+	var restartPath string
+	withRestartRecorder(t, &restartCalls, &restartPath)
+
+	postSwap = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE(--post-swap) error: %v", err)
+	}
+	if restartCalls != 0 {
+		t.Errorf("restartDaemonFn called %d times when daemon is stopped, want 0", restartCalls)
+	}
+}
+
+func TestUpdate_PostSwap_FailIndependentRestartAndDesktopErrors(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
+	withUpdateDaemonRunning(t, true)
+
+	st := &serveLauncherSeams{lstatErr: os.ErrNotExist}
+	stubServeLauncherSeams(t, st)
+
+	origRestart := restartDaemonFn
+	restartDaemonFn = func(string) error { return errors.New("restart boom") }
+	t.Cleanup(func() { restartDaemonFn = origRestart })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	writeDesktopBundle(t, dir)
+	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.44.0", false), dir)
+
+	postSwap = true
+	err := updateCmd.RunE(updateCmd, nil)
+	if err == nil {
+		t.Fatal("expected joined error from restart and desktop failures")
+	}
+	if !strings.Contains(err.Error(), "CLI update:") || !strings.Contains(err.Error(), "restart boom") {
+		t.Errorf("err = %v, want CLI update restart failure", err)
+	}
+	if !strings.Contains(err.Error(), "desktop update:") {
+		t.Errorf("err = %v, want desktop update failure joined", err)
+	}
+}
+
+func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withNoDesktopLeg(t)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
+
+	var stdout, stderr bytes.Buffer
+	setUpdateBuffers(t, &stdout, &stderr)
+
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE error: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "https://hexokit.com/install") {
+		t.Errorf("stdout = %q, want install guidance", stdout.String())
 	}
 }

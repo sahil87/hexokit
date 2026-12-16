@@ -20,56 +20,31 @@ func lookPathWith(found ...string) func(string) (string, error) {
 	}
 }
 
-func TestInstallHint_Darwin(t *testing.T) {
-	// darwin answers before any probe — a lookPath that resolves everything
-	// must not change the brew hint.
-	got := InstallHint("darwin", lookPathWith("apt-get", "dnf", "pacman"))
-	want := "install with: brew install tmux"
-	if got != want {
-		t.Errorf("InstallHint(darwin) = %q, want %q", got, want)
-	}
-}
-
-func TestInstallHint_LinuxManagers(t *testing.T) {
+func TestInstallHint_DarwinAndLinux(t *testing.T) {
 	cases := []struct {
-		binary string
-		want   string
+		name     string
+		goos     string
+		lookPath func(string) (string, error)
+		want     string
 	}{
-		{"apt-get", "install with: sudo apt-get install tmux"},
-		{"dnf", "install with: sudo dnf install tmux"},
-		{"yum", "install with: sudo yum install tmux"},
-		{"pacman", "install with: sudo pacman -S tmux"},
-		{"zypper", "install with: sudo zypper install tmux"},
-		{"apk", "install with: sudo apk add tmux"},
+		{"darwin with shll", "darwin", lookPathWith("shll", "brew"), "install with: shll install"},
+		{"darwin without shll", "darwin", lookPathWith("brew"), "install with: curl -fsSL https://hexokit.com/install | sh"},
+		{"linux with shll", "linux", lookPathWith("shll", "apt-get"), "install with: shll install"},
+		{"linux without shll", "linux", lookPathWith("apt-get", "dnf"), "install with: curl -fsSL https://hexokit.com/install | sh"},
+		{"linux empty PATH", "linux", lookPathWith(), "install with: curl -fsSL https://hexokit.com/install | sh"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.binary, func(t *testing.T) {
-			if got := InstallHint("linux", lookPathWith(tc.binary)); got != tc.want {
-				t.Errorf("InstallHint(linux, %s) = %q, want %q", tc.binary, got, tc.want)
+		t.Run(tc.name, func(t *testing.T) {
+			if got := InstallHint(tc.goos, tc.lookPath); got != tc.want {
+				t.Errorf("InstallHint(%s) = %q, want %q", tc.goos, got, tc.want)
 			}
 		})
 	}
 }
 
-func TestInstallHint_LinuxProbeOrder(t *testing.T) {
-	// First manager in probe order wins on a multi-manager host.
-	got := InstallHint("linux", lookPathWith("pacman", "apt-get"))
-	want := "install with: sudo apt-get install tmux"
-	if got != want {
-		t.Errorf("InstallHint(linux, apt-get+pacman) = %q, want %q", got, want)
-	}
-}
-
-func TestInstallHint_LinuxNoManagerFallsBack(t *testing.T) {
-	got := InstallHint("linux", lookPathWith())
-	if got != genericInstallHint {
-		t.Errorf("InstallHint(linux, none) = %q, want %q", got, genericInstallHint)
-	}
-}
-
 func TestInstallHint_OtherGOOSFallsBack(t *testing.T) {
 	for _, goos := range []string{"windows", "freebsd", "openbsd"} {
-		if got := InstallHint(goos, lookPathWith("apt-get")); got != genericInstallHint {
+		if got := InstallHint(goos, lookPathWith("shll", "apt-get")); got != genericInstallHint {
 			t.Errorf("InstallHint(%s) = %q, want %q", goos, got, genericInstallHint)
 		}
 	}
@@ -83,44 +58,44 @@ func TestUpgradeHint(t *testing.T) {
 		want     string
 	}{
 		{
-			// darwin answers before any probe — a lookPath resolving nothing
-			// must not change the brew hint.
-			"darwin", "darwin", lookPathWith(),
-			"tmux 3.2a is below the supported 3.4 — upgrade with: brew upgrade tmux",
+			"darwin with shll", "darwin", lookPathWith("shll"),
+			"tmux 3.6a is below the supported 3.8 — upgrade with: shll install",
 		},
 		{
-			"linux with brew on PATH", "linux", lookPathWith("brew"),
-			"tmux 3.2a is below the supported 3.4 — upgrade with: brew install tmux",
+			"darwin without shll", "darwin", lookPathWith("brew"),
+			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://hexokit.com/install | sh) then run: shll install",
 		},
 		{
-			"linux without brew", "linux", lookPathWith("apt-get"),
-			"tmux 3.2a is below the supported 3.4 — your distro's tmux is too old; install Homebrew (https://brew.sh) then: brew install tmux",
+			"linux with shll", "linux", lookPathWith("shll", "apt-get"),
+			"tmux 3.6a is below the supported 3.8 — upgrade with: shll install",
 		},
 		{
-			"other GOOS falls back", "freebsd", lookPathWith("brew"),
-			"tmux 3.2a is below the supported 3.4 — upgrade tmux to 3.4 or newer",
+			"linux without shll", "linux", lookPathWith("apt-get"),
+			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://hexokit.com/install | sh) then run: shll install",
+		},
+		{
+			"other GOOS falls back", "freebsd", lookPathWith("shll", "brew"),
+			"tmux 3.6a is below the supported 3.8 — upgrade tmux to 3.8 or newer",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := UpgradeHint(tc.goos, tc.lookPath, "3.2a"); got != tc.want {
+			if got := UpgradeHint(tc.goos, tc.lookPath, "3.6a"); got != tc.want {
 				t.Errorf("UpgradeHint = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// TestUpgradeHint_NeverRecommendsApt pins the intake's hard rule: apt cannot
-// deliver tmux ≥ 3.4 on the frozen-LTS releases where the warning fires, so
-// no branch of the upgrade ladder may name it — even when apt-get is the only
-// package manager on PATH.
+// TestUpgradeHint_NeverRecommendsApt pins the rule that apt cannot deliver
+// tmux >= 3.8 on LTS releases, so no branch of the upgrade ladder may name it.
 func TestUpgradeHint_NeverRecommendsApt(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
-		got := UpgradeHint(goos, lookPathWith("apt-get", "dnf"), "3.2a")
+		got := UpgradeHint(goos, lookPathWith("apt-get", "dnf"), "3.6a")
 		if strings.Contains(got, "apt") {
 			t.Errorf("UpgradeHint(%s) = %q — must never recommend apt", goos, got)
 		}
-		if !strings.Contains(got, "3.2a") || !strings.Contains(got, FloorString) {
+		if !strings.Contains(got, "3.6a") || !strings.Contains(got, FloorString) {
 			t.Errorf("UpgradeHint(%s) = %q — must name the found version and the floor", goos, got)
 		}
 	}
