@@ -78,7 +78,7 @@ test.describe("dead-host recovery demo", () => {
    *    On the base ref, assert Retry and stop.
    * 2. Assert the three recovery sections, the unchecked autostart label for
    *    this variant, healthy alternate, and folded form.
-   * 3. Unfold + Add a host…, show the SSH/URL controls, then fold with Escape.
+   * 3. Unfold + Add a host…, show the URL form, then fold with Escape.
    * 4. Open Edit address, show the saved URL, and cancel with Escape.
    * 5. Open and cancel Remove, then switch to the healthy alternate.
    */
@@ -108,7 +108,6 @@ test.describe("dead-host recovery demo", () => {
     await beat(page);
 
     await page.locator("#recover-add-toggle").click();
-    await expect(page.locator("#ssh-target")).toBeVisible();
     await expect(page.locator("#url")).toBeVisible();
     await pace(page);
     await beat(page);

@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   addHost,
-  connectSshHost,
   normalizeRemoteOrigin,
   probeRemoteHealth,
   removeHost,
@@ -37,8 +36,6 @@ import {
   canSetShellHostUrl,
   canUseShellHosts,
   confirmedRemoveShellHost,
-  connectShellSsh,
-  onShellSshProgress,
   probeShellHost,
   removeShellHost,
   removeShellHostEntry,
@@ -70,7 +67,6 @@ export interface SettingsRemoteOtherHostsProps {
   listError: string;
   checking: boolean;
   canCheckReachability?: boolean;
-  canAddViaSsh?: boolean;
   linkTargetCanonicalUrl?: string;
   canEnableTailscaleOnTarget?: boolean;
   tailscaleEnabled?: boolean;
@@ -371,243 +367,23 @@ function AddHostForm({
   );
 }
 
-const PROGRESS_URL_PATTERN = /https?:\/\/[^\s"'<>]+/g;
-const LOCK_COMMAND_PATTERN = /tailscale\s+lock\s+sign\s+\S+/;
-
-function SshProgressLine({ line }: { line: string }) {
-  const urls: string[] = [];
-  for (const match of line.matchAll(PROGRESS_URL_PATTERN)) {
-    const cleaned = match[0].replace(/[),.;]+$/, "");
-    const safe = safeHttpUrl(cleaned);
-    if (safe) urls.push(safe);
-  }
-  const lockMatch = line.match(LOCK_COMMAND_PATTERN);
-  const lockCommand = lockMatch ? lockMatch[0] : null;
-
-  return (
-    <li className="space-y-1 text-[11px] font-mono text-text-secondary break-words">
-      <div>{line}</div>
-      {(urls.length > 0 || lockCommand) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {urls.map((u) => (
-            <span key={u} className="inline-flex flex-wrap items-center gap-1.5">
-              <a
-                href={u}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline text-accent-green break-all"
-              >
-                {u}
-              </a>
-              <CopyValueButton value={u} label="Copy URL" />
-            </span>
-          ))}
-          {lockCommand && (
-            <CopyValueButton value={lockCommand} label="Copy lock command" />
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function AddSshHostForm({
-  surface,
-  onCancel,
-  onSavedBrowser,
-  onSavedShell,
-}: {
-  surface: "shell" | "browser";
-  onCancel: () => void;
-  onSavedBrowser: (warning: string) => Promise<void>;
-  onSavedShell: (warning: string) => Promise<void>;
-}) {
-  const [targetDraft, setTargetDraft] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-  const [progressLines, setProgressLines] = useState<string[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
-  const unsubRef = useRef<(() => void) | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      abortRef.current?.abort();
-      abortRef.current = null;
-      unsubRef.current?.();
-      unsubRef.current = null;
-    };
-  }, []);
-
-  const handleCancel = () => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    unsubRef.current?.();
-    unsubRef.current = null;
-    onCancel();
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-    const trimmed = targetDraft.trim();
-    if (!trimmed) {
-      setSubmitError("Enter an SSH target — user@box or ssh-alias");
-      return;
-    }
-
-    setSubmitError("");
-    setProgressLines([]);
-    setSubmitting(true);
-
-    const appendLine = (line: string) => {
-      if (!mountedRef.current) return;
-      setProgressLines((prev) => [...prev, line]);
-    };
-
-    try {
-      if (surface === "shell") {
-        unsubRef.current?.();
-        unsubRef.current = onShellSshProgress(appendLine);
-        try {
-          const res = await connectShellSsh({
-            target: trimmed,
-            switchToHost: false,
-          });
-          if (!mountedRef.current) return;
-          if (!res.ok) {
-            setSubmitError(res.error);
-            return;
-          }
-          await onSavedShell(res.warning ?? "");
-          if (mountedRef.current) onCancel();
-        } finally {
-          unsubRef.current?.();
-          unsubRef.current = null;
-        }
-      } else {
-        const controller = new AbortController();
-        abortRef.current = controller;
-        try {
-          const res = await connectSshHost(
-            { target: trimmed },
-            appendLine,
-            controller.signal,
-          );
-          if (!mountedRef.current || controller.signal.aborted) return;
-          await onSavedBrowser(res.warning ?? "");
-          if (mountedRef.current) onCancel();
-        } catch (err: unknown) {
-          if (!mountedRef.current || controller.signal.aborted) return;
-          setSubmitError(
-            err instanceof Error && err.message ? err.message : "SSH bootstrap failed",
-          );
-        } finally {
-          if (abortRef.current === controller) abortRef.current = null;
-        }
-      }
-    } catch (err: unknown) {
-      if (!mountedRef.current) return;
-      setSubmitError(err instanceof Error && err.message ? err.message : "SSH bootstrap failed");
-    } finally {
-      if (mountedRef.current) setSubmitting(false);
-    }
-  };
-
-  return (
-    <form
-      data-testid="add-ssh-host-form"
-      onSubmit={(e) => void handleSubmit(e)}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          handleCancel();
-        }
-      }}
-      className="space-y-2.5"
-    >
-      <div className="space-y-1">
-        <label htmlFor="add-ssh-target" className="block text-xs text-text-primary">
-          SSH target
-        </label>
-        <input
-          id="add-ssh-target"
-          type="text"
-          value={targetDraft}
-          disabled={submitting}
-          onChange={(e) => {
-            setTargetDraft(e.target.value);
-            setSubmitError("");
-          }}
-          placeholder="user@box or ssh-alias"
-          spellCheck={false}
-          autoComplete="off"
-          className={textSettingInputClass}
-        />
-      </div>
-
-      <p className="text-[10px] text-text-secondary">
-        Installs or updates HexoKit on the remote machine, starts its daemon, and enables built-in
-        Tailscale to register its direct HTTPS URL.
-      </p>
-
-      {progressLines.length > 0 && (
-        <ul
-          data-testid="add-ssh-progress"
-          aria-live="polite"
-          className="max-h-48 overflow-y-auto rounded border border-border/70 bg-bg-primary p-2 space-y-1.5"
-        >
-          {progressLines.map((line, idx) => (
-            <SshProgressLine key={idx} line={line} />
-          ))}
-        </ul>
-      )}
-
-      <TextSettingError error={submitError} />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={submitting} className={chipClass}>
-          {submitting ? "Connecting…" : "Connect"}
-        </button>
-        <button type="button" onClick={handleCancel} className={chipClass}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function LinkHostPanel({
-  surface,
-  canAddViaSsh,
   linkTargetCanonicalUrl,
   canEnableTailscaleOnTarget,
   tailscaleEnabled,
   onEnableTailscale,
   onCancel,
-  onSavedBrowser,
-  onSavedShell,
 }: {
-  surface: "shell" | "browser";
-  canAddViaSsh: boolean;
   linkTargetCanonicalUrl: string;
   canEnableTailscaleOnTarget: boolean;
   tailscaleEnabled: boolean;
   onEnableTailscale?: () => Promise<void>;
   onCancel: () => void;
-  onSavedBrowser: (warning: string) => Promise<void>;
-  onSavedShell: (warning: string) => Promise<void>;
 }) {
-  const [activeTab, setActiveTab] = useState<"command" | "ssh">(() =>
-    linkTargetCanonicalUrl !== "" || !canAddViaSsh ? "command" : "ssh",
-  );
   const [variant, setVariant] = useState<"new" | "installed">("new");
   const [enablingTailscale, setEnablingTailscale] = useState(false);
   const [enableError, setEnableError] = useState("");
 
-  const effectiveTab = canAddViaSsh ? activeTab : "command";
   const peerTarget = formatLinkPeerTarget(linkTargetCanonicalUrl);
   const command =
     variant === "new"
@@ -640,121 +416,86 @@ function LinkHostPanel({
       }}
       className="rounded border border-border bg-bg-card p-3 space-y-3"
     >
-      {canAddViaSsh && (
-        <div role="tablist" aria-label="Link method" className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            role="tab"
-            data-testid="link-host-tab-command"
-            aria-selected={effectiveTab === "command"}
-            onClick={() => setActiveTab("command")}
-            className={toggleClass(effectiveTab === "command")}
-          >
-            Run on remote machine
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-testid="link-host-tab-ssh"
-            aria-selected={effectiveTab === "ssh"}
-            onClick={() => setActiveTab("ssh")}
-            className={toggleClass(effectiveTab === "ssh")}
-          >
-            Run over SSH
-          </button>
-        </div>
-      )}
-
-      {effectiveTab === "command" ? (
-        linkTargetCanonicalUrl !== "" ? (
-          <div className="space-y-2.5">
-            <p className="text-[11px] text-text-secondary">
-              Installs HexoKit if needed, enables Built-in Tailscale, and links the new machine back to this host.
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Machine setup variant">
-              <button
-                type="button"
-                aria-pressed={variant === "new"}
-                onClick={() => setVariant("new")}
-                className={toggleClass(variant === "new")}
-              >
-                New machine
-              </button>
-              <button
-                type="button"
-                aria-pressed={variant === "installed"}
-                onClick={() => setVariant("installed")}
-                className={toggleClass(variant === "installed")}
-              >
-                Already installed
-              </button>
-            </div>
-            <code
-              data-testid="link-host-command"
-              className="block select-all break-all rounded border border-border/70 bg-bg-primary px-2.5 py-2 font-mono text-[11px] text-text-primary"
+      {linkTargetCanonicalUrl !== "" ? (
+        <div className="space-y-2.5">
+          <p className="text-[11px] text-text-secondary">
+            Installs HexoKit if needed, enables Built-in Tailscale, and links the new machine back to this host.
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Machine setup variant">
+            <button
+              type="button"
+              aria-pressed={variant === "new"}
+              onClick={() => setVariant("new")}
+              className={toggleClass(variant === "new")}
             >
-              {command}
-            </code>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <CopyValueButton value={command} label="Copy command" />
-                <button type="button" onClick={onCancel} className={chipClass}>
-                  Done
-                </button>
-              </div>
-              <p className="text-[10px] text-text-secondary">
-                New hosts appear in the list automatically once linked.
-              </p>
-            </div>
+              New machine
+            </button>
+            <button
+              type="button"
+              aria-pressed={variant === "installed"}
+              onClick={() => setVariant("installed")}
+              className={toggleClass(variant === "installed")}
+            >
+              Already installed
+            </button>
           </div>
-        ) : (
-          <div
-            data-testid="link-host-tailscale-gate"
-            className="rounded border border-border/70 bg-bg-primary p-3 space-y-2"
+          <code
+            data-testid="link-host-command"
+            className="block select-all break-all rounded border border-border/70 bg-bg-primary px-2.5 py-2 font-mono text-[11px] text-text-primary"
           >
-            {canEnableTailscaleOnTarget ? (
-              tailscaleEnabled ? (
-                <p className="text-xs text-text-secondary">
-                  Finish setting up Built-in Tailscale above to generate an auto-link command.
-                </p>
-              ) : (
-                <>
-                  <p className="text-xs text-text-secondary">
-                    Enable Built-in Tailscale on this host to generate an auto-link command.
-                  </p>
-                  {onEnableTailscale && (
-                    <button
-                      type="button"
-                      disabled={enablingTailscale}
-                      onClick={() => void handleEnable()}
-                      className={chipClass}
-                    >
-                      {enablingTailscale ? "Enabling…" : "Enable Built-in Tailscale"}
-                    </button>
-                  )}
-                </>
-              )
-            ) : (
-              <p className="text-xs text-text-secondary">
-                Auto-link requires Built-in Tailscale on this computer. Switch to your local host to enable it,{" "}
-                {canAddViaSsh ? "use Run over SSH, or " : ""}add a host URL with + Add host.
-              </p>
-            )}
-            <TextSettingError error={enableError} />
-            <div>
+            {command}
+          </code>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyValueButton value={command} label="Copy command" />
               <button type="button" onClick={onCancel} className={chipClass}>
-                Close
+                Done
               </button>
             </div>
+            <p className="text-[10px] text-text-secondary">
+              New hosts appear in the list automatically once linked.
+            </p>
           </div>
-        )
+        </div>
       ) : (
-        <AddSshHostForm
-          surface={surface}
-          onCancel={onCancel}
-          onSavedBrowser={onSavedBrowser}
-          onSavedShell={onSavedShell}
-        />
+        <div
+          data-testid="link-host-tailscale-gate"
+          className="rounded border border-border/70 bg-bg-primary p-3 space-y-2"
+        >
+          {canEnableTailscaleOnTarget ? (
+            tailscaleEnabled ? (
+              <p className="text-xs text-text-secondary">
+                Finish setting up Built-in Tailscale above to generate an auto-link command.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-text-secondary">
+                  Enable Built-in Tailscale on this host to generate an auto-link command.
+                </p>
+                {onEnableTailscale && (
+                  <button
+                    type="button"
+                    disabled={enablingTailscale}
+                    onClick={() => void handleEnable()}
+                    className={chipClass}
+                  >
+                    {enablingTailscale ? "Enabling…" : "Enable Built-in Tailscale"}
+                  </button>
+                )}
+              </>
+            )
+          ) : (
+            <p className="text-xs text-text-secondary">
+              Auto-link requires Built-in Tailscale on this computer. Switch to your local host to enable it, or add a host URL with + Add host.
+            </p>
+          )}
+          <TextSettingError error={enableError} />
+          <div>
+            <button type="button" onClick={onCancel} className={chipClass}>
+              Close
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -1013,7 +754,7 @@ function OtherHostRow({
             <code className="block text-[11px] text-text-secondary break-all">{item.url}</code>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
           {!isSelf &&
             (surface === "browser" ? (
               safeOpenUrl && (
@@ -1158,7 +899,6 @@ export function SettingsRemoteOtherHosts({
   listError,
   checking,
   canCheckReachability,
-  canAddViaSsh = false,
   linkTargetCanonicalUrl = "",
   canEnableTailscaleOnTarget = true,
   tailscaleEnabled = false,
@@ -1257,21 +997,11 @@ export function SettingsRemoteOtherHosts({
 
         {openForm === "link" && (
           <LinkHostPanel
-            surface={surface}
-            canAddViaSsh={canAddViaSsh}
             linkTargetCanonicalUrl={linkTargetCanonicalUrl}
             canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
             tailscaleEnabled={tailscaleEnabled}
             onEnableTailscale={onEnableTailscale}
             onCancel={() => setOpenForm("none")}
-            onSavedBrowser={async (warning) => {
-              setAddWarning(warning);
-              await onAddedBrowserHost(warning);
-            }}
-            onSavedShell={async (warning) => {
-              setAddWarning(warning);
-              await onShellHostsRefresh();
-            }}
           />
         )}
 

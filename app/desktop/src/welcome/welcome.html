@@ -388,12 +388,6 @@
         flex: 1;
         border-top: 1px solid var(--border);
       }
-      /* ── "or over SSH" remote rung ───────────────────────────────────── */
-      p.ssh-progress {
-        margin: 12px 0 0;
-        color: var(--signal-yellow);
-        font-size: 12px;
-      }
     </style>
   </head>
   <body>
@@ -465,25 +459,7 @@
         </div>
         <p id="local-error" hidden class="error"></p>
       </section>
-      <!-- "or over SSH" middle rung — same darwin/linux gate as the local
-           section (suppressed on win32, which also hides both dividers so the
-           URL form stands alone). The renderer only renders: main runs `rk
-           hosts bootstrap` via execFile and streams progress back. -->
-      <section id="ssh" hidden>
-        <div class="divider">or over SSH</div>
-        <label for="ssh-target">SSH target <span class="hint">— user@host or a ~/.ssh/config alias</span></label>
-        <input
-          id="ssh-target"
-          type="text"
-          placeholder="sahil@buildbox"
-          spellcheck="false"
-          autocomplete="off"
-        />
-        <button id="ssh-connect" type="button">Connect via SSH</button>
-        <p id="ssh-progress" class="ssh-progress" hidden></p>
-        <p id="ssh-error" hidden class="error"></p>
-        <div class="divider">or a URL</div>
-      </section>
+      <div id="local-url-divider" class="divider" hidden>or a URL</div>
       <!-- Shared host-form contract (the SPA strip's Edit Host dialog): Name
            (optional) before URL; the URL field keeps autofocus (required, and
            the ⇧⌘H empty-state target). -->

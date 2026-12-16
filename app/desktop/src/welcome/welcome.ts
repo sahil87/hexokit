@@ -46,11 +46,6 @@ interface DaemonBridge {
   stop(): Promise<unknown>;
 }
 
-interface RemoteBridge {
-  connect(target: string): Promise<unknown>;
-  onProgress(handler: (line: string) => void): void;
-}
-
 interface ServersBridge {
   list(): Promise<unknown>;
   switch(id: string): Promise<unknown>;
@@ -101,11 +96,7 @@ interface WelcomeElements {
   localConnect: HTMLButtonElement;
   localStop: HTMLButtonElement;
   localError: HTMLElement;
-  sshSection: HTMLElement;
-  sshTarget: HTMLInputElement;
-  sshConnect: HTMLButtonElement;
-  sshProgress: HTMLElement;
-  sshError: HTMLElement;
+  localUrlDivider: HTMLElement;
   recover: RecoverElements | null;
 }
 
@@ -222,23 +213,6 @@ function getDaemonBridge(): DaemonBridge | null {
     start: (): Promise<unknown> => Promise.resolve(start()),
     restart: (): Promise<unknown> => Promise.resolve(restart()),
     stop: (): Promise<unknown> => Promise.resolve(stop()),
-  };
-}
-
-/** Narrow `window.runkitShell.__remote` to the remote-bridge shape. */
-function getRemoteBridge(): RemoteBridge | null {
-  const shell: unknown = Reflect.get(window, "runkitShell");
-  if (typeof shell !== "object" || shell === null || !("__remote" in shell)) return null;
-  const candidate = shell.__remote;
-  if (typeof candidate !== "object" || candidate === null) return null;
-  if (!("connect" in candidate) || !("onProgress" in candidate)) return null;
-  const { connect, onProgress } = candidate;
-  if (typeof connect !== "function" || typeof onProgress !== "function") return null;
-  return {
-    connect: (target: string): Promise<unknown> => Promise.resolve(connect(target)),
-    onProgress: (handler: (line: string) => void): void => {
-      onProgress(handler);
-    },
   };
 }
 
@@ -413,11 +387,7 @@ function getWelcomeElements(): WelcomeElements | null {
   const localConnect = document.getElementById("local-connect");
   const localStop = document.getElementById("local-stop");
   const localError = document.getElementById("local-error");
-  const sshSection = document.getElementById("ssh");
-  const sshTarget = document.getElementById("ssh-target");
-  const sshConnect = document.getElementById("ssh-connect");
-  const sshProgress = document.getElementById("ssh-progress");
-  const sshError = document.getElementById("ssh-error");
+  const localUrlDivider = document.getElementById("local-url-divider");
   if (
     !(form instanceof HTMLFormElement) ||
     !(urlInput instanceof HTMLInputElement) ||
@@ -437,11 +407,7 @@ function getWelcomeElements(): WelcomeElements | null {
     !(localConnect instanceof HTMLButtonElement) ||
     !(localStop instanceof HTMLButtonElement) ||
     !(localError instanceof HTMLElement) ||
-    !(sshSection instanceof HTMLElement) ||
-    !(sshTarget instanceof HTMLInputElement) ||
-    !(sshConnect instanceof HTMLButtonElement) ||
-    !(sshProgress instanceof HTMLElement) ||
-    !(sshError instanceof HTMLElement)
+    !(localUrlDivider instanceof HTMLElement)
   ) {
     return null;
   }
@@ -464,11 +430,7 @@ function getWelcomeElements(): WelcomeElements | null {
     localConnect,
     localStop,
     localError,
-    sshSection,
-    sshTarget,
-    sshConnect,
-    sshProgress,
-    sshError,
+    localUrlDivider,
     recover: getRecoverElements(),
   };
 }
@@ -986,74 +948,6 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
   }, LOCAL_STATUS_POLL_MS);
 }
 
-/**
- * The "or over SSH" middle rung — one input, one button, one amber progress
- * line. The renderer only renders: main runs `rk hosts bootstrap` (execFile)
- * and streams progress lines back over `remote:progress`; each line extends the
- * arrow chain (`connecting to buildbox… → enabling built-in Tailscale…`).
- * Success means main is navigating this window away (`switchToHost`) — the
- * rung stays busy.
- */
-function wireSshSection(
-  els: WelcomeElements,
-  remote: RemoteBridge,
-  initiallyVisible: boolean = true,
-): void {
-  els.sshSection.hidden = !initiallyVisible;
-
-  let busy = false;
-  const chain: string[] = [];
-  remote.onProgress((line) => {
-    if (!busy) return;
-    chain.push(line);
-    els.sshProgress.textContent = chain.join(" → ");
-  });
-
-  const showSshError = (message: string): void => {
-    els.sshError.textContent = message;
-    els.sshError.hidden = false;
-  };
-
-  const connectSsh = async (): Promise<void> => {
-    if (busy) return;
-    const target = els.sshTarget.value.trim();
-    if (target === "") {
-      showSshError("Enter an SSH target — user@host or a ~/.ssh/config alias");
-      return;
-    }
-    busy = true;
-    els.sshError.hidden = true;
-    chain.length = 0;
-    els.sshProgress.textContent = `connecting to ${target}…`;
-    els.sshProgress.hidden = false;
-    els.sshConnect.disabled = true;
-    els.sshConnect.textContent = "Connecting…";
-    let result: unknown = null;
-    try {
-      result = await remote.connect(target);
-    } catch {
-      // A rejected invoke surfaces the generic error below — never stay stuck busy.
-    }
-    if (isAckOk(result)) return; // success: main is navigating away — stay busy
-    showSshError(errorOf(result));
-    els.sshProgress.hidden = true;
-    els.sshConnect.disabled = false;
-    els.sshConnect.textContent = "Connect via SSH";
-    busy = false;
-  };
-
-  els.sshConnect.addEventListener("click", () => {
-    void connectSsh();
-  });
-  // The input sits outside the URL form — Enter should still connect.
-  els.sshTarget.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      void connectSsh();
-    }
-  });
-}
-
 function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode");
@@ -1137,7 +1031,7 @@ function wireRecoverPage(
   state: RecoverState,
 ): void {
   document.body.classList.add("recover");
-  recover.other.append(els.sshSection, els.form);
+  recover.other.append(els.form);
   recover.welcomeTitle.hidden = true;
   recover.tagline.hidden = true;
   els.hostsSection.hidden = true;
@@ -1230,7 +1124,6 @@ function wireRecoverPage(
   let addOpen = false;
   const setAddOpen = (open: boolean): void => {
     addOpen = open;
-    els.sshSection.hidden = getShellPlatform() === "win32" || !open;
     els.form.hidden = !open;
     recover.addToggle.textContent = open ? "− Fold add host" : "+ Add a host…";
     recover.addToggle.setAttribute("aria-expanded", String(open));
@@ -1329,10 +1222,6 @@ function wireRecoverHealth(recover: RecoverElements, health: Record<string, bool
         const state = recoverStateOf(result);
         if (!state || !els.recover) return;
         wireRecoverPage(els, els.recover, recoverBridge, getDaemonBridge(), state);
-        const remoteBridge = getRemoteBridge();
-        if ((platform === "darwin" || platform === "linux") && remoteBridge) {
-          wireSshSection(els, remoteBridge, false);
-        }
         let lastHealth: Record<string, boolean> | null = null;
         wireHostsSection(els, getServersBridge(), platform, {
           list: els.recover.otherList,
@@ -1372,10 +1261,7 @@ function wireRecoverHealth(recover: RecoverElements, health: Record<string, bool
     const daemonBridge = getDaemonBridge();
     if (heading !== null && daemonBridge !== null) {
       wireLocalSection(els, daemonBridge, heading);
-    }
-    const remoteBridge = getRemoteBridge();
-    if (heading !== null && remoteBridge !== null) {
-      wireSshSection(els, remoteBridge);
+      els.localUrlDivider.hidden = false;
     }
   }
 })();

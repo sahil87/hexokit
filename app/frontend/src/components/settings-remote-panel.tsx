@@ -29,7 +29,6 @@ import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
 import {
-  canConnectShellSsh,
   canRenameShellHost,
   canUseShellHosts,
   checkShellHosts,
@@ -38,7 +37,6 @@ import {
   onShellHostsChanged,
   onShellServersChanged,
   renameShellHost,
-  shellInfo,
   type ShellHostCheckResult,
   type ShellServer,
 } from "@/lib/shell";
@@ -218,7 +216,6 @@ export function SettingsRemotePanel({
   const tailscaleEnabled = status.enabled || registry.settingValue("tailscale.enabled") === true;
 
   const [hostEntries, setHostEntries] = useState<HostListEntry[]>([]);
-  const [selfOs, setSelfOs] = useState("");
   const [hostsLoading, setHostsLoading] = useState(false);
   const [hostsError, setHostsError] = useState("");
   const [checksByName, setChecksByName] = useState<Record<string, HostCheckResult>>({});
@@ -247,7 +244,6 @@ export function SettingsRemotePanel({
     setHostsError("");
     try {
       const res = await getHosts();
-      setSelfOs(res.self.os);
       setHostEntries(res.hosts);
     } catch (err: unknown) {
       setHostsError(err instanceof Error && err.message ? err.message : "Failed to load hosts");
@@ -405,13 +401,6 @@ export function SettingsRemotePanel({
     [instanceNameCtx, registry, surface, effectiveHostname, hostName],
   );
 
-  const canAddViaSsh =
-    surface === "shell"
-      ? canConnectShellSsh() && shellInfo()?.platform !== "win32"
-      : typeof window !== "undefined" &&
-        hostReach(window.location.origin).kind === "local" &&
-        selfOs !== "windows";
-
   return (
     <div data-testid="settings-remote-panel" className="space-y-4">
       <SettingsRemoteOtherHosts
@@ -422,7 +411,6 @@ export function SettingsRemotePanel({
         listError={surface === "browser" ? hostsError : ""}
         checking={checking}
         canCheckReachability={surface === "browser" || useShellHostsBridge}
-        canAddViaSsh={canAddViaSsh}
         linkTargetCanonicalUrl={linkTargetCanonicalUrl}
         canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
         tailscaleEnabled={tailscaleEnabled}
