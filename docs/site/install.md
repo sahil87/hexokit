@@ -30,7 +30,7 @@ Nothing starts the daemon again after a reboot unless you ask for it — see [St
 
 > **Upgrading from before the HexoKit rename?** Your install keeps its pinned port — the one-time home migration wrote `port: 3000` into `~/.config/hexokit/config.yaml`, so nothing you pointed at it breaks. `xk doctor` shows a `port pin` row while you're pinned, with the steps to move to 6123 whenever you choose.
 
-On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door: `xk desktop install`, then open the app — its welcome page starts the daemon for you (one **Start & connect** click) and can also connect to HexoKit on other machines over SSH or a URL, so the `daemon start` and `open` steps above collapse into opening the app.
+On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door: `xk desktop install`, then open the app — its welcome page starts the daemon for you (one **Start & connect** click) and can also connect to HexoKit on other machines via a URL, so the `daemon start` and `open` steps above collapse into opening the app.
 
 The last step also needs your agent CLI on `PATH` — see [Prerequisites](#prerequisites) below.
 

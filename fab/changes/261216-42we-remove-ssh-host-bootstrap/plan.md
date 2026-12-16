@@ -98,45 +98,50 @@ The HTTP router (`app/backend/api/router.go`) and hosts handler (`app/backend/ap
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/backend/internal/hosts/bootstrap.go`, `bootstrap_test.go`, `validate.ValidateRemoteTarget`, and `TestValidateRemoteTarget` are deleted while `internal/hosts` store/probe/validate tests and `ValidateRemoteName`/`ValidateSSHHost` pass
-- [ ] A-002 R2: `xk hosts --help` lists only `add`, `link`, `list`, `remove`, `check`; `help_dump_test.go` and `cmd/xk/hosts_test.go` pass; `app/backend/tests/demo/remove-ssh-host-bootstrap.demo` exercises the CLI change
-- [ ] A-003 R3: `POST /api/hosts/connect-ssh` and `hostsConnectSSHFn` are removed from `api/router.go` and `api/hosts.go`, while `POST /api/hosts/link` and all other `/api/hosts/*` tests pass
-- [ ] A-004 R4: `app/desktop/src/ssh-bootstrap.ts` (+ test), `hosts:connect-ssh`, `hosts:ssh-progress`, `remote:connect`, `remote:progress`, `__remote`, and welcome `#ssh` are removed; welcome keeps `"or a URL"` divider alongside `#local` on macOS/Linux; Desktop Shell compiles and passes unit tests and updated `dead-host-recovery` e2e
-- [ ] A-005 R5: `connectSshHost`, `canConnectShellSsh`, `connectShellSsh`, `onShellSshProgress`, `AddSshHostForm`, `SshProgressLine`, `canAddViaSsh`, and `LinkHostPanel`'s tab strip are removed; `Link new host` renders `Run on remote machine` (or the Built-in Tailscale gate) directly
-- [ ] A-006 R6: Obsolete SSH e2e/demo files are deleted, `settings-remote-panel.test.tsx`, `settings-remote.spec.ts`, `settings-remote.demo.ts`, `docs/site/install.md`, and Playwright JSDoc intent comments are updated, and all verification gates (`just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-remote"`, desktop tests, `just build`) pass
+- [x] A-001 R1: `app/backend/internal/hosts/bootstrap.go`, `bootstrap_test.go`, `validate.ValidateRemoteTarget`, and `TestValidateRemoteTarget` are deleted while `internal/hosts` store/probe/validate tests and `ValidateRemoteName`/`ValidateSSHHost` pass
+- [x] A-002 R2: `xk hosts --help` lists only `add`, `link`, `list`, `remove`, `check`; `help_dump_test.go` and `cmd/xk/hosts_test.go` pass; `app/backend/tests/demo/remove-ssh-host-bootstrap.demo` exercises the CLI change
+- [x] A-003 R3: `POST /api/hosts/connect-ssh` and `hostsConnectSSHFn` are removed from `api/router.go` and `api/hosts.go`, while `POST /api/hosts/link` and all other `/api/hosts/*` tests pass
+- [x] A-004 R4: `app/desktop/src/ssh-bootstrap.ts` (+ test), `hosts:connect-ssh`, `hosts:ssh-progress`, `remote:connect`, `remote:progress`, `__remote`, and welcome `#ssh` are removed; welcome keeps `"or a URL"` divider alongside `#local` on macOS/Linux; Desktop Shell compiles and passes unit tests and updated `dead-host-recovery` e2e
+- [x] A-005 R5: `connectSshHost`, `canConnectShellSsh`, `connectShellSsh`, `onShellSshProgress`, `AddSshHostForm`, `SshProgressLine`, `canAddViaSsh`, and `LinkHostPanel`'s tab strip are removed; `Link new host` renders `Run on remote machine` (or the Built-in Tailscale gate) directly
+- [x] A-006 R6: Obsolete SSH e2e/demo files are deleted, `settings-remote-panel.test.tsx`, `settings-remote.spec.ts`, `settings-remote.demo.ts`, `docs/site/install.md`, and Playwright JSDoc intent comments are updated, and all verification gates (`just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-remote"`, desktop tests, `just build`) pass
 
 ### Behavioral Correctness
 
-- [ ] A-007 R5: Clicking `Link new host` in Settings → Hosts opens `link-host-panel` directly without `link-host-tab-command`, `link-host-tab-ssh`, or `add-ssh-host-form`, showing `link-host-command` (`New machine` | `Already installed`) when `linkTargetCanonicalUrl !== ""` and `link-host-tailscale-gate` (without `"use Run over SSH, or "` text) when empty
-- [ ] A-008 R4: Opening Desktop Shell welcome on macOS/Linux shows `#local`, the `"or a URL"` divider, and `#connect-form` with no SSH input; dead-host recovery `#recover-other` shows `#connect-form` directly without `#ssh`
+- [x] A-007 R5: Clicking `Link new host` in Settings → Hosts opens `link-host-panel` directly without `link-host-tab-command`, `link-host-tab-ssh`, or `add-ssh-host-form`, showing `link-host-command` (`New machine` | `Already installed`) when `linkTargetCanonicalUrl !== ""` and `link-host-tailscale-gate` (without `"use Run over SSH, or "` text) when empty
+- [x] A-008 R4: Opening Desktop Shell welcome on macOS/Linux shows `#local`, the `"or a URL"` divider, and `#connect-form` with no SSH input; dead-host recovery `#recover-other` shows `#connect-form` directly without `#ssh`
 
 ### Removal Verification
 
-- [ ] A-009 R1: Repository search across `app/` finds zero remaining references to `connect-ssh`, `connectShellSsh`, `onShellSshProgress`, `AddSshHostForm`, `hostsBootstrap`, `hosts bootstrap`, `canAddViaSsh`, `connectSshHost`, `SshProgressLine`, `ValidateRemoteTarget`, `ssh-bootstrap`, `remote:connect`, `remote:progress`, or `__remote`
-- [ ] A-010 R6: Obsolete files `app/backend/tests/demo/ssh-tailscale-handoff.demo`, `app/frontend/tests/e2e/settings-remote-ssh.spec.ts`, `app/frontend/tests/demo/ssh-tailscale-handoff.demo.ts`, `app/desktop/tests/e2e/ssh-tailscale-handoff.spec.ts`, `app/desktop/tests/e2e/_ssh-xk-stub.cjs`, and `app/desktop/tests/demo/ssh-tailscale-handoff.demo.ts` are deleted
+- [x] A-009 R1: Repository search across `app/` finds zero remaining references to `connect-ssh`, `connectShellSsh`, `onShellSshProgress`, `AddSshHostForm`, `hostsBootstrap`, `hosts bootstrap`, `canAddViaSsh`, `connectSshHost`, `SshProgressLine`, `ValidateRemoteTarget`, `ssh-bootstrap`, `remote:connect`, `remote:progress`, or `__remote`
+- [x] A-010 R6: Obsolete files `app/backend/tests/demo/ssh-tailscale-handoff.demo`, `app/frontend/tests/e2e/settings-remote-ssh.spec.ts`, `app/frontend/tests/demo/ssh-tailscale-handoff.demo.ts`, `app/desktop/tests/e2e/ssh-tailscale-handoff.spec.ts`, `app/desktop/tests/e2e/_ssh-xk-stub.cjs`, and `app/desktop/tests/demo/ssh-tailscale-handoff.demo.ts` are deleted
 
 ### Scenario Coverage
 
-- [ ] A-011 R2: `just test-backend` exercises `cmd/xk` (`hosts_test.go`, `help_dump_test.go`), `api` (`hosts_test.go`), `internal/hosts`, and `internal/validate`
-- [ ] A-012 R5: `just test-frontend` exercises `client.test.ts`, `shell.test.ts`, and `settings-remote-panel.test.tsx`; `just test-e2e "settings-remote"` exercises `settings-remote.spec.ts`
+- [x] A-011 R2: `just test-backend` exercises `cmd/xk` (`hosts_test.go`, `help_dump_test.go`), `api` (`hosts_test.go`), `internal/hosts`, and `internal/validate`
+- [x] A-012 R5: `just test-frontend` exercises `client.test.ts`, `shell.test.ts`, and `settings-remote-panel.test.tsx`; `just test-e2e "settings-remote"` exercises `settings-remote.spec.ts`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R3: Loopback-only `POST /api/hosts/link` still enforces `isLoopbackRemoteAddr` and body-size limit after removing `handleHostsConnectSSH`
-- [ ] A-014 R1: Per-host `ssh_host` setting and `ValidateSSHHost` remain unaffected by removal of SSH bootstrap
+- [x] A-013 R3: Loopback-only `POST /api/hosts/link` still enforces `isLoopbackRemoteAddr` and body-size limit after removing `handleHostsConnectSSH`
+- [x] A-014 R1: Per-host `ssh_host` setting and `ValidateSSHHost` remain unaffected by removal of SSH bootstrap
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: Modified files follow surrounding Go and TypeScript conventions with no dead imports, unused types, or orphaned helpers
-- [ ] A-016 No unnecessary duplication: Shared helpers (`isLoopbackRemoteAddr`, `rkInvocationErrorMessage`, `CopyValueButton`) are retained cleanly where still used
-- [ ] A-017 Test intent comments: Every modified Playwright `test()` in `app/frontend/tests/e2e/` and `app/desktop/tests/e2e/` carries an accurate JSDoc `Proves:` and `Steps:` block matching the updated test body
-- [ ] A-018 PR evidence readiness: Committed demo inputs exist for CLI (`app/backend/tests/demo/remove-ssh-host-bootstrap.demo`), web (`app/frontend/tests/demo/settings-remote.demo.ts`), and Desktop Shell (`app/desktop/tests/demo/remove-ssh-host-bootstrap.demo.ts`)
+- [x] A-015 Pattern consistency: Modified files follow surrounding Go and TypeScript conventions with no dead imports, unused types, or orphaned helpers
+- [x] A-016 No unnecessary duplication: Shared helpers (`isLoopbackRemoteAddr`, `rkInvocationErrorMessage`, `CopyValueButton`) are retained cleanly where still used
+- [x] A-017 Test intent comments: Every modified Playwright `test()` in `app/frontend/tests/e2e/` and `app/desktop/tests/e2e/` carries an accurate JSDoc `Proves:` and `Steps:` block matching the updated test body
+- [x] A-018 PR evidence readiness: Committed demo inputs exist for CLI (`app/backend/tests/demo/remove-ssh-host-bootstrap.demo`), web (`app/frontend/tests/demo/settings-remote.demo.ts`), and Desktop Shell (`app/desktop/tests/demo/remove-ssh-host-bootstrap.demo.ts`)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/api/hosts.go:25` (`hostSelfResponse.OS`) and `app/frontend/src/api/client.ts:2900` (`HostSelfInfo.os`) — `self.os` from `GET /api/hosts` was previously consumed only by `settings-remote-panel.tsx` (`selfOs`) to gate `canAddViaSsh` on Windows and now has no frontend consumers.
+- `app/desktop/src/local-daemon.ts:303` (`rkInvocationErrorMessage`'s optional `callbackStderr?: string` parameter) — previously passed only by the deleted raw-callback `runRkStreaming`; the remaining caller (`runRk` in `app/desktop/src/main.ts:2248`) uses `promisify(execFile)` which attaches `err.stderr` directly.
 
 ## Assumptions
 
