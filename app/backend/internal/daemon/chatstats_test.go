@@ -410,6 +410,76 @@ func TestChatStatsWorkerNativeTPSEdgeBoundsAndErrors(t *testing.T) {
 	mu.Unlock()
 }
 
+func TestChatStatsStepTPSBoundsFutureObservedAtAndSegmentPreservation(t *testing.T) {
+	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	const ref = "claude:" + uuid
+	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)
+	outTokens := 400
+
+	// 1. Step duration below 200ms (150ms) does not fabricate TPS.
+	w := NewChatStatsWorker(context.Background(), ChatStatsConfig{
+		NowFn: func() time.Time { return t0.Add(150 * time.Millisecond) },
+	})
+	defer w.Close()
+
+	job := chatStatsJob{
+		obs:          chatStatsObsKey{sessionRef: ref, agentPID: 42, stepStartMS: t0.UnixMilli()},
+		stepStartPID: 42,
+		hasStepStart: true,
+	}
+	resShort := gigfacts.ChatStatsResult{OutputTokens: &outTokens}
+	if tps := w.computeTPS(resShort, t0.Add(150*time.Millisecond), t0.Unix(), 42, ref, job); tps != 0 {
+		t.Errorf("elapsed 150ms (<200ms) fabricated TPS = %v, want 0", tps)
+	}
+
+	// 2. Step duration above 600_000ms (601s) does not fabricate TPS.
+	wLong := NewChatStatsWorker(context.Background(), ChatStatsConfig{
+		NowFn: func() time.Time { return t0.Add(601 * time.Second) },
+	})
+	defer wLong.Close()
+	if tps := wLong.computeTPS(resShort, t0.Add(601*time.Second), t0.Add(601*time.Second).Unix(), 42, ref, job); tps != 0 {
+		t.Errorf("elapsed 601s (>600_000ms) fabricated TPS = %v, want 0", tps)
+	}
+
+	// 3. Future ObservedAt (obsMS > nowMS) falls back to nowMS - stepStartMS.
+	// now is t0+4s (400 / 4.0s = 100.0 t/s), while ObservedAt is t0+8s (would be 50.0 t/s).
+	wFuture := NewChatStatsWorker(context.Background(), ChatStatsConfig{
+		NowFn: func() time.Time { return t0.Add(4 * time.Second) },
+	})
+	defer wFuture.Close()
+	futureObs := t0.Add(8 * time.Second)
+	if tps := wFuture.computeTPS(resShort, futureObs, futureObs.Unix(), 42, ref, job); tps != 100.0 {
+		t.Errorf("future ObservedAt TPS = %v, want 100.0 (nowMS - stepStartMS fallback)", tps)
+	}
+
+	// 4. preservedSameObservationTPS preserves TPS across 7-, 8-, and 9-segment values.
+	obsUnix := t0.Add(4 * time.Second).Unix()
+	seg7 := tmux.FormatPaneContextUsage(86000, 200000, 0, 88.5, obsUnix, 42, ref, "claude-opus-4-6")
+	seg8 := tmux.FormatPaneContextUsage(86000, 200000, 400, 91.2, obsUnix, 42, ref, "claude-opus-4-6")
+	seg9 := tmux.FormatPaneContextUsage(86000, 200000, 400, 95.4, obsUnix, 42, ref, "claude-opus-4-6", "high")
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want float64
+	}{
+		{"7-segment", seg7, 88.5},
+		{"8-segment", seg8, 91.2},
+		{"9-segment", seg9, 95.4},
+	} {
+		if got := preservedSameObservationTPS(tc.raw, obsUnix, 42, ref); got != tc.want {
+			t.Errorf("%s preservedSameObservationTPS(%q) = %v, want %v", tc.name, tc.raw, got, tc.want)
+		}
+	}
+
+	// 5. hasMatchingContextUsageRef requires matching PID as well as ref.
+	if !hasMatchingContextUsageRef(seg9, ref, 42) {
+		t.Errorf("hasMatchingContextUsageRef matching PID = false, want true")
+	}
+	if hasMatchingContextUsageRef(seg9, ref, 999) {
+		t.Errorf("hasMatchingContextUsageRef mismatched PID = true, want false")
+	}
+}
+
 func TestChatStatsWorkerToolStartStartupSkipAndNotifyPane(t *testing.T) {
 	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
 	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)

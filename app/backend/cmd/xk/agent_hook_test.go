@@ -394,8 +394,8 @@ func TestRunAgentHookWritesTwoSegmentWhenWalkFails(t *testing.T) {
 	}
 }
 
-// agentSessionCall records a single writeAgentSession invocation for the test
-// seam.
+// agentSessionCall records the @rk_pane_agent_session write from the batched
+// tmux invocation for unit tests.
 type agentSessionCall struct {
 	called             bool
 	pane, provider, id string
@@ -1191,7 +1191,10 @@ func TestRunAgentHookBatchedIOAndZeroGigCalls(t *testing.T) {
 		t.Fatalf("after turn_start: @rk_pane_step_start was not stamped")
 	}
 
-	// 2. idle leaves @rk_pane_step_start intact for daemon ChatStatsWorker and does not touch @rk_pane_context_usage.
+	// 2. idle with Stop + last_assistant_message stamps @rk_pane_agent_result
+	// in the same single batched write, leaves @rk_pane_step_start intact for
+	// daemon ChatStatsWorker, and does not touch @rk_pane_context_usage.
+	delete(options, tmux.AgentResultOption)
 	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:" + uuid + "|claude-opus-4-6"
 	stepBeforeIdle := options[tmux.PaneStepStartOption]
 	readCalls, writeCalls = nil, nil
@@ -1199,6 +1202,9 @@ func TestRunAgentHookBatchedIOAndZeroGigCalls(t *testing.T) {
 	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
 	if len(readCalls) > 1 || len(writeCalls) != 1 {
 		t.Fatalf("idle: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
+	}
+	if !strings.HasSuffix(options[tmux.AgentResultOption], "|claude:"+uuid) {
+		t.Errorf("after Stop idle: @rk_pane_agent_result = %q, want *|claude:%s", options[tmux.AgentResultOption], uuid)
 	}
 	if options[tmux.PaneStepStartOption] != stepBeforeIdle {
 		t.Errorf("after idle: @rk_pane_step_start = %q, want %q (preserved for daemon)", options[tmux.PaneStepStartOption], stepBeforeIdle)
@@ -1211,14 +1217,27 @@ func TestRunAgentHookBatchedIOAndZeroGigCalls(t *testing.T) {
 	readCalls, writeCalls = nil, nil
 	setHookStdin(t, `{"session_id":"`+uuid+`","source":"compact"}`)
 	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
-	if len(writeCalls) != 1 {
-		t.Fatalf("compact: write calls = %d, want 1", len(writeCalls))
+	if len(readCalls) > 1 || len(writeCalls) != 1 {
+		t.Fatalf("compact: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
 	}
 	if options[tmux.PaneContextUsageOption] != "" || options[tmux.PaneStepStartOption] != "" {
 		t.Errorf("after compact: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
 	}
 
-	// 4. Session-ID rotation clears stale @rk_pane_context_usage and @rk_pane_step_start in 1 read + 1 write.
+	// 4. /clear (source: "clear") clears @rk_pane_context_usage and @rk_pane_step_start in <=1 read + 1 batched write.
+	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:" + uuid + "|claude-opus-4-6"
+	options[tmux.PaneStepStartOption] = "1765516060000:1"
+	readCalls, writeCalls = nil, nil
+	setHookStdin(t, `{"session_id":"`+uuid+`","source":"clear"}`)
+	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
+	if len(readCalls) > 1 || len(writeCalls) != 1 {
+		t.Fatalf("/clear: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
+	}
+	if options[tmux.PaneContextUsageOption] != "" || options[tmux.PaneStepStartOption] != "" {
+		t.Errorf("after /clear: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
+	}
+
+	// 5. Session-ID rotation clears stale @rk_pane_context_usage and @rk_pane_step_start in 1 read + 1 write.
 	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:old-session|claude-opus-4-6"
 	options[tmux.PaneStepStartOption] = "1765516060000:1"
 	readCalls, writeCalls = nil, nil
@@ -1231,7 +1250,7 @@ func TestRunAgentHookBatchedIOAndZeroGigCalls(t *testing.T) {
 		t.Errorf("after session rotation: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
 	}
 
-	// 5. When pid == 0 and moment is idle, zero reads and 1 write occur (lazy snapshot).
+	// 6. When pid == 0 and moment is idle, zero reads and 1 write occur (lazy snapshot).
 	installFakeProcTree(t, nil)
 	readCalls, writeCalls = nil, nil
 	setHookStdin(t, `{"session_id":"`+uuid+`"}`)

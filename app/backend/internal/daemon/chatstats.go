@@ -240,7 +240,7 @@ func (w *ChatStatsWorker) NotifyPane(server, paneID string) {
 	w.wg.Add(1)
 	w.mu.Unlock()
 
-	go w.runNotifyLoop(pk)
+	go w.runPaneLoop(pk, nil)
 }
 
 // Retain prunes tracking state for panes that disappeared from polled servers.
@@ -302,7 +302,7 @@ func (w *ChatStatsWorker) enqueueIfTriggered(pk chatStatsPaneKey, job chatStatsJ
 	w.wg.Add(1)
 	w.mu.Unlock()
 
-	go w.runJobLoop(pk, job)
+	go w.runPaneLoop(pk, &job)
 }
 
 func alreadyHandledObs(ps *chatStatsPaneState, obs chatStatsObsKey) bool {
@@ -363,61 +363,14 @@ func shouldTriggerChatStats(ps *chatStatsPaneState, obs chatStatsObsKey, hasExis
 	return false
 }
 
-func (w *ChatStatsWorker) runJobLoop(pk chatStatsPaneKey, job chatStatsJob) {
+func (w *ChatStatsWorker) runPaneLoop(pk chatStatsPaneKey, initialJob *chatStatsJob) {
 	defer w.wg.Done()
+	nextJob := initialJob
 	for {
-		w.executeAndRecord(pk, job)
-
-		w.mu.Lock()
-		ps := w.panes[pk]
-		if w.closed || w.ctx.Err() != nil || ps == nil {
-			if ps != nil {
-				ps.inFlight = false
-				ps.hasPending = false
-				ps.pendingNotify = false
-			}
-			w.mu.Unlock()
-			return
-		}
-		if ps.pendingNotify {
-			ps.pendingNotify = false
-			ps.hasPending = false
-			w.mu.Unlock()
-			if next, ok := w.readNotifyJob(pk); ok {
-				job = next
-				continue
-			}
-			w.mu.Lock()
-			if ps := w.panes[pk]; ps != nil {
-				if ps.hasPending {
-					job = ps.pendingJob
-					ps.hasPending = false
-					ps.inFlightObs = job.obs
-					w.mu.Unlock()
-					continue
-				}
-				ps.inFlight = false
-			}
-			w.mu.Unlock()
-			return
-		}
-		if ps.hasPending {
-			job = ps.pendingJob
-			ps.hasPending = false
-			ps.inFlightObs = job.obs
-			w.mu.Unlock()
-			continue
-		}
-		ps.inFlight = false
-		w.mu.Unlock()
-		return
-	}
-}
-
-func (w *ChatStatsWorker) runNotifyLoop(pk chatStatsPaneKey) {
-	defer w.wg.Done()
-	for {
-		if job, ok := w.readNotifyJob(pk); ok {
+		if nextJob != nil {
+			w.executeAndRecord(pk, *nextJob)
+			nextJob = nil
+		} else if job, ok := w.readNotifyJob(pk); ok {
 			w.executeAndRecord(pk, job)
 		}
 
@@ -434,6 +387,7 @@ func (w *ChatStatsWorker) runNotifyLoop(pk chatStatsPaneKey) {
 		}
 		if ps.pendingNotify {
 			ps.pendingNotify = false
+			ps.hasPending = false
 			w.mu.Unlock()
 			continue
 		}
@@ -441,18 +395,7 @@ func (w *ChatStatsWorker) runNotifyLoop(pk chatStatsPaneKey) {
 			job := ps.pendingJob
 			ps.hasPending = false
 			ps.inFlightObs = job.obs
-			w.mu.Unlock()
-			w.executeAndRecord(pk, job)
-			// Re-check pending flags after draining the queued observation.
-			w.mu.Lock()
-			ps = w.panes[pk]
-			if ps == nil || w.closed || w.ctx.Err() != nil || (!ps.pendingNotify && !ps.hasPending) {
-				if ps != nil {
-					ps.inFlight = false
-				}
-				w.mu.Unlock()
-				return
-			}
+			nextJob = &job
 			w.mu.Unlock()
 			continue
 		}
@@ -496,7 +439,7 @@ func (w *ChatStatsWorker) readNotifyJob(pk chatStatsPaneKey) (chatStatsJob, bool
 	}
 	w.mu.Lock()
 	ps := w.paneStateLocked(pk)
-	hasExistingMatchingUsage := hasMatchingContextUsageRef(vals[2], ref)
+	hasExistingMatchingUsage := hasMatchingContextUsageRef(vals[2], ref, pid)
 	trigger := shouldTriggerChatStats(ps, obs, hasExistingMatchingUsage)
 	ps.hasSeen = true
 	ps.lastSeen = obs
@@ -617,10 +560,11 @@ func (w *ChatStatsWorker) computeTPS(stats gigfacts.ChatStatsResult, observedTim
 		nowMS := w.nowFn().UnixMilli()
 		obsMS := observedTime.UnixMilli()
 		elapsedMS := obsMS - job.obs.stepStartMS
-		if elapsedMS < stepTPSMinElapsedMS || elapsedMS > stepTPSMaxElapsedMS {
-			// Fall back to wall clock only when ObservedAt is not from a
-			// clearly older prior turn (allowing whole-second RFC3339 rounding).
-			if job.obs.stepStartMS-obsMS <= stepTPSWholeSecondRoundingSlack {
+		if elapsedMS < stepTPSMinElapsedMS || elapsedMS > stepTPSMaxElapsedMS || obsMS > nowMS {
+			// Fall back to wall clock when ObservedAt is out of range or ahead
+			// of now, while rejecting a clearly older prior turn's ObservedAt
+			// (allowing whole-second RFC3339 rounding).
+			if obsMS > nowMS || job.obs.stepStartMS-obsMS <= stepTPSWholeSecondRoundingSlack {
 				elapsedMS = nowMS - job.obs.stepStartMS
 			}
 		}
@@ -636,9 +580,13 @@ func (w *ChatStatsWorker) computeTPS(stats gigfacts.ChatStatsResult, observedTim
 	return tps
 }
 
-func hasMatchingContextUsageRef(raw, ref string) bool {
+func hasMatchingContextUsageRef(raw, ref string, pid int) bool {
 	parts := strings.Split(strings.TrimSpace(raw), "|")
-	return len(parts) >= 7 && len(parts) <= 9 && parts[5] == ref
+	if len(parts) < 7 || len(parts) > 9 || parts[5] != ref {
+		return false
+	}
+	prevPID, err := strconv.Atoi(parts[4])
+	return err == nil && prevPID == pid
 }
 
 func parseStepStartValue(raw string) (epochMS int64, pid int, ok bool) {

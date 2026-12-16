@@ -140,50 +140,54 @@ On `errors.Is(err, gigfacts.ErrChatStatsUnavailable)`, `ChatStatsWorker` SHALL u
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `cmd/xk/agent_hook.go` reads pane options via at most 1 batched `tmux display-message -p -t <pane>` invocation per fire (0 reads when neither `pid > 0` nor `stamp`/`session_start` session-rotation check applies)
-- [ ] A-002 R2: `cmd/xk/agent_hook.go` flushes all pane-option mutations in at most 1 `;`-chained `agentHookTmuxRun` invocation per fire preserving exact mutation ordering (`@rk_pane_agent_turn` before `@rk_pane_agent_state`, dual-writes, result, step-start/compaction clears)
-- [ ] A-003 R3: `cmd/xk/agent_hook.go` makes 0 `gig` / `gigfacts.ChatStats` calls on every hook moment while keeping `@rk_pane_step_start` stamped on `active`/`turn_start`/`tool_end` and intact on `idle`/`waiting`/`tool_start`/`session_end`
-- [ ] A-004 R4: `internal/tmux` exposes `UnsetPaneOption` via `tmuxExecRawServer`, appends `#{@rk_pane_step_start}` as field 17 of `paneFormat`, and populates unserialized `StepStartRaw` and `ContextUsageRaw` on `PaneInfo` (zeroed when stale)
-- [ ] A-005 R5: `internal/daemon/chatstats.go` implements `ChatStatsWorker` with `ObserveWindows`, `NotifyPane`, `Retain`, `Close`, bounded concurrency (default 4), per-`(server, paneID)` in-flight coalescing, and steady-state deduplication
-- [ ] A-006 R6: `ChatStatsWorker` preserves exact `@rk_pane_context_usage` formatting, native/step/preserved TPS calculation, `@rk_pane_step_start` unset, `ErrChatStatsUnavailable` unset, and `ErrInvalidChat` preservation
-- [ ] A-007 R7: `api/router.go`, `api/sse.go`, and `cmd/xk/serve.go` wire `ChatStatsWorker` with `OnStamped: apiServer.WakeSSE`, non-blocking `ObserveWindows` + `Retain`, and shutdown ordering before `tmux.CloseCommandPipes()` and `stdioexec.CloseDefaultPool()`
+- [x] A-001 R1: `cmd/xk/agent_hook.go` reads pane options via at most 1 batched `tmux display-message -p -t <pane>` invocation per fire (0 reads when neither `pid > 0` nor `stamp`/`session_start` session-rotation check applies)
+- [x] A-002 R2: `cmd/xk/agent_hook.go` flushes all pane-option mutations in at most 1 `;`-chained `agentHookTmuxRun` invocation per fire preserving exact mutation ordering (`@rk_pane_agent_turn` before `@rk_pane_agent_state`, dual-writes, result, step-start/compaction clears)
+- [x] A-003 R3: `cmd/xk/agent_hook.go` makes 0 `gig` / `gigfacts.ChatStats` calls on every hook moment while keeping `@rk_pane_step_start` stamped on `active`/`turn_start`/`tool_end` and intact on `idle`/`waiting`/`tool_start`/`session_end`
+- [x] A-004 R4: `internal/tmux` exposes `UnsetPaneOption` via `tmuxExecRawServer`, appends `#{@rk_pane_step_start}` as field 17 of `paneFormat`, and populates unserialized `StepStartRaw` and `ContextUsageRaw` on `PaneInfo` (zeroed when stale)
+- [x] A-005 R5: `internal/daemon/chatstats.go` implements `ChatStatsWorker` with `ObserveWindows`, `NotifyPane`, `Retain`, `Close`, bounded concurrency (default 4), per-`(server, paneID)` in-flight coalescing, and steady-state deduplication
+- [x] A-006 R6: `ChatStatsWorker` preserves exact `@rk_pane_context_usage` formatting, native/step/preserved TPS calculation, `@rk_pane_step_start` unset, `ErrChatStatsUnavailable` unset, and `ErrInvalidChat` preservation
+- [x] A-007 R7: `api/router.go`, `api/sse.go`, and `cmd/xk/serve.go` wire `ChatStatsWorker` with `OnStamped: apiServer.WakeSSE`, non-blocking `ObserveWindows` + `Retain`, and shutdown ordering before `tmux.CloseCommandPipes()` and `stdioexec.CloseDefaultPool()`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R2: Every `xk agent hook` invocation preserves the never-fail exit-0 contract and executes ≤ 2 total tmux subprocesses (≤ 1 read + ≤ 1 batched write)
-- [ ] A-009 R5: Steady-state SSE ticks for unchanged panes execute 0 `gigfacts.ChatStats` queries, and initial daemon boot skips redundant re-queries when matching `ContextUsage` is already present with no pending `@rk_pane_step_start`
+- [x] A-008 R2: Every `xk agent hook` invocation preserves the never-fail exit-0 contract and executes ≤ 2 total tmux subprocesses (≤ 1 read + ≤ 1 batched write)
+- [x] A-009 R5: Steady-state SSE ticks for unchanged panes execute 0 `gigfacts.ChatStats` queries, and initial daemon boot skips redundant re-queries when matching `ContextUsage` is already present with no pending `@rk_pane_step_start`
 
 ### Removal Verification
 
-- [ ] A-010 R3: `hookChatStatsFn` and all `gigfacts.ChatStats` calls are removed from `app/backend/cmd/xk/agent_hook.go` with no dead helper code left behind
+- [x] A-010 R3: `hookChatStatsFn` and all `gigfacts.ChatStats` calls are removed from `app/backend/cmd/xk/agent_hook.go` with no dead helper code left behind
 
 ### Scenario Coverage
 
-- [ ] A-011 R1: Unit tests in `app/backend/cmd/xk/agent_hook_test.go` verify ≤ 1 read, ≤ 1 batched write, ≤ 2 total tmux invocations, and 0 `gig` invocations across all hook moments including compaction, `/clear`, session rotation, and `Stop` result stamping
-- [ ] A-012 R5: Unit tests in `app/backend/internal/daemon/chatstats_test.go` pass under `go test -race` covering transition triggers, `tool_start` epoch advance, `NotifyPane`, steady-state dedup, in-flight coalescing, concurrency cap, `Retain`, and `Close()`
-- [ ] A-013 R6: Unit tests in `app/backend/internal/daemon/chatstats_test.go` verify native TPS, step-level TPS with `[200ms, 600_000ms]` bounds and PID guard, `preservedSameObservationTPS` across 7/8/9 segments, `ErrChatStatsUnavailable` unset, and `ErrInvalidChat` preservation
+- [x] A-011 R1: Unit tests in `app/backend/cmd/xk/agent_hook_test.go` verify ≤ 1 read, ≤ 1 batched write, ≤ 2 total tmux invocations, and 0 `gig` invocations across all hook moments including compaction, `/clear`, session rotation, and `Stop` result stamping
+- [x] A-012 R5: Unit tests in `app/backend/internal/daemon/chatstats_test.go` pass under `go test -race` covering transition triggers, `tool_start` epoch advance, `NotifyPane`, steady-state dedup, in-flight coalescing, concurrency cap, `Retain`, and `Close()`
+- [x] A-013 R6: Unit tests in `app/backend/internal/daemon/chatstats_test.go` verify native TPS, step-level TPS with `[200ms, 600_000ms]` bounds and PID guard, `preservedSameObservationTPS` across 7/8/9 segments, `ErrChatStatsUnavailable` unset, and `ErrInvalidChat` preservation
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R4: `parsePanes` handles legacy 12–17 field inputs without panicking and zeroes `StepStartRaw` and `ContextUsageRaw` when `stale` is true
-- [ ] A-015 R6: `ChatStatsWorker` ignores malformed `ObservedAt`, non-positive `observedUnix`, invalid chat refs, or mismatched step PIDs without fabricating TPS or clobbering valid `@rk_pane_context_usage`
+- [x] A-014 R4: `parsePanes` handles legacy 12–17 field inputs without panicking and zeroes `StepStartRaw` and `ContextUsageRaw` when `stale` is true
+- [x] A-015 R6: `ChatStatsWorker` ignores malformed `ObservedAt`, non-positive `observedUnix`, invalid chat refs, or mismatched step PIDs without fabricating TPS or clobbering valid `@rk_pane_context_usage`
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: New code follows existing HexoKit naming, seam-var testing, `sseHub` tracker (`waitingPush`/`autoName`), and `internal/daemon` conventions
-- [ ] A-017 No unnecessary duplication: Reuses `tmux.FormatPaneContextUsage`, `tmux.SetPaneOption`, `tmux.UnsetPaneOption`, `tmuxExecRawServer`, and `gigfacts.ChatStats`
-- [ ] A-018 Lint and race-free verification: `just lint` and `just test-backend-race` pass cleanly with zero warnings, errors, or data races
-- [ ] A-019 Exhaustive switches & clean comments: Any new switch over a closed enum satisfies `exhaustive` / `exhaustiveguard`, and comments explain invariants/why without narrating code or citing change IDs
+- [x] A-016 Pattern consistency: New code follows existing HexoKit naming, seam-var testing, `sseHub` tracker (`waitingPush`/`autoName`), and `internal/daemon` conventions
+- [x] A-017 No unnecessary duplication: Reuses `tmux.FormatPaneContextUsage`, `tmux.SetPaneOption`, `tmux.UnsetPaneOption`, `tmuxExecRawServer`, and `gigfacts.ChatStats`
+- [x] A-018 Lint and race-free verification: `just lint` and `just test-backend-race` pass cleanly with zero warnings, errors, or data races
+- [x] A-019 Exhaustive switches & clean comments: Any new switch over a closed enum satisfies `exhaustive` / `exhaustiveguard`, and comments explain invariants/why without narrating code or citing change IDs
 
 ### Security
 
-- [ ] A-020 R1: All new tmux and `gig` subprocess paths use `exec.CommandContext` with explicit argv slices and timeouts (no shell strings — Constitution Principle I), with discrete `";"` argv elements for tmux command chaining
+- [x] A-020 R1: All new tmux and `gig` subprocess paths use `exec.CommandContext` with explicit argv slices and timeouts (no shell strings — Constitution Principle I), with discrete `";"` argv elements for tmux command chaining
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

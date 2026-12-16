@@ -237,6 +237,8 @@ const orderBootstrapMaxAttempts = 3
 
 // ChatStatsObserver receives per-server window snapshots from the SSE poll
 // loop to asynchronously compute and stamp @rk_pane_context_usage.
+// Retain expects livePanes keys formatted as server + "\x00" + paneID
+// (matching api.waitingKey and daemon.ChatStatsPaneKey).
 type ChatStatsObserver interface {
 	ObserveWindows(server string, windows []*tmux.WindowInfo)
 	Retain(livePanes map[string]bool, polledServers map[string]bool)
