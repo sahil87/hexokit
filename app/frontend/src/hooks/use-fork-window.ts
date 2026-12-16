@@ -23,22 +23,32 @@ import { useWindowStore } from "@/store/window-store";
  */
 export function useForkWindow(
   navigateToSpawnedWindow: (server: string, windowId: string) => void,
-): (server: string, windowId: string, where?: ForkWhere) => Promise<void> {
+): (server: string, windowId: string, where?: ForkWhere, agentPreset?: string) => Promise<void> {
   const addGhostWindow = useWindowStore((s) => s.addGhostWindow);
   const removeGhost = useWindowStore((s) => s.removeGhost);
   const { addToast } = useToast();
 
   return useCallback(
-    (server: string, windowId: string, where?: ForkWhere) => {
+    (server: string, windowId: string, where?: ForkWhere, agentPreset?: string) => {
       const src = useWindowStore.getState().entries.get(`${server}:${windowId}`);
-      const ghostId = src ? addGhostWindow(server, src.session, `${src.name}-fork`) : undefined;
-      return forkWindow(server, windowId, where)
+      const ghostName = agentPreset ? `${src?.name ?? ""}-${agentPreset}` : `${src?.name ?? ""}-fork`;
+      const ghostId = src ? addGhostWindow(server, src.session, ghostName) : undefined;
+      const req = agentPreset
+        ? forkWindow(server, windowId, where, false, agentPreset)
+        : forkWindow(server, windowId, where);
+      return req
         .then((res) => {
+          if (agentPreset) {
+            addToast(`Switched to ${agentPreset}${res.mode ? ` (${res.mode})` : ""}`, "info");
+          }
           if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
         })
         .catch((err: Error) => {
           if (ghostId) removeGhost(ghostId);
-          addToast(err.message || "Failed to fork conversation", "error");
+          addToast(
+            err.message || (agentPreset ? "Failed to switch agent" : "Failed to fork conversation"),
+            "error",
+          );
         });
     },
     [navigateToSpawnedWindow, addGhostWindow, removeGhost, addToast],

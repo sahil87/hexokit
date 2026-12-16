@@ -2008,6 +2008,13 @@ export async function postFabConfig(
 
 // --- gig agent presets (the Settings dialog's Agents tab: Use a preset, Presets) ---
 
+/** Resolved CLI, model, and effort for a single gig role. */
+export type GigApplied = {
+  cli: string;
+  model: string;
+  effort: string;
+};
+
 /** One row of `gig preset ls`. `repo` rows cannot appear from the daemon's
  *  $HOME view but are read-only if they do. */
 export type GigPresetRow = {
@@ -2017,6 +2024,7 @@ export type GigPresetRow = {
   extends?: string;
   default: boolean;
   builtin?: boolean;
+  session?: GigApplied;
 };
 
 /** A preset as the choosers, the spawn dialog and the palette list it. */
@@ -2025,6 +2033,7 @@ export type FabAgentPreset = {
   description?: string;
   /** shipped | user | repo — gig's source, as `gig preset ls` reports it. */
   source: string;
+  session?: GigApplied;
 };
 
 export type GigRole = { name: string; source: string; by: string[]; about: string };
@@ -2034,7 +2043,15 @@ export type GigCli = {
   source: string;
   description?: string;
   /** `effort` lists the efforts the CLI accepts; absent when it takes none. */
-  can: { run: boolean; effort?: string[]; resume: boolean; native: boolean };
+  can: {
+    run: boolean;
+    effort?: string[];
+    resume: boolean;
+    fork?: boolean;
+    export?: boolean;
+    import?: boolean;
+    native: boolean;
+  };
 };
 
 export type GigPresetsDocument =
@@ -2368,23 +2385,36 @@ export async function spawnRiff(
  *  (`worktree`). */
 export type ForkWhere = "checkout" | "worktree";
 
-/** Fork the window's agent conversation into a NEW window in the SAME session —
- *  in the same directory, or (`where: "worktree"`) in a new worktree + branch.
- *  Window-keyed and body-less: the backend derives
- *  the session, the Claude session uuid, the directory, and the new window's name
+/** Transfer fidelity reported by `POST /api/windows/{id}/fork` when routing
+ *  through `gig switch --prepare --json` or native fork. */
+export type ForkTransferMode = "fork" | "native" | "canonical" | "prompt";
+
+/** Response shape of `POST /api/windows/{windowId}/fork`. */
+export type ForkWindowResult = RiffSpawnResult & {
+  worktreePath?: string;
+  mode?: ForkTransferMode;
+  targetCli?: string;
+};
+
+/** Fork or switch the window's agent conversation into a NEW window in the
+ *  SAME session — in the same directory, or (`where: "worktree"`) in a new
+ *  worktree + branch. Window-keyed and body-less: the backend derives
+ *  the session, the agent session ref, the directory, and the new window's name
  *  server-side from `windowId` alone — the client never supplies a session ref.
- *  Returns riff's spawn result, so the caller navigates exactly as it does after
- *  a spawn. Throws on a non-ok response: `404` when the window has no forkable
- *  claude agent session, `400` when its directory is not inside a git repo. */
+ *  When `agentPreset` is non-empty, passes `agent_preset` to switch into that
+ *  preset via `gig switch`. Returns riff's spawn result plus optional
+ *  `worktreePath`, `mode`, and `targetCli`. */
 export async function forkWindow(
   server: string,
   windowId: string,
   where: ForkWhere = "checkout",
   detached = false,
-): Promise<RiffSpawnResult> {
+  agentPreset?: string,
+): Promise<ForkWindowResult> {
   const params = new URLSearchParams();
   if (where === "worktree") params.set("where", "worktree");
   if (detached) params.set("detached", "true");
+  if (agentPreset) params.set("agent_preset", agentPreset);
   const qs = params.toString();
   const query = qs ? `?${qs}` : "";
   const res = await fetch(

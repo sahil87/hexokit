@@ -58,6 +58,7 @@ import {
 } from "@/contexts/session-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { makeSession, makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
+import { resetAgentPresetCache } from "@/lib/agent-presets";
 
 // `@/app` transitively imports terminal-client → @xterm/addon-unicode-graphemes,
 // whose import-time trie init is a documented CI flake ("Data error" — see
@@ -184,6 +185,13 @@ const apiSpies = vi.hoisted(() => ({
   setWindowOptions: vi.fn(),
   selectWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
   createWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true, windowId: "@9" })),
+  spawnRiff: vi.fn((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ server: "srv", session: "alpha", window: "riff", windowId: "@11" }),
+  ),
+  forkWindow: vi.fn((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ server: "srv", session: "alpha", window: "w-codex", windowId: "@12", mode: "canonical", targetCli: "codex" }),
+  ),
+  getGigPresets: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ installed: false })),
   addWebTab: vi.fn((..._args: unknown[]): Promise<{ index: number; existed: boolean; url: string }> =>
     Promise.resolve({ index: 1, existed: false, url: "https://example.com" }),
   ),
@@ -202,6 +210,9 @@ vi.mock("@/api/client", async (importOriginal) => {
     getSessions: () => Promise.resolve([]),
     getDirectories: () => Promise.resolve([]),
     createWindow: (...args: unknown[]) => apiSpies.createWindow(...args),
+    spawnRiff: (...args: unknown[]) => apiSpies.spawnRiff(...args),
+    forkWindow: (...args: unknown[]) => apiSpies.forkWindow(...args),
+    getGigPresets: (...args: unknown[]) => apiSpies.getGigPresets(...args),
     selectWindow: (...args: unknown[]) => apiSpies.selectWindow(...args),
     setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
     addWebTab: (...args: unknown[]) => apiSpies.addWebTab(...args),
@@ -1526,6 +1537,10 @@ describe("desktop operator route and role boards", () => {
 
   afterEach(() => {
     cleanup();
+    resetAgentPresetCache();
+    apiSpies.getGigPresets.mockImplementation(() => Promise.resolve({ installed: false }));
+    apiSpies.spawnRiff.mockClear();
+    apiSpies.forkWindow.mockClear();
     if (intersectionObserver) {
       Object.defineProperty(globalThis, "IntersectionObserver", intersectionObserver);
     } else {
@@ -1682,6 +1697,162 @@ describe("desktop operator route and role boards", () => {
     fireEvent.keyDown(window, { code: "KeyY", key: "Y", ctrlKey: true, shiftKey: true });
     fireEvent.keyUp(window, { code: "KeyY", key: "Y" });
     expect(apiSpies.createWindow).not.toHaveBeenCalled();
+  });
+
+  it("wires TabLauncherOverlay A2 presets to spawnRiff/forkWindow and registers Cmd+K Tab: Switch Agent…", async () => {
+    resetAgentPresetCache();
+    apiSpies.getGigPresets.mockResolvedValue({
+      installed: true,
+      presets: [
+        {
+          name: "claude",
+          source: "shipped",
+          description: "Claude",
+          default: true,
+          session: { cli: "claude", model: "opus", effort: "high" },
+        },
+        {
+          name: "codex",
+          source: "shipped",
+          description: "Codex",
+          default: false,
+          session: { cli: "codex", model: "gpt-6.3-astra", effort: "high" },
+        },
+      ],
+      machine_default: "claude",
+      roles: [],
+      clis: [
+        { name: "claude", source: "shipped", can: { run: true, resume: true, fork: true, export: true, import: true, native: true } },
+        { name: "codex", source: "shipped", can: { run: true, resume: false, fork: true, export: true, import: true, native: false } },
+      ],
+    });
+
+    const swRoot = createRootRoute({
+      component: () => (
+        <ThemeProvider>
+          <ToastProvider>
+            <InstanceNameProvider>
+              <ChromeProvider>
+                <ZenProvider>
+                  <FocusedTerminalProvider>
+                    <OptimisticProvider>
+                      <TopBarSlotProvider>
+                        <FocusedPaneProvider>
+                          <ServerDialogsProvider><NewSheetProvider>
+                            <PaletteActionsProvider globalActions={[]}>
+                              <GuiOffRequestProvider value={undefined}>
+                                <MetricsProvider value={null}>
+                                  <HostMetricsProvider value={null}>
+                                    <StandaloneSessionContextProvider
+                                      value={{
+                                        currentServer: null,
+                                        servers: [{ name: "srv", sessionCount: 1 }] as ServerInfo[],
+                                        serversLoaded: true,
+                                        sessionsByServer: new Map([
+                                          [
+                                            "srv",
+                                            [
+                                              makeSession({
+                                                name: "alpha",
+                                                windows: [
+                                                  makeWindowWithPanes({
+                                                    windowId: "@0",
+                                                    index: 0,
+                                                    isActiveWindow: true,
+                                                    agentProvider: "claude",
+                                                    agentCanFork: true,
+                                                    agentCanExport: true,
+                                                    panes: [{ paneId: "%1", paneIndex: 0, command: "claude", cwd: "/tmp/repo", gitBranch: "main", isActive: true }],
+                                                  }),
+                                                ],
+                                              }),
+                                            ],
+                                          ],
+                                        ]),
+                                        sessionsReceivedByServer: new Map([["srv", true]]),
+                                        isConnectedByServer: new Map([["srv", true]]),
+                                      }}
+                                    >
+                                      <BoardPaletteProbe />
+                                      <Outlet />
+                                    </StandaloneSessionContextProvider>
+                                  </HostMetricsProvider>
+                                </MetricsProvider>
+                              </GuiOffRequestProvider>
+                            </PaletteActionsProvider>
+                          </NewSheetProvider></ServerDialogsProvider>
+                        </FocusedPaneProvider>
+                      </TopBarSlotProvider>
+                    </OptimisticProvider>
+                  </FocusedTerminalProvider>
+                </ZenProvider>
+              </ChromeProvider>
+            </InstanceNameProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      ),
+    });
+    const swServer = createRoute({ getParentRoute: () => swRoot, path: "/$server", component: ServerShell });
+    const swTerm = createRoute({
+      getParentRoute: () => swServer,
+      path: "/$window",
+      validateSearch: validateTerminalSearch,
+      params: {
+        parse: (params) => ({ window: urlSegmentToWindowId(params.window) }),
+        stringify: (params) => ({ window: windowIdToUrlSegment(params.window) }),
+      },
+    });
+    const router = createRouter({
+      routeTree: swRoot.addChildren([swServer.addChildren([swTerm])]),
+      history: createMemoryHistory({ initialEntries: ["/srv/0"] }),
+    });
+    render(<RouterProvider router={router} />);
+
+    // ⌘K registers Tab: Switch Agent… and invokes forkWindow with agentPreset.
+    await waitFor(() => {
+      const switchAct = readRouteActions?.().find((a) => a.id === "switch-agent-window");
+      expect(switchAct).toBeDefined();
+    });
+    const switchAct = readRouteActions?.().find((a) => a.id === "switch-agent-window");
+    const rows = switchAct?.subList?.rows;
+    expect(Array.isArray(rows)).toBe(true);
+    if (Array.isArray(rows)) {
+      const codexRow = rows.find((r) => r.label === "codex");
+      expect(codexRow?.description).toContain("canonical");
+      codexRow?.onSelect();
+      expect(apiSpies.forkWindow).toHaveBeenCalledWith("srv", "@0", "checkout", false, "codex");
+    }
+
+    // Open TabLauncherOverlay via palette action, select codex, and launch Row 1 (key 2 -> spawnRiff).
+    apiSpies.spawnRiff.mockClear();
+    apiSpies.forkWindow.mockClear();
+    const openTabLauncher = readRouteActions?.().find((a) => a.id === "tab-launcher-open");
+    expect(openTabLauncher).toBeDefined();
+    act(() => {
+      openTabLauncher?.onSelect();
+    });
+    expect(screen.getByTestId("launcher-preset-chip-codex")).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-preset-chip-codex"));
+      fireEvent.keyDown(window, { key: "2" });
+    });
+    expect(apiSpies.spawnRiff).toHaveBeenCalledWith("srv", "alpha", {
+      where: "checkout",
+      agentPreset: "codex",
+    });
+
+    // Open Split New Tab Launcher, select codex, and launch Row 2 (key 3 -> detached forkWindow).
+    const openSplitLauncher = readRouteActions?.().find((a) => a.id === "split-new-tab");
+    expect(openSplitLauncher).toBeDefined();
+    act(() => {
+      openSplitLauncher?.onSelect();
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-preset-chip-codex"));
+      fireEvent.keyDown(window, { key: "3" });
+    });
+    expect(apiSpies.forkWindow).toHaveBeenCalledWith("srv", "@0", "checkout", true, "codex");
   });
 });
 

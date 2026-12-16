@@ -96,4 +96,52 @@ describe("useForkWindow", () => {
     // Empty windowId: no navigation, SSE surfaces the row.
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it("names the placeholder `<name>-<preset>`, passes agentPreset to forkWindow, and toasts the switch mode", async () => {
+    forkWindow.mockResolvedValue({
+      server: "rk",
+      session: "demo",
+      window: "login-agent-codex",
+      windowId: "@4",
+      mode: "canonical",
+      targetCli: "codex",
+    });
+    const navigate = vi.fn();
+    function Harness() {
+      const fork = useForkWindow(navigate);
+      return (
+        <button type="button" onClick={() => void fork("rk", "@2", "worktree", "codex")}>
+          switch
+        </button>
+      );
+    }
+    render(<Harness />, { wrapper });
+    act(() => {
+      screen.getByText("switch").click();
+    });
+
+    expect(forkWindow).toHaveBeenCalledWith("rk", "@2", "worktree", false, "codex");
+    expect(useWindowStore.getState().ghosts.map((g) => g.name)).toEqual(["login-agent-codex"]);
+    expect(await screen.findByText("Switched to codex (canonical)")).toBeInTheDocument();
+    expect(navigate).toHaveBeenCalledWith("rk", "@4");
+  });
+
+  it("toasts a switch-specific fallback error when agentPreset switch fails without message", async () => {
+    forkWindow.mockRejectedValue(new Error(""));
+    const navigate = vi.fn();
+    function Harness() {
+      const fork = useForkWindow(navigate);
+      return (
+        <button type="button" onClick={() => void fork("rk", "@2", "checkout", "codex")}>
+          switch
+        </button>
+      );
+    }
+    render(<Harness />, { wrapper });
+    act(() => {
+      screen.getByText("switch").click();
+    });
+    expect(await screen.findByText("Failed to switch agent")).toBeInTheDocument();
+    expect(useWindowStore.getState().ghosts).toEqual([]);
+  });
 });

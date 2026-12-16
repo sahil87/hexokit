@@ -141,8 +141,13 @@ import { buildServerProtectActions } from "@/lib/palette/server-protect";
 import { buildServerAdoptActions } from "@/lib/palette/server-adopt";
 import { buildServerSetColorAction } from "@/lib/palette/server-color";
 import { buildAgentPresetActions } from "@/lib/palette/agent-preset";
-import { loadGroupAgentPresets, loadMachineAgentPresets } from "@/lib/agent-presets";
-import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
+import {
+  NO_AGENT_PRESET,
+  loadGroupAgentPresets,
+  loadMachineAgentPresets,
+  resolveAgentPreset,
+} from "@/lib/agent-presets";
+import { useMachineAgentPresetInfo } from "@/hooks/use-machine-agent-preset-info";
 import { buildShellServerActions } from "@/lib/palette/shell";
 import { buildWebEngineActions, buildWebInspectActions } from "@/lib/palette/web-engine";
 import { canCloseShellWindow, canNewShellWindow, canOpenShellHostPath, canShellPopout, canShellWeb, closeShellWindow, isShell, listShellHosts, listShellServers, newShellWindow, onShellNavigate, openShellHostPath, switchShellServer } from "@/lib/shell";
@@ -228,8 +233,8 @@ import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
 import { HeadsetIcon } from "@/components/sidebar/icons";
 import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
-import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
-import { buildForkWindowActions } from "@/lib/palette/fork";
+import { canFixTabName, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
+import { buildForkWindowActions, buildSwitchAgentActions } from "@/lib/palette/fork";
 import { PaneSegment, PopOutButton } from "@/components/pane-segment";
 import { TtyOverflowMenu } from "@/components/minimal-terminal";
 import { SurfaceLayout } from "@/components/surface-layout";
@@ -4106,6 +4111,10 @@ function AppShell() {
   // row and in-flight contract live in useForkWindow.
   const handleForkWindow = useForkWindow(navigateToSpawnedWindow);
 
+  const machinePresetInfo = useMachineAgentPresetInfo();
+  const machineAgentPresets = machinePresetInfo?.presets;
+  const currentServerInfo = servers.find((s) => s.name === server);
+
   // Resolve the launcher's target window & session from the focused split tile
   // (falling back to the route window on single-tile views) so ⌘T / ⌘D fork &
   // git-repo context match whichever terminal tile currently holds focus.
@@ -4113,16 +4122,22 @@ function AppShell() {
     if (focusedTileWindowId && focusedTileWindowId !== windowParam) {
       for (const s of sessions) {
         const match = s.windows.find((w) => w.windowId === focusedTileWindowId);
-        if (match) return { sessionName: s.name, window: match };
+        if (match) return { session: s, sessionName: s.name, window: match };
       }
     }
-    return { sessionName, window: currentWindow };
-  }, [focusedTileWindowId, windowParam, sessions, sessionName, currentWindow]);
+    return { session: currentSession, sessionName, window: currentWindow };
+  }, [focusedTileWindowId, windowParam, sessions, currentSession, sessionName, currentWindow]);
 
   const launcherWindow = launcherTarget.window;
   const launcherSessionName = launcherTarget.sessionName;
+  const launcherSession = launcherTarget.session;
   const inGitRepo = Boolean(launcherWindow && windowBranch(launcherWindow));
-  const canForkCurrent = Boolean(launcherWindow && canForkWindow(launcherWindow));
+  const resolvedLauncherPreset = resolveAgentPreset({
+    own: launcherWindow?.agentPreset,
+    group: launcherSession?.agent_preset,
+    workspace: currentServerInfo?.agent_preset,
+    machineDefault: machinePresetInfo?.machineDefault,
+  });
 
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -4165,7 +4180,11 @@ function AppShell() {
   );
 
   const executeTabLauncherAction = useCallback(
-    (actionId: TabLauncherActionId, destination: TabLauncherDestination) => {
+    (
+      actionId: TabLauncherActionId,
+      destination: TabLauncherDestination,
+      agentPreset?: string,
+    ) => {
       if (server === DAEMON_SERVER) return;
       const targetSession = sessionNameRef.current;
       const curWin = launcherWindowRef.current;
@@ -4178,15 +4197,18 @@ function AppShell() {
             handleCreateWindow(targetSession);
             return;
           case "agent-here":
-            addToast("Starting new agent…", "info");
-            void spawnRiff(server, targetSession, { where: "checkout" })
+            addToast(agentPreset ? `Starting ${agentPreset}…` : "Starting new agent…", "info");
+            void spawnRiff(server, targetSession, {
+              where: "checkout",
+              ...(agentPreset ? { agentPreset } : {}),
+            })
               .then((res) => {
                 if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
               })
               .catch((err: Error) => addToast(err.message || "Failed to start agent", "error"));
             return;
           case "fork-here":
-            if (curWin) void handleForkWindow(server, curWin.windowId, "checkout");
+            if (curWin) void handleForkWindow(server, curWin.windowId, "checkout", agentPreset);
             return;
           case "term-wt":
             addToast("Creating worktree terminal…", "info");
@@ -4197,15 +4219,21 @@ function AppShell() {
               .catch((err: Error) => addToast(err.message || "Failed to create worktree terminal", "error"));
             return;
           case "agent-wt":
-            addToast("Creating worktree agent…", "info");
-            void spawnRiff(server, targetSession, { where: "worktree" })
+            addToast(
+              agentPreset ? `Creating worktree (${agentPreset})…` : "Creating worktree agent…",
+              "info",
+            );
+            void spawnRiff(server, targetSession, {
+              where: "worktree",
+              ...(agentPreset ? { agentPreset } : {}),
+            })
               .then((res) => {
                 if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
               })
               .catch((err: Error) => addToast(err.message || "Failed to start worktree agent", "error"));
             return;
           case "fork-wt":
-            if (curWin) void handleForkWindow(server, curWin.windowId, "worktree");
+            if (curWin) void handleForkWindow(server, curWin.windowId, "worktree", agentPreset);
             return;
         }
       }
@@ -4219,8 +4247,15 @@ function AppShell() {
             .catch((err: Error) => addToast(err.message || "Failed to create split tab", "error"));
           return;
         case "agent-here":
-          addToast("Starting agent in split…", "info");
-          void spawnRiff(server, targetSession, { where: "checkout", detached: true })
+          addToast(
+            agentPreset ? `Starting ${agentPreset} in split…` : "Starting agent in split…",
+            "info",
+          );
+          void spawnRiff(server, targetSession, {
+            where: "checkout",
+            detached: true,
+            ...(agentPreset ? { agentPreset } : {}),
+          })
             .then((res) => {
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
@@ -4228,12 +4263,26 @@ function AppShell() {
           return;
         case "fork-here":
           if (!curWin) return;
-          addToast("Forking conversation in split…", "info");
-          void forkWindow(server, curWin.windowId, "checkout", true)
+          addToast(
+            agentPreset
+              ? `Switching to ${agentPreset} in split…`
+              : "Forking conversation in split…",
+            "info",
+          );
+          void forkWindow(server, curWin.windowId, "checkout", true, agentPreset)
             .then((res) => {
+              if (agentPreset) {
+                addToast(`Switched to ${agentPreset}${res.mode ? ` (${res.mode})` : ""}`, "info");
+              }
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
-            .catch((err: Error) => addToast(err.message || "Failed to fork into split", "error"));
+            .catch((err: Error) =>
+              addToast(
+                err.message ||
+                  (agentPreset ? "Failed to switch into split" : "Failed to fork into split"),
+                "error",
+              ),
+            );
           return;
         case "term-wt":
           addToast("Creating worktree terminal in split…", "info");
@@ -4244,8 +4293,17 @@ function AppShell() {
             .catch((err: Error) => addToast(err.message || "Failed to create worktree split", "error"));
           return;
         case "agent-wt":
-          addToast("Creating worktree agent in split…", "info");
-          void spawnRiff(server, targetSession, { where: "worktree", detached: true })
+          addToast(
+            agentPreset
+              ? `Creating worktree (${agentPreset}) in split…`
+              : "Creating worktree agent in split…",
+            "info",
+          );
+          void spawnRiff(server, targetSession, {
+            where: "worktree",
+            detached: true,
+            ...(agentPreset ? { agentPreset } : {}),
+          })
             .then((res) => {
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
@@ -4253,12 +4311,28 @@ function AppShell() {
           return;
         case "fork-wt":
           if (!curWin) return;
-          addToast("Forking conversation to worktree split…", "info");
-          void forkWindow(server, curWin.windowId, "worktree", true)
+          addToast(
+            agentPreset
+              ? `Switching to ${agentPreset} in worktree split…`
+              : "Forking conversation to worktree split…",
+            "info",
+          );
+          void forkWindow(server, curWin.windowId, "worktree", true, agentPreset)
             .then((res) => {
+              if (agentPreset) {
+                addToast(`Switched to ${agentPreset}${res.mode ? ` (${res.mode})` : ""}`, "info");
+              }
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
-            .catch((err: Error) => addToast(err.message || "Failed to fork worktree into split", "error"));
+            .catch((err: Error) =>
+              addToast(
+                err.message ||
+                  (agentPreset
+                    ? "Failed to switch worktree into split"
+                    : "Failed to fork worktree into split"),
+                "error",
+              ),
+            );
           return;
       }
     },
@@ -4884,6 +4958,15 @@ function AppShell() {
                   void handleForkWindow(server, currentWindow.windowId, where);
                 })
               : []),
+            ...(!isDaemonServer
+              ? buildSwitchAgentActions(currentWindow, {
+                  presets: machinePresetInfo?.presets,
+                  clis: machinePresetInfo?.clis,
+                  onSwitch: (where, agentPreset) => {
+                    void handleForkWindow(server, currentWindow.windowId, where, agentPreset);
+                  },
+                })
+              : []),
             {
               id: "kill-window",
               label: "Tab: Kill",
@@ -4965,7 +5048,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [isDaemonServer, sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName, hopAddRepoEntry],
+    [isDaemonServer, sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, machinePresetInfo, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName, hopAddRepoEntry],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under
@@ -6152,8 +6235,6 @@ function AppShell() {
   // — no tab, group or workspace action is offered. The writes wake the SSE hub
   // backend-side, so the card lines repaint from the stream; the servers refresh
   // covers the one-time-fetched list. A 400 (unknown preset) surfaces as a toast.
-  const machineAgentPresets = useMachineAgentPresets();
-  const currentServerInfo = servers.find((s) => s.name === server);
   const refreshServers = ctx.refreshServers;
   const groupAgentPreset = currentSession?.agent_preset;
   const workspaceAgentPreset = currentServerInfo?.agent_preset;
@@ -7603,9 +7684,17 @@ function AppShell() {
                     controllerRef={tabLauncherRef}
                     sessionName={launcherSessionName ?? displaySession}
                     inGitRepo={inGitRepo}
-                    canFork={canForkCurrent}
+                    canFork={launcherWindow?.agentCanFork === true}
+                    canExport={launcherWindow?.agentCanExport === true}
                     agentProvider={launcherWindow?.agentProvider}
                     agentPaneAvailable={launcherWindow?.agentPaneAvailable}
+                    presets={machinePresetInfo?.presets}
+                    clis={machinePresetInfo?.clis}
+                    inheritedPresetName={
+                      resolvedLauncherPreset.name === NO_AGENT_PRESET
+                        ? undefined
+                        : resolvedLauncherPreset.name
+                    }
                     getLayoutSnapshot={() => {
                       const m = layoutMetricsRef.current?.();
                       return {

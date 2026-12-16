@@ -1,10 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
+import type { FabAgentPreset, GigCli } from "@/api/client";
+import { LAUNCHER_PRESET_MRU_KEY } from "@/lib/launcher-preset-mru";
 import { TabLauncherOverlay, type TabLauncherController } from "./tab-launcher-overlay";
 import { count as overlayCount } from "@/lib/overlay-presence";
 import { TAB_LAUNCHER_HOLD_MS, TAB_LAUNCHER_TAP_GRACE_MS } from "@/lib/tab-launcher";
 import type { Layout, Rect } from "@/lib/surface-layout";
+
+const SAMPLE_CLIS: GigCli[] = [
+  { name: "claude", source: "shipped", can: { run: true, resume: true, fork: true, export: true, import: true, native: true } },
+  { name: "codex", source: "shipped", can: { run: true, resume: false, fork: true, export: true, import: true, native: false } },
+  { name: "pi", source: "shipped", can: { run: true, resume: true, fork: true, export: true, import: true, native: false } },
+  { name: "agy", source: "shipped", can: { run: true, resume: false, fork: false, export: true, import: false, native: false } },
+  { name: "gemini", source: "shipped", can: { run: true, resume: false, fork: false, export: false, import: false, native: false } },
+];
+
+const SAMPLE_PRESETS: FabAgentPreset[] = [
+  { name: "opus-codex-kimi", source: "user", session: { cli: "claude", model: "opus", effort: "high" } },
+  { name: "repo-team", source: "repo", session: { cli: "claude", model: "sonnet", effort: "medium" } },
+  { name: "codex", source: "shipped", session: { cli: "codex", model: "gpt-6.3-astra", effort: "high" } },
+  { name: "pi-gemini", source: "shipped", session: { cli: "pi", model: "google-vertex/gemini-4-neon", effort: "high" } },
+  { name: "antigravity", source: "shipped", session: { cli: "agy", model: "gemini-4-neon", effort: "high" } },
+];
 
 function renderOverlay(overrides: Partial<React.ComponentProps<typeof TabLauncherOverlay>> = {}) {
   const controllerRef = createRef<TabLauncherController>();
@@ -47,6 +65,7 @@ function renderOverlay(overrides: Partial<React.ComponentProps<typeof TabLaunche
 describe("TabLauncherOverlay", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    localStorage.clear();
   });
 
   afterEach(() => {
@@ -292,5 +311,164 @@ describe("TabLauncherOverlay", () => {
     expect(screen.getByTestId("launcher-option-fork-here")).toBeDisabled();
     expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("session not tracked");
     untracked.unmount();
+  });
+
+  it("omits Variant A2 preset strip cleanly when presets are absent or empty", () => {
+    const { controller } = renderOverlay({ presets: [] });
+    act(() => {
+      controller.openBloomed("tab");
+    });
+    expect(screen.queryByTestId("launcher-preset-chips")).toBeNull();
+    expect(screen.queryByTestId("launcher-preset-all-btn")).toBeNull();
+    expect(screen.getByText("Tab tab/split · Esc dismiss")).toBeInTheDocument();
+  });
+
+  it("renders Variant A2 chip strip, subline, MRU promotion, and forwards selected preset on launch", () => {
+    const { controller, onLaunch } = renderOverlay({
+      canFork: true,
+      canExport: true,
+      agentProvider: "claude",
+      presets: SAMPLE_PRESETS,
+      clis: SAMPLE_CLIS,
+      inheritedPresetName: "opus-codex-kimi",
+    });
+
+    act(() => {
+      controller.openBloomed("tab");
+    });
+
+    // Auto is active by default and 3 diverse non-inherited MRU chips are seeded.
+    expect(screen.getByTestId("launcher-preset-chip-auto")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("launcher-preset-chip-codex")).toBeInTheDocument();
+    expect(screen.getByTestId("launcher-preset-chip-pi-gemini")).toBeInTheDocument();
+    expect(screen.getByTestId("launcher-preset-chip-antigravity")).toBeInTheDocument();
+    expect(screen.getByTestId("launcher-preset-all-btn")).toHaveTextContent("All 5 ▾");
+    expect(screen.getByTestId("launcher-preset-subline")).toHaveTextContent("inherited: opus-codex-kimi (claude · opus · high)");
+    expect(screen.getByTestId("launcher-preset-subline")).toHaveTextContent("claude · native");
+
+    // Click codex chip -> updates subline, matrix titles, fidelity badge, and promotes MRU.
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-preset-chip-codex"));
+    });
+    expect(screen.getByTestId("launcher-preset-chip-codex")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("launcher-preset-subline")).toHaveTextContent("session: codex · gpt-6.3-astra · high");
+    expect(screen.getByTestId("launcher-preset-subline")).toHaveTextContent("claude → codex · canonical");
+    expect(screen.getByTestId("launcher-option-agent-here")).toHaveTextContent("Start codex");
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("Switch → codex");
+
+    // Launch Row 2 with key "3" -> forwards "codex".
+    act(() => {
+      fireEvent.keyDown(window, { key: "3" });
+    });
+    expect(onLaunch).toHaveBeenCalledWith("fork-here", "tab", "codex");
+    expect(JSON.parse(localStorage.getItem(LAUNCHER_PRESET_MRU_KEY)!)[0]).toBe("codex");
+
+    // Re-open resets selection back to Auto.
+    act(() => {
+      controller.openBloomed("tab");
+    });
+    expect(screen.getByTestId("launcher-preset-chip-auto")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("supports [ / ] cycling without mutating localStorage and clamps disabled Row 2 selection", () => {
+    const { controller } = renderOverlay({
+      canFork: true,
+      canExport: false,
+      agentProvider: "claude",
+      presets: SAMPLE_PRESETS,
+      clis: SAMPLE_CLIS,
+      inheritedPresetName: "opus-codex-kimi",
+    });
+
+    act(() => {
+      controller.openBloomed("tab");
+    });
+
+    // Move selection to Row 2 (fork-here, enabled under Auto because canFork=true).
+    act(() => {
+      fireEvent.keyDown(window, { key: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "ArrowDown" });
+    });
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveAttribute("aria-selected", "true");
+
+    // Cycle forward with ] to opus-codex-kimi -> canExport=false disables Row 2 and clamps selection!
+    act(() => {
+      fireEvent.keyDown(window, { key: "]" });
+    });
+    expect(screen.getByTestId("launcher-preset-chip-opus-codex-kimi")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("launcher-option-fork-here")).toBeDisabled();
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("claude cannot export");
+    expect(screen.getByTestId("launcher-option-agent-here")).toHaveAttribute("aria-selected", "true");
+    // Cycling via [ / ] must not write localStorage.
+    expect(localStorage.getItem(LAUNCHER_PRESET_MRU_KEY)).toBeNull();
+
+    // Cycle back with [ returns to Auto and re-enables Row 2.
+    act(() => {
+      fireEvent.keyDown(window, { key: "[" });
+    });
+    expect(screen.getByTestId("launcher-preset-chip-auto")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("launcher-option-fork-here")).toBeEnabled();
+  });
+
+  it("opens searchable popover with P, groups presets, suppresses matrix hotkeys, and handles two-layer Esc", () => {
+    const { controller, onLaunch } = renderOverlay({
+      canFork: true,
+      canExport: true,
+      agentProvider: "claude",
+      presets: SAMPLE_PRESETS,
+      clis: SAMPLE_CLIS,
+      inheritedPresetName: "opus-codex-kimi",
+    });
+
+    act(() => {
+      controller.openBloomed("tab");
+    });
+
+    // Press P -> opens popover and focuses search input.
+    act(() => {
+      fireEvent.keyDown(window, { key: "p" });
+    });
+    const popover = screen.getByTestId("launcher-preset-popover");
+    expect(popover).toBeInTheDocument();
+    expect(popover).toHaveTextContent("Custom");
+    expect(popover).toHaveTextContent("Repo");
+    expect(popover).toHaveTextContent("Built-in");
+    const search = screen.getByTestId("launcher-preset-search");
+    expect(document.activeElement).toBe(search);
+
+    // Matrix hotkeys (1-6, Tab, [, ]) are suppressed while popover is open.
+    act(() => {
+      fireEvent.keyDown(window, { key: "1" });
+      fireEvent.keyDown(window, { key: "Tab" });
+    });
+    expect(onLaunch).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New Tab" })).toBeInTheDocument();
+
+    // Esc closes popover only, keeping dialog open and returning focus to dialog.
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(screen.queryByTestId("launcher-preset-popover")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+
+    // Re-open with P, filter for "neon", navigate down, Enter picks pi-gemini and promotes MRU.
+    act(() => {
+      fireEvent.keyDown(window, { key: "P" });
+    });
+    act(() => {
+      fireEvent.change(screen.getByTestId("launcher-preset-search"), { target: { value: "neon" } });
+    });
+    expect(screen.queryByTestId("launcher-popover-item-codex")).toBeNull();
+    expect(screen.getByTestId("launcher-popover-item-pi-gemini")).toBeInTheDocument();
+    expect(screen.getByTestId("launcher-popover-item-antigravity")).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "Enter" });
+    });
+    expect(screen.queryByTestId("launcher-preset-popover")).toBeNull();
+    expect(screen.getByTestId("launcher-preset-chip-antigravity")).toHaveAttribute("aria-pressed", "true");
+    expect(JSON.parse(localStorage.getItem(LAUNCHER_PRESET_MRU_KEY)!)[0]).toBe("antigravity");
   });
 });

@@ -112,6 +112,17 @@ function resolveRawProvider(win: WindowInfo): string {
 }
 
 /**
+ * Resolve the canonical CLI icon for an arbitrary gig CLI name or alias
+ * (used by preset chips and search popovers). Falls back to `"agent"` for
+ * custom user-defined CLIs without requiring a HexoKit release.
+ */
+export function resolveCliIcon(cli: string | undefined): CliIconId {
+  const token = normalizeToken(cli);
+  if (!token) return "agent";
+  return KNOWN_CLI_ALIASES[token] ?? "agent";
+}
+
+/**
  * Resolve which CLI / terminal icon owns the window:
  *   1. `win.agentProvider` (from `@rk_pane_agent_session`) — known CLI or `"agent"` fallback.
  *   2. `win.monitoredAgent` (from operator watchlist) — known CLI or `"agent"` fallback.

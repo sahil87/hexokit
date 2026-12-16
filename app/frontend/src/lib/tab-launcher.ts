@@ -1,3 +1,4 @@
+import type { FabAgentPreset, GigCli } from "@/api/client";
 import {
   addSurface,
   isLeaf,
@@ -27,14 +28,29 @@ export type TabLauncherActionId =
 
 export type TabLauncherPhase = "idle" | "arming" | "holding" | "bloomed";
 
+export type LauncherCliCap = {
+  canExport: boolean;
+  canImport: boolean;
+  canFork: boolean;
+};
+
+export type TransferMode = "native" | "canonical" | "prompt";
+
 export type TabLauncherContext = {
   inGitRepo: boolean;
   canFork: boolean;
+  canExport?: boolean;
   splitAvailable: boolean;
   /** Reconciled agent CLI name on the target window (e.g. "claude", "codex", "agy", "pi"). */
   agentProvider?: string;
   /** True when a live agent pane is detected even without a verified session identity. */
   agentPaneAvailable?: boolean;
+  /** Explicit preset selection (`null` or `undefined` = Auto). */
+  selectedPreset?: FabAgentPreset | null;
+  /** Resolved workspace/group/machine default preset for Row 1 preview when Auto. */
+  inheritedPreset?: FabAgentPreset | null;
+  /** CLI capability map built from `GET /api/gig/presets` `clis`. */
+  cliCaps?: ReadonlyMap<string, LauncherCliCap>;
 };
 
 export type TabLauncherOption = {
@@ -131,12 +147,57 @@ export function optionByKey(key: string): TabLauncherOption | undefined {
   return TAB_LAUNCHER_OPTIONS.find((o) => o.key === key);
 }
 
+export function buildCliCapsMap(clis?: readonly GigCli[]): ReadonlyMap<string, LauncherCliCap> {
+  const map = new Map<string, LauncherCliCap>();
+  if (!clis) return map;
+  for (const cli of clis) {
+    map.set(cli.name, {
+      canExport: cli.can.export === true,
+      canImport: cli.can.import === true,
+      canFork: cli.can.fork === true,
+    });
+  }
+  return map;
+}
+
+export function resolveTransferMode(
+  srcCli: string | undefined,
+  targetCli: string | undefined,
+  cliCaps?: ReadonlyMap<string, LauncherCliCap>,
+): TransferMode | null {
+  if (!srcCli || !targetCli) return null;
+  const srcInfo = cliCaps?.get(srcCli);
+  const tgtInfo = cliCaps?.get(targetCli);
+  if ((srcInfo && !srcInfo.canExport) || !tgtInfo) return null;
+  if (srcCli === targetCli && tgtInfo.canImport) return "native";
+  if (tgtInfo.canImport) return "canonical";
+  return "prompt";
+}
+
+export function shortModelName(model: string): string {
+  if (!model) return "";
+  const idx = model.lastIndexOf("/");
+  return idx >= 0 ? model.slice(idx + 1) : model;
+}
+
+export function formatPresetSession(preset: FabAgentPreset): string {
+  if (!preset.session) return "";
+  return [shortModelName(preset.session.model), preset.session.effort].filter(Boolean).join(" · ");
+}
+
 export function disabledReasonForOption(
   option: TabLauncherOption,
   ctx: TabLauncherContext,
 ): string | null {
   if (option.requiresGit && !ctx.inGitRepo) return "not a git repo";
-  if (option.requiresFork && !ctx.canFork) {
+  if (option.requiresFork) {
+    if (ctx.selectedPreset) {
+      if (ctx.canExport) return null;
+      if (ctx.agentProvider) return `${ctx.agentProvider} cannot export`;
+      if (ctx.agentPaneAvailable) return "session not tracked";
+      return "no active agent";
+    }
+    if (ctx.canFork || ctx.canExport) return null;
     if (ctx.agentProvider) return `${ctx.agentProvider} cannot fork`;
     if (ctx.agentPaneAvailable) return "session not tracked";
     return "no active agent";
@@ -144,16 +205,79 @@ export function disabledReasonForOption(
   return null;
 }
 
+export function titleForOption(
+  option: TabLauncherOption,
+  ctx: TabLauncherContext,
+): string {
+  if (option.id === "agent-here" || option.id === "agent-wt") {
+    return ctx.selectedPreset ? `Start ${ctx.selectedPreset.name}` : option.title;
+  }
+  if (option.requiresFork) {
+    if (disabledReasonForOption(option, ctx) !== null || !ctx.agentProvider) {
+      return option.title;
+    }
+    if (!ctx.selectedPreset) {
+      return `Fork ${ctx.agentProvider} chat`;
+    }
+    const targetCli = ctx.selectedPreset.session?.cli;
+    return targetCli === ctx.agentProvider
+      ? `Fork → ${ctx.selectedPreset.name}`
+      : `Switch → ${ctx.selectedPreset.name}`;
+  }
+  return option.title;
+}
+
 export function subtitleForOption(
   option: TabLauncherOption,
   ctx: TabLauncherContext,
 ): string {
-  if (option.requiresFork && ctx.canFork && ctx.agentProvider) {
-    return option.id === "fork-wt"
-      ? `Fresh worktree + ${ctx.agentProvider} fork`
-      : `Branch ${ctx.agentProvider} chat here`;
+  if (option.id === "agent-here" || option.id === "agent-wt") {
+    const eff = ctx.selectedPreset ?? ctx.inheritedPreset;
+    if (eff?.session?.cli) {
+      const sessionBits = formatPresetSession(eff);
+      const shortModel = shortModelName(eff.session.model);
+      if (option.id === "agent-here") {
+        return sessionBits ? `${eff.session.cli} · ${sessionBits}` : eff.session.cli;
+      }
+      return shortModel ? `Worktree · ${eff.session.cli} · ${shortModel}` : `Worktree · ${eff.session.cli}`;
+    }
+    return option.subtitle;
   }
+
+  if (option.requiresFork && disabledReasonForOption(option, ctx) === null && ctx.agentProvider) {
+    const src = ctx.agentProvider;
+    const chosen = ctx.selectedPreset;
+    const targetCli = chosen?.session?.cli;
+    if (chosen && targetCli && targetCli !== src) {
+      return option.id === "fork-wt" ? `Worktree · ${src} → ${targetCli}` : `${src} → ${targetCli}`;
+    }
+    if (chosen && targetCli === src) {
+      const sessionBits = formatPresetSession(chosen);
+      const shortModel = shortModelName(chosen.session?.model ?? "");
+      if (option.id === "fork-wt") {
+        return `Worktree · ${shortModel || src}`;
+      }
+      return sessionBits ? `${src} · ${sessionBits}` : src;
+    }
+    return option.id === "fork-wt"
+      ? `Fresh worktree + ${src} ${ctx.canFork ? "fork" : "chat"}`
+      : ctx.canFork
+        ? `Branch ${src} chat here`
+        : `Copy ${src} chat here`;
+  }
+
   return option.subtitle;
+}
+
+export function badgeForOption(
+  option: TabLauncherOption,
+  ctx: TabLauncherContext,
+): TransferMode | null {
+  if (!option.requiresFork || disabledReasonForOption(option, ctx) !== null || !ctx.agentProvider) {
+    return null;
+  }
+  const targetCli = ctx.selectedPreset ? ctx.selectedPreset.session?.cli : ctx.agentProvider;
+  return resolveTransferMode(ctx.agentProvider, targetCli, ctx.cliCaps);
 }
 
 export function initialMatrixSelection(): { col: 0 | 1; row: 0 | 1 | 2 } {

@@ -25,9 +25,9 @@ export const GIG_ROLES: GigRole[] = [
 ];
 
 export const GIG_CLIS: GigCli[] = [
-  { name: "claude", source: "shipped", can: { run: true, effort: ["low", "medium", "high", "xhigh"], resume: true, native: true } },
-  { name: "codex", source: "shipped", can: { run: true, effort: ["low", "medium", "high", "xhigh"], resume: false, native: false } },
-  { name: "kimi", source: "shipped", can: { run: true, resume: false, native: false } },
+  { name: "claude", source: "shipped", can: { run: true, effort: ["low", "medium", "high", "xhigh"], resume: true, fork: true, export: true, import: true, native: true } },
+  { name: "codex", source: "shipped", can: { run: true, effort: ["low", "medium", "high", "xhigh"], resume: false, fork: true, export: true, import: true, native: false } },
+  { name: "kimi", source: "shipped", can: { run: true, resume: false, fork: false, export: true, import: false, native: false } },
 ];
 
 export const GIG_MODELS: GigModelsDocument = {

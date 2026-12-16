@@ -677,8 +677,11 @@ describe("Fork action row (260806-s4av)", () => {
     expect(screen.getByTestId("row-flyout-fork-worktree-action")).not.toHaveAttribute("aria-disabled");
   });
 
-  it("canForkWindow follows the server-derived agentCanFork capability", () => {
+  it("canForkWindow follows the server-derived agentCanFork and agentCanExport capabilities", () => {
     expect(canForkWindow(makeWindow({ agentCanFork: true }))).toBe(true);
+    expect(canForkWindow(makeWindow({ agentCanExport: true }))).toBe(true);
+    expect(canForkWindow(makeWindow({ agentCanFork: false, agentCanExport: true }))).toBe(true);
+    expect(canForkWindow(makeWindow({ agentCanFork: false, agentCanExport: false }))).toBe(false);
     expect(canForkWindow(makeWindow({ agentCanFork: false }))).toBe(false);
     // A stale payload naming a forkable provider without the flag does not
     // gate — the capability, not the provider name, decides.
