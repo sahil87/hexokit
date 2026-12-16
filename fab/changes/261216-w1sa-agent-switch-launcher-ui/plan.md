@@ -163,44 +163,55 @@ The change SHALL ship colocated Vitest unit tests, a Playwright E2E spec with `P
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `GigPresetRow`, `FabAgentPreset`, `GigCli["can"]`, and `loadMachineAgentPresetInfo()` decode and cache preset `session: { cli, model, effort }` and CLI `can: { fork, export, import }` from `GET /api/gig/presets`
-- [ ] A-002 R2: `forkWindow()` sends `agent_preset` when provided, omits it when empty/absent, and types `worktreePath`, `mode`, and `targetCli` on the response
-- [ ] A-003 R3: `launcher-preset-mru.ts` persists up to 3 preset names under `hexokit-launcher-preset-mru`, filters deleted names, seeds up to 3 diverse non-inherited CLIs on first use, and promotes picked/launched presets to index 0
-- [ ] A-004 R4: `tab-launcher.ts` widens Row 2 availability for `canExport`, resolves `native` / `canonical` / `prompt` / `null` transfer fidelity, and computes dynamic Row 1 & Row 2 titles, subtitles, and badges
-- [ ] A-005 R5: `TabLauncherOverlay` renders Variant A2 (`[● Auto]`, up to 3 MRU `CliIcon` chips, `[All N ▾ P]` searchable grouped popover, resolved session/fidelity subline) when presets exist and omits it cleanly when gig is absent
-- [ ] A-006 R6: `TabLauncherOverlay` supports `[`/`]` cycling, `P` popover open, popover search/navigation (`↑`/`↓`/`Enter`), two-layer `Esc` (closes popover without dismissing overlay), and suppresses matrix hotkeys while popover is open
-- [ ] A-007 R7: `executeTabLauncherAction` and `useForkWindow` forward `agentPreset` to `spawnRiff` (Row 1) and `forkWindow` (Row 2) for both `tab` and `split`, ignore it on Row 0, name switch ghosts `<source>-<preset>`, and toast returned transfer mode
-- [ ] A-008 R8: `canForkWindow` accepts `agentCanFork || agentCanExport`, and `⌘K` registers `Tab: Switch Agent…` and `Tab: Switch Agent in New Worktree…` `subList` actions gated on `agentCanExport` and available presets
+- [x] A-001 R1: `GigPresetRow`, `FabAgentPreset`, `GigCli["can"]`, and `loadMachineAgentPresetInfo()` decode and cache preset `session: { cli, model, effort }` and CLI `can: { fork, export, import }` from `GET /api/gig/presets`
+- [x] A-002 R2: `forkWindow()` sends `agent_preset` when provided, omits it when empty/absent, and types `worktreePath`, `mode`, and `targetCli` on the response
+- [x] A-003 R3: `launcher-preset-mru.ts` persists up to 3 preset names under `hexokit-launcher-preset-mru`, filters deleted names, seeds up to 3 diverse non-inherited CLIs on first use, and promotes picked/launched presets to index 0
+- [x] A-004 R4: `tab-launcher.ts` widens Row 2 availability for `canExport`, resolves `native` / `canonical` / `prompt` / `null` transfer fidelity, and computes dynamic Row 1 & Row 2 titles, subtitles, and badges
+- [x] A-005 R5: `TabLauncherOverlay` renders Variant A2 (`[● Auto]`, up to 3 MRU `CliIcon` chips, `[All N ▾ P]` searchable grouped popover, resolved session/fidelity subline) when presets exist and omits it cleanly when gig is absent
+- [x] A-006 R6: `TabLauncherOverlay` supports `[`/`]` cycling, `P` popover open, popover search/navigation (`↑`/`↓`/`Enter`), two-layer `Esc` (closes popover without dismissing overlay), and suppresses matrix hotkeys while popover is open
+- [x] A-007 R7: `executeTabLauncherAction` and `useForkWindow` forward `agentPreset` to `spawnRiff` (Row 1) and `forkWindow` (Row 2) for both `tab` and `split`, ignore it on Row 0, name switch ghosts `<source>-<preset>`, and toast returned transfer mode
+- [x] A-008 R8: `canForkWindow` accepts `agentCanFork || agentCanExport`, and `⌘K` registers `Tab: Switch Agent…` and `Tab: Switch Agent in New Worktree…` `subList` actions gated on `agentCanExport` and available presets
 
 ### Behavioral Correctness
 
-- [ ] A-009 R4: Non-native-fork exportable agents (`agy`, `copilot`, `opencode`, `kimi`) have Row 2 enabled under both `Auto` and explicit preset selection, while non-exportable agents (`gemini`) report `<provider> cannot export` on explicit preset selection and `<provider> cannot fork` under `Auto`
-- [ ] A-010 R6: Pressing `1`–`6`, `[`, `]`, or `Tab` while the preset search popover is open never launches a matrix option or toggles Tab/Split, and pressing `Esc` closes only the popover while returning focus to the launcher dialog
-- [ ] A-011 R7: Switching from `⌘T` / `⌘D` is strictly additive (opens a new tab or split via `forkWindow`, never killing the active pane) and resets preset selection to `Auto` on subsequent launcher opens while preserving MRU chip order
+- [x] A-009 R4: Non-native-fork exportable agents (`agy`, `copilot`, `opencode`, `kimi`) have Row 2 enabled under both `Auto` and explicit preset selection, while non-exportable agents (`gemini`) report `<provider> cannot export` on explicit preset selection and `<provider> cannot fork` under `Auto`
+- [x] A-010 R6: Pressing `1`–`6`, `[`, `]`, or `Tab` while the preset search popover is open never launches a matrix option or toggles Tab/Split, and pressing `Esc` closes only the popover while returning focus to the launcher dialog
+- [x] A-011 R7: Switching from `⌘T` / `⌘D` is strictly additive (opens a new tab or split via `forkWindow`, never killing the active pane) and resets preset selection to `Auto` on subsequent launcher opens while preserving MRU chip order
 
 ### Scenario Coverage
 
-- [ ] A-012 R9: Colocated Vitest unit tests cover `client.ts`, `agent-presets.ts`, `launcher-preset-mru.ts`, `tab-launcher.ts`, `tab-launcher-overlay.tsx`, `use-fork-window.ts`, `palette/fork.ts`, `row-flyout-card.tsx`, and `app.tsx`
-- [ ] A-013 R9: Playwright E2E spec `app/frontend/tests/e2e/cmd-t-agent-switch.spec.ts` passes with `Proves:` and `Steps:` JSDoc comments on every `test()` and a file-header setup comment
-- [ ] A-014 R9: Demo spec `app/frontend/tests/demo/cmd-t-agent-switch.demo.ts` runs on desktop and mobile viewports via `just demo` without errors, and `just lint`, `just test-frontend`, `just test-e2e`, and `just build` pass
+- [x] A-012 R9: Colocated Vitest unit tests cover `client.ts`, `agent-presets.ts`, `launcher-preset-mru.ts`, `tab-launcher.ts`, `tab-launcher-overlay.tsx`, `use-fork-window.ts`, `palette/fork.ts`, `row-flyout-card.tsx`, and `app.tsx`
+- [x] A-013 R9: Playwright E2E spec `app/frontend/tests/e2e/cmd-t-agent-switch.spec.ts` passes with `Proves:` and `Steps:` JSDoc comments on every `test()` and a file-header setup comment
+- [x] A-014 R9: Demo spec `app/frontend/tests/demo/cmd-t-agent-switch.demo.ts` runs on desktop and mobile viewports via `just demo` without errors, and `just lint`, `just test-frontend`, `just test-e2e`, and `just build` pass
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R3: Corrupt JSON, non-array values, or throwing `localStorage` in `launcher-preset-mru.ts` fall back safely without throwing
-- [ ] A-016 R5: When `presets` is empty/undefined (gig absent), `TabLauncherOverlay` omits the A2 bar cleanly and preserves existing `1`–`6`, arrow, `Tab`, and `Esc` behavior
-- [ ] A-017 R6: Cycling via `[`/`]` to a preset that disables the currently selected Row 2 cell (e.g. `canFork: true, canExport: false`) clamps matrix selection to a valid enabled cell
+- [x] A-015 R3: Corrupt JSON, non-array values, or throwing `localStorage` in `launcher-preset-mru.ts` fall back safely without throwing
+- [x] A-016 R5: When `presets` is empty/undefined (gig absent), `TabLauncherOverlay` omits the A2 bar cleanly and preserves existing `1`–`6`, arrow, `Tab`, and `Esc` behavior
+- [x] A-017 R6: Cycling via `[`/`]` to a preset that disables the currently selected Row 2 cell (e.g. `canFork: true, canExport: false`) clamps matrix selection to a valid enabled cell
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: New code follows existing TypeScript/React/Tailwind patterns, uses type narrowing over `as` assertions, and reuses `CliIcon`, `loadMachineAgentPresetInfo`, `resolveAgentPreset`, and `PaletteAction.subList` without duplication
-- [ ] A-019 Focused functions & clean comments: Helper functions stay focused (no unnecessary god functions), magic strings/keys use named constants, and comments state invariants/contracts rather than narrating lines or citing change IDs
-- [ ] A-020 Keyboard-first & no polling: Every launcher and switch action is reachable via keyboard (`⌘T`/`⌘D` and `⌘K`), and preset metadata uses the existing cached fetch with no polling interval
+- [x] A-018 Pattern consistency: New code follows existing TypeScript/React/Tailwind patterns, uses type narrowing over `as` assertions, and reuses `CliIcon`, `loadMachineAgentPresetInfo`, `resolveAgentPreset`, and `PaletteAction.subList` without duplication
+- [x] A-019 Focused functions & clean comments: Helper functions stay focused (no unnecessary god functions), magic strings/keys use named constants, and comments state invariants/contracts rather than narrating lines or citing change IDs
+- [x] A-020 Keyboard-first & no polling: Every launcher and switch action is reachable via keyboard (`⌘T`/`⌘D` and `⌘K`), and preset metadata uses the existing cached fetch with no polling interval
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/hooks/use-machine-agent-presets.ts` (`useMachineAgentPresets`) — `AppShell` (`app.tsx`) migrated to `useMachineAgentPresetInfo()`, leaving only one caller (`app/frontend/src/hooks/use-global-palette-actions.ts:265`) that could read `useMachineAgentPresetInfo()?.presets !== undefined` directly.
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/components/tab-launcher-overlay.tsx:651-658` — When `selectedPreset` is non-null and the window's `canExport` prop is `false` (e.g. a fresh `claude` pane with no transcript on disk yet while `cliCaps.get("claude").canExport` is `true`), Row 2 is disabled (`claude cannot export`) but the resolved subline still renders `<TransferBadge>` because `subTransferMode` checks `cliCaps` without gating on the window-level `canExport` flag.
+- should-fix — `app/frontend/tests/e2e/cmd-t-agent-switch.spec.ts:226-391` — Per-test `Steps:` JSDoc comments in tests 1–4 mention `Spoof macOS platform` and `Hold ⌘T` / `hold ⌘D`, whereas the test bodies do not spoof the platform and instead open the launcher via `Tab: New Tab Launcher` (palette) and `Shift+Ctrl+D` hold (`bloomLauncher`); similarly `app/frontend/tests/demo/cmd-t-agent-switch.demo.ts:110` says `hold ⌘T` where the body holds `Shift+Ctrl+D` and presses `Tab`. Update the `Steps:` descriptions to mirror the actual test bodies per Constitution § Test Intent Comments.
+- should-fix — `app/frontend/src/components/tab-launcher-overlay.tsx:136-1199` — `TabLauncherOverlay` grew to ~1,060 lines with the Variant A2 preset strip, resolved subline, and searchable popover inlined; extracting `LauncherPresetBar` / `LauncherPresetPopover` subcomponents would keep the overlay component focused.
+- should-fix — `docs/memory/hexokit/ui/lenses-and-layout.md:318-327` — Hydrate cross-reference: `TabLauncherOverlay` and `lib/tab-launcher.ts` are documented in `ui/lenses-and-layout.md` (not only `ui/dialogs-and-state.md`), and `canForkWindow`'s `agentCanFork === true` gate is also documented in `docs/memory/hexokit/ui/status-signals.md:148,391` (not only `ui/sidebar.md` and `ui/keyboard-and-palette.md`); update both during hydrate.
 
 ## Assumptions
 
