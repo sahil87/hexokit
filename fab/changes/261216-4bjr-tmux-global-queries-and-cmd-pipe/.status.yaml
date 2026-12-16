@@ -1,0 +1,58 @@
+id: 4bjr
+name: 261216-4bjr-tmux-global-queries-and-cmd-pipe
+created: 2026-12-16T18:17:47Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 9
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.8
+        reversibility: 90.6
+        competence: 93.9
+        disambiguation: 92.8
+stage_metrics:
+    intake: {started_at: "2026-12-16T18:17:47Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T18:22:53Z", first_started_at: "2026-12-16T18:17:47Z", active_s: 133}
+    apply: {started_at: "2026-12-16T18:47:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:54:13Z", first_started_at: "2026-12-16T18:22:53Z", active_s: 1246}
+    review: {started_at: "2026-12-16T18:54:13Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:56:56Z", first_started_at: "2026-12-16T18:36:40Z", active_s: 797}
+    hydrate: {started_at: "2026-12-16T18:56:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:58:37Z", first_started_at: "2026-12-16T18:56:56Z", active_s: 101}
+    ship: {started_at: "2026-12-16T18:58:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:59:07Z", first_started_at: "2026-12-16T18:58:37Z", active_s: 30}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1449
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2263
+    deleted: 71
+    net: 2192
+    excluding:
+        added: 1808
+        deleted: 61
+        net: 1747
+    tests:
+        added: 920
+        deleted: 31
+        net: 889
+    computed_at: "2026-12-16T18:59:07Z"
+    computed_at_stage: ship
+summary: Collapse FetchSessions to 4 server-wide tmux -a queries and add daemon-opt-in persistent per-server tmux -C command pipe with subprocess fallback
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T18:59:07Z

@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1129,9 +1130,9 @@ func TestDeriveAgentCanExport(t *testing.T) {
 // rollup feeds both conversationAvailable (locator) and agentCanFork (facts)
 // from the SAME rolled-up provider.
 func TestFetchSessionsDerivesAgentFlags(t *testing.T) {
-	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
 	t.Cleanup(func() {
-		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+		listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
 		SetConversationLocator(nil)
 		SetAgentFacts(nil)
 	})
@@ -1139,12 +1140,14 @@ func TestFetchSessionsDerivesAgentFlags(t *testing.T) {
 		return []tmux.SessionInfo{{Name: "one", Windows: 1}}, nil
 	}
 	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
-	listWindowsFn = func(_ context.Context, _, _ string) ([]tmux.WindowInfo, error) {
+	listAllWindowsFn = func(_ context.Context, _ string) (map[string][]tmux.WindowInfo, error) {
 		agentPane := func(provider, ref string) tmux.PaneInfo {
 			return tmux.PaneInfo{PaneID: "%1", IsActive: true, AgentProvider: provider, AgentSessionRef: ref}
 		}
-		return []tmux.WindowInfo{
-			{Index: 0, WindowID: "@1", Name: "work", Panes: []tmux.PaneInfo{agentPane("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37")}},
+		return map[string][]tmux.WindowInfo{
+			"one": {
+				{Index: 0, WindowID: "@1", Name: "work", Panes: []tmux.PaneInfo{agentPane("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37")}},
+			},
 		}, nil
 	}
 	socketPathFn = func(context.Context, string) (string, error) {
@@ -1203,9 +1206,9 @@ func TestFetchSessionsWatchlistSlug(t *testing.T) {
 	// session "main" holding one window whose pane is the watchlist join key.
 	stubFetchSeams := func(t *testing.T, socketPath string, socketErr error) {
 		t.Helper()
-		origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+		origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
 		t.Cleanup(func() {
-			listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+			listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
 		})
 		listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
 			return []tmux.SessionInfo{{Name: "main", Windows: 1}}, nil
@@ -1213,11 +1216,13 @@ func TestFetchSessionsWatchlistSlug(t *testing.T) {
 		listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) {
 			return nil, nil
 		}
-		listWindowsFn = func(_ context.Context, session, _ string) ([]tmux.WindowInfo, error) {
-			return []tmux.WindowInfo{{
-				Index: 0, WindowID: "@1", Name: session,
-				Panes: []tmux.PaneInfo{{PaneID: paneID, IsActive: true}},
-			}}, nil
+		listAllWindowsFn = func(_ context.Context, _ string) (map[string][]tmux.WindowInfo, error) {
+			return map[string][]tmux.WindowInfo{
+				"main": {{
+					Index: 0, WindowID: "@1", Name: "main",
+					Panes: []tmux.PaneInfo{{PaneID: paneID, IsActive: true}},
+				}},
+			}, nil
 		}
 		socketPathFn = func(context.Context, string) (string, error) {
 			return socketPath, socketErr
@@ -1352,9 +1357,9 @@ func TestFetchSessionsWatchlistSlug(t *testing.T) {
 // windows in one pass (@N is unique per server), so a holder in one session
 // marks the home window in another.
 func TestFetchSessionsDerivesAwayIn(t *testing.T) {
-	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
 	t.Cleanup(func() {
-		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+		listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
 	})
 	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
 		return []tmux.SessionInfo{{Name: "one", Windows: 2}, {Name: "two", Windows: 1}}, nil
@@ -1362,18 +1367,16 @@ func TestFetchSessionsDerivesAwayIn(t *testing.T) {
 	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) {
 		return nil, nil
 	}
-	listWindowsFn = func(_ context.Context, session, _ string) ([]tmux.WindowInfo, error) {
-		switch session {
-		case "one":
-			return []tmux.WindowInfo{
+	listAllWindowsFn = func(_ context.Context, _ string) (map[string][]tmux.WindowInfo, error) {
+		return map[string][]tmux.WindowInfo{
+			"one": {
 				{Index: 0, WindowID: "@3", Name: "home", Layout: "tty"},
 				{Index: 1, WindowID: "@7", Name: "holder", Layout: "h(tty,@3/tty)"},
-			}, nil
-		default:
-			return []tmux.WindowInfo{
+			},
+			"two": {
 				{Index: 0, WindowID: "@9", Name: "dead-ref", Layout: "h(tty,@44/tty)"},
-			}, nil
-		}
+			},
+		}, nil
 	}
 	socketPathFn = func(context.Context, string) (string, error) {
 		return "", fmt.Errorf("no server running")
@@ -1663,16 +1666,18 @@ func TestFetchSessionsFabPRsLastEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldSessions, oldClients, oldWindows, oldSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	oldSessions, oldClients, oldWindows, oldSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
 	t.Cleanup(func() {
-		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = oldSessions, oldClients, oldWindows, oldSocket
+		listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = oldSessions, oldClients, oldWindows, oldSocket
 	})
 	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
 		return []tmux.SessionInfo{{Name: "main", Windows: 1}}, nil
 	}
 	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
-	listWindowsFn = func(context.Context, string, string) ([]tmux.WindowInfo, error) {
-		return []tmux.WindowInfo{{WindowID: "@1", Name: "main", Panes: []tmux.PaneInfo{{Cwd: root, IsActive: true}}}}, nil
+	listAllWindowsFn = func(context.Context, string) (map[string][]tmux.WindowInfo, error) {
+		return map[string][]tmux.WindowInfo{
+			"main": {{WindowID: "@1", Name: "main", Panes: []tmux.PaneInfo{{Cwd: root, IsActive: true}}}},
+		}, nil
 	}
 	socketPathFn = func(context.Context, string) (string, error) {
 		return filepath.Join(t.TempDir(), "missing"), nil
@@ -1740,5 +1745,25 @@ func TestSplitStatusOwnerPreservesActionTarget(t *testing.T) {
 	panes[1].AgentFailed = true
 	if got := statusPane(panes); got != &panes[1] {
 		t.Fatalf("failure lost: %+v", got)
+	}
+}
+
+func TestFetchSessions_ErrNoFieldDelimiterPropagates(t *testing.T) {
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
+	t.Cleanup(func() {
+		listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+	})
+	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
+		return []tmux.SessionInfo{{Name: "main", Windows: 1}}, nil
+	}
+	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
+	listAllWindowsFn = func(context.Context, string) (map[string][]tmux.WindowInfo, error) {
+		return nil, tmux.ErrNoFieldDelimiter
+	}
+	socketPathFn = func(context.Context, string) (string, error) { return "", fmt.Errorf("no server") }
+
+	_, err := FetchSessions(context.Background(), "srv", nil, nil)
+	if !errors.Is(err, tmux.ErrNoFieldDelimiter) {
+		t.Fatalf("FetchSessions() err = %v, want ErrNoFieldDelimiter", err)
 	}
 }

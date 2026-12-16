@@ -1105,10 +1105,10 @@ type sessionData struct {
 // idiom) so tests drive the fetch path with fakes instead of a live tmux
 // server; production binds the internal/tmux functions verbatim.
 var (
-	listSessionsFn = tmux.ListSessionsStrict
-	listClientsFn  = tmux.ListClients
-	listWindowsFn  = tmux.ListWindows
-	socketPathFn   = tmux.SocketPath
+	listSessionsFn   = tmux.ListSessionsStrict
+	listClientsFn    = tmux.ListClients
+	listAllWindowsFn = tmux.ListAllWindowsAndPanes
+	socketPathFn     = tmux.SocketPath
 )
 
 // FetchSessions fetches all sessions from the specified server, derives project
@@ -1149,22 +1149,20 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 	}
 	viewers := foldViewers(clients, resolve)
 
-	// Fetch windows for all sessions in parallel.
-	data := make([]sessionData, len(sessionInfos))
-	var wg sync.WaitGroup
-
-	for i, info := range sessionInfos {
-		wg.Add(1)
-		go func(idx int, si tmux.SessionInfo) {
-			defer wg.Done()
-			windows, _ := listWindowsFn(ctx, si.Name, server)
-			if windows == nil {
-				windows = []tmux.WindowInfo{}
-			}
-			data[idx] = sessionData{info: si, windows: windows}
-		}(i, info)
+	// Fetch windows and panes for all sessions in 2 server-wide tmux calls
+	// (`list-windows -a` + `list-panes -a`) instead of 2*S per-session calls.
+	windowsBySession, winErr := listAllWindowsFn(ctx, server)
+	if errors.Is(winErr, tmux.ErrNoFieldDelimiter) {
+		return nil, winErr
 	}
-	wg.Wait()
+	data := make([]sessionData, len(sessionInfos))
+	for i, info := range sessionInfos {
+		windows := windowsBySession[info.Name]
+		if windows == nil {
+			windows = []tmux.WindowInfo{}
+		}
+		data[i] = sessionData{info: info, windows: windows}
+	}
 
 	// Away tier: per-window awayIn derivation runs ONCE across all sessions'
 	// windows (@N is unique per server, so a foreign leaf may name a window in
