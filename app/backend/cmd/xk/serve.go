@@ -395,12 +395,19 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 
-		// Enable persistent --stdio worker pooling for shll binaries before
-		// startup gig reads, and close all workers cleanly on shutdown.
+		// Enable persistent --stdio worker pooling for shll binaries and
+		// persistent per-server tmux -C command pipes before startup reads,
+		// and close both cleanly on shutdown.
 		stdioexec.EnableDefaultPool()
 		defer func() {
 			if err := stdioexec.CloseDefaultPool(); err != nil {
 				slog.Warn("stdioexec shutdown error", "err", err)
+			}
+		}()
+		tmux.EnableCommandPipe()
+		defer func() {
+			if err := tmux.CloseCommandPipes(); err != nil {
+				slog.Warn("tmux command pipe shutdown error", "err", err)
 			}
 		}()
 
@@ -490,13 +497,17 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		// unwired and the notify degrade stands).
 		var snapStore *snapshot.Store
 		var snapshotter *snapshot.Snapshotter
+		supervisor.OnSocketRemoved = tmux.EvictCommandPipe
 		if snapDir, err := snapshot.DefaultDir(); err != nil {
 			slog.Warn("layout snapshots disabled: state dir unresolvable", "err", err)
 		} else {
 			snapshot.MigrateLegacyDir(snapDir)
 			snapStore = snapshot.NewStore(snapDir)
 			snapshotter = snapshot.NewSnapshotter(supervisor, snapStore)
-			supervisor.OnSocketRemoved = snapshotter.OnServerRemoved
+			supervisor.OnSocketRemoved = func(name string) {
+				tmux.EvictCommandPipe(name)
+				snapshotter.OnServerRemoved(name)
+			}
 			apiServer.SetServerKillNotifier(snapshotter.NoteAuditedKill)
 			// The recovery endpoints read from the SAME store the snapshotter
 			// writes to, so /api/recovery offers exactly what was persisted.
@@ -621,6 +632,9 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown error", "err", err)
+		}
+		if err := tmux.CloseCommandPipes(); err != nil {
+			slog.Warn("tmux command pipe shutdown error", "err", err)
 		}
 		if err := stdioexec.CloseDefaultPool(); err != nil {
 			slog.Warn("stdioexec shutdown error", "err", err)

@@ -1457,12 +1457,21 @@ func (w WindowInfo) StoredRole() string {
 
 // tmuxExecServer runs a tmux command targeting the specified server and returns stdout lines (empty lines filtered).
 func tmuxExecServer(ctx context.Context, server string, args ...string) ([]string, error) {
-	full := append(serverArgs(server), args...)
-	out, err := RunOutput(ctx, full, RunOpts{})
-	if err != nil {
-		return nil, err
+	var rawOut string
+	if out, handled, err := defaultCmdPipePool.exec(ctx, server, args); handled {
+		if err != nil {
+			return nil, err
+		}
+		rawOut = out
+	} else {
+		full := append(serverArgs(server), args...)
+		out, err := RunOutput(ctx, full, RunOpts{})
+		if err != nil {
+			return nil, err
+		}
+		rawOut = string(out)
 	}
-	raw := strings.Trim(string(out), "\n\r ")
+	raw := strings.Trim(rawOut, "\n\r ")
 	if raw == "" {
 		return nil, nil
 	}
@@ -1521,6 +1530,12 @@ func tmuxExecList(ctx context.Context, server string, args ...string) ([]string,
 // (e.g., "invalid option", "no server running") to distinguish operational
 // states from real failures.
 func tmuxExecRawServer(ctx context.Context, server string, args ...string) (string, error) {
+	if out, handled, err := defaultCmdPipePool.exec(ctx, server, args); handled {
+		if err != nil {
+			return "", err
+		}
+		return out, nil
+	}
 	full := append(serverArgs(server), args...)
 	out, err := RunOutput(ctx, full, RunOpts{})
 	if err != nil {
@@ -2451,10 +2466,7 @@ func ListWindowsStrict(ctx context.Context, session string, server string) ([]Wi
 	return listWindows(ctx, session, server, true)
 }
 
-func listWindows(ctx context.Context, session string, server string, strict bool) ([]WindowInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
-	defer cancel()
-
+func windowListFormat() string {
 	fields := []string{
 		"#{window_width}",
 		"#{window_height}",
@@ -2499,7 +2511,111 @@ func listWindows(ctx context.Context, session string, server string, strict bool
 		"#{"+WindowAgentPresetOption+"}",
 		"#{"+legacyNoteOption+"}",
 	)
-	format := prNudgeFormat() + listDelim + strings.Join(fields, listDelim)
+	return prNudgeFormat() + listDelim + strings.Join(fields, listDelim)
+}
+
+func parseWindowsBySession(lines []string, nowUnix int64) map[string][]WindowInfo {
+	if len(lines) == 0 {
+		return nil
+	}
+	grouped := make(map[string][]string)
+	for _, line := range lines {
+		sessionName, rest, ok := strings.Cut(line, listDelim)
+		if !ok || sessionName == "" {
+			continue
+		}
+		grouped[sessionName] = append(grouped[sessionName], rest)
+	}
+	if len(grouped) == 0 {
+		return nil
+	}
+	result := make(map[string][]WindowInfo, len(grouped))
+	for sessionName, sessLines := range grouped {
+		if windows := parseWindows(sessLines, nowUnix); len(windows) > 0 {
+			result[sessionName] = windows
+		}
+	}
+	return result
+}
+
+func parsePanesBySession(lines []string) map[string]map[string][]PaneInfo {
+	if len(lines) == 0 {
+		return nil
+	}
+	grouped := make(map[string][]string)
+	for _, line := range lines {
+		sessionName, rest, ok := strings.Cut(line, listDelim)
+		if !ok || sessionName == "" {
+			continue
+		}
+		grouped[sessionName] = append(grouped[sessionName], rest)
+	}
+	if len(grouped) == 0 {
+		return nil
+	}
+	result := make(map[string]map[string][]PaneInfo, len(grouped))
+	for sessionName, sessLines := range grouped {
+		if byWindow := parsePanes(sessLines); len(byWindow) > 0 {
+			result[sessionName] = byWindow
+		}
+	}
+	return result
+}
+
+// ListAllWindowsAndPanes fetches every window and pane on server in two
+// server-wide tmux calls (`list-windows -a` + `list-panes -a`), grouped by
+// session name. Preserves the exact WindowInfo/PaneInfo parsing, delimiter
+// guard (ErrNoFieldDelimiter), non-fatal pane-read degradation, and
+// reconcileAgentStatus behavior of ListWindows without duplicating panes on
+// windows linked across multiple sessions.
+func ListAllWindowsAndPanes(ctx context.Context, server string) (map[string][]WindowInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	winFormat := "#{session_name}" + listDelim + windowListFormat()
+	lines, err := tmuxExecList(ctx, server, "list-windows", "-a", "-F", winFormat)
+	if err != nil {
+		if errors.Is(err, ErrNoFieldDelimiter) {
+			return nil, err
+		}
+		return nil, nil
+	}
+
+	bySession := parseWindowsBySession(lines, time.Now().Unix())
+	if len(bySession) == 0 {
+		return nil, nil
+	}
+
+	allPaneFormat := "#{session_name}" + listDelim + paneFormat
+	paneLines, paneErr := tmuxExecServer(ctx, server, "list-panes", "-a", "-F", allPaneFormat)
+	if paneErr == nil {
+		panesBySession := parsePanesBySession(paneLines)
+		if panesBySession != nil {
+			var paneGroups [][]PaneInfo
+			for sessName, windows := range bySession {
+				byWindow := panesBySession[sessName]
+				if byWindow == nil {
+					continue
+				}
+				for i := range windows {
+					windows[i].Panes = byWindow[windows[i].WindowID]
+					paneGroups = append(paneGroups, windows[i].Panes)
+				}
+			}
+			if len(paneGroups) > 0 {
+				reconcileAgentStatus(ctx, paneGroups...)
+			}
+		}
+	}
+
+	return bySession, nil
+}
+
+func listWindows(ctx context.Context, session string, server string, strict bool) ([]WindowInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+
+	format := windowListFormat()
 
 	lines, err := tmuxExecList(ctx, server, "list-windows", "-t", ExactSessionTarget(session), "-F", format)
 	if err != nil {
@@ -4623,6 +4739,8 @@ func ListKeys(server string) ([]string, error) {
 // KillServer kills a tmux server by name.
 // Returns nil if the server is already gone (no socket).
 func KillServer(server string) error {
+	EvictCommandPipe(server)
+
 	ctx, cancel := withTimeout()
 	defer cancel()
 

@@ -179,16 +179,18 @@ func TestReadOperatorStateForServerSocketFallback(t *testing.T) {
 // alone, and a corrupt rk file leaves all three empty.
 func TestFetchSessionsOperatorSource(t *testing.T) {
 	const paneID = "%7"
-	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn
 	t.Cleanup(func() {
-		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+		listSessionsFn, listClientsFn, listAllWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
 	})
 	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
 		return []tmux.SessionInfo{{Name: "main", Windows: 1}}, nil
 	}
 	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
-	listWindowsFn = func(_ context.Context, session, _ string) ([]tmux.WindowInfo, error) {
-		return []tmux.WindowInfo{{Index: 0, WindowID: "@1", Name: session, Panes: []tmux.PaneInfo{{PaneID: paneID, IsActive: true}}}}, nil
+	listAllWindowsFn = func(_ context.Context, _ string) (map[string][]tmux.WindowInfo, error) {
+		return map[string][]tmux.WindowInfo{
+			"main": {{Index: 0, WindowID: "@1", Name: "main", Panes: []tmux.PaneInfo{{PaneID: paneID, IsActive: true}}}},
+		}, nil
 	}
 	socketPathFn = func(context.Context, string) (string, error) { return testSock, nil }
 	stubRunInFlight(t, func(context.Context, string) (bool, error) { return false, nil })
