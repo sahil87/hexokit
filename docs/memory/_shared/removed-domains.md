@@ -24,4 +24,4 @@ From `hexokit/ui/index.md` (removed by 260912-nynf-quake-terminal-rename):
 
 From `run-kit/index.md` (removed by 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap):
 
-| [remote-hosts](remote-hosts.md) | SSH-only remote hosts (`rk remote` CLI, `~/.config/rk/remotes.yaml` v1 store, 3100–3199 tunnel ports, `rk-remotes` tmux session, `HostEntry.remote`, SSH tunnel heal). One-shot SSH bootstrap to built-in Tailscale lives in [hosts](/hexokit/hosts.md) (`rk hosts bootstrap`). |
+| [remote-hosts](remote-hosts.md) | SSH-only remote hosts (`rk remote` CLI, `~/.config/rk/remotes.yaml` v1 store, 3100–3199 tunnel ports, `rk-remotes` tmux session, `HostEntry.remote`, SSH tunnel heal). SSH onboarding was retired in favor of `xk hosts link` / `hosts add` in [hosts](/hexokit/hosts.md). |
