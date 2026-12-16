@@ -733,4 +733,85 @@ test.describe("Web tab strip — drafts, reorder, gestures", () => {
     await expect(tile.getByLabel("URL")).toHaveValue("legacy-doc.html", { timeout: READY_TIMEOUT });
     await expect(page.getByTestId("web-tab").nth(0)).toHaveAttribute("aria-selected", "true");
   });
+
+  /**
+   * Proves: closing the last web tab in a multi-tile layout removes the tab
+   * AND closes the web surface itself, so the user does not have to click
+   * close twice (once for the tab, once for the tile).
+   * Steps:
+   * 1. Create a window with `h(tty,web)` and two web tabs (`/proxy/3001/`,
+   *    `/proxy/3002/`); navigate.
+   * 2. Close tab 2 — assert the web tile stays open with tab 1 remaining.
+   * 3. Close tab 1 (the last tab) — assert `@rk_win_web_1` and
+   *    `@rk_win_web_active` clear, `@rk_win_layout` drops `web` to `tty`,
+   *    and `surface-tile-web` hides.
+   */
+  test("closing the last web tab in a multi-tile layout also closes the web surface", async ({
+    page,
+  }) => {
+    const name = `wt-close-last-${Date.now()}`;
+    newWindow(TEST_SESSION, name);
+    const id = await resolveWindow(page, name);
+    stampWebTabs(id, [TAB_URLS[0], TAB_URLS[1]], 2);
+    setWindowOption(id, "@rk_win_layout", "h(tty,web)");
+    await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByTestId("web-tab")).toHaveCount(2);
+
+    // Closing one of two tabs keeps the web surface open.
+    await tab(page, 2).getByTestId("web-tab-close").click();
+    await expect(page.getByTestId("web-tab")).toHaveCount(1);
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible();
+    await expectWindowOption(id, "@rk_win_layout", "h(tty,web)");
+
+    // Closing the last tab closes the web surface too.
+    await tab(page, 1).getByTestId("web-tab-close").click();
+    await expect(page.getByTestId("surface-tile-web")).toBeHidden({ timeout: READY_TIMEOUT });
+    await expectWindowOption(id, "@rk_win_web_1", "");
+    await expectWindowOption(id, "@rk_win_web_active", "");
+    await expectWindowOption(id, "@rk_win_layout", "tty");
+  });
+
+  /**
+   * Proves: `Web: Close tab` from the command palette is available at 1 tab
+   * and closes the web surface with it in a multi-tile layout, whereas
+   * closing the last tab on a solo `single:web` tile keeps the sole tile open
+   * in its onboarding state (the last tile never closes).
+   * Steps:
+   * 1. Create a window with `h(tty,web)` and one web tab; navigate; open the
+   *    palette and run `Web: Close tab`; assert `@rk_win_layout` becomes `tty`
+   *    and `surface-tile-web` hides.
+   * 2. Create a window with `single:web` and one web tab; navigate; click the
+   *    tab's `×`; assert `@rk_win_web_1` clears while `@rk_win_layout` stays
+   *    `single:web` and `surface-tile-web` remains visible.
+   */
+  test("palette `Web: Close tab` at 1 tab closes the surface; solo web tile stays open", async ({
+    page,
+  }) => {
+    const splitName = `wt-close-pal-${Date.now()}`;
+    newWindow(TEST_SESSION, splitName);
+    const splitId = await resolveWindow(page, splitName);
+    stampWebTabs(splitId, [TAB_URLS[0]], 1);
+    setWindowOption(splitId, "@rk_win_layout", "h(tty,web)");
+    await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(splitId)}`);
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: READY_TIMEOUT });
+
+    const palette = await openPalette(page);
+    await palette.fill("Web: Close tab");
+    await page.getByRole("option", { name: "Web: Close tab" }).click();
+
+    await expect(page.getByTestId("surface-tile-web")).toBeHidden({ timeout: READY_TIMEOUT });
+    await expectWindowOption(splitId, "@rk_win_web_1", "");
+    await expectWindowOption(splitId, "@rk_win_layout", "tty");
+
+    // Solo web tile (arity 1): closing the last tab falls back to onboarding.
+    const soloId = await makeWindow(page, `wt-close-solo-${Date.now()}`, [TAB_URLS[0]], 1);
+    await expect(page.getByTestId("web-tab")).toHaveCount(1);
+    await tab(page, 1).getByTestId("web-tab-close").click();
+    await expectWindowOption(soloId, "@rk_win_web_1", "");
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible();
+    expect(windowOption(soloId, "@rk_win_layout")).toBe("single:web");
+  });
 });

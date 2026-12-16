@@ -5959,10 +5959,20 @@ function AppShell() {
                 void selectWebTab(server, windowParam, n).catch((err: Error) =>
                   addToast(err.message || "Failed to select web tab", "error"),
                 ),
-              onCloseTab: (n) =>
+              onCloseTab: (n) => {
                 void removeWebTab(server, windowParam, n).catch((err: Error) =>
                   addToast(err.message || "Failed to close web tab", "error"),
-                ),
+                );
+                if ((effectiveWindow?.webTabs?.length ?? 0) <= 1) {
+                  const bareWebId = leafIds(layout).find(
+                    (id) => parseLeafAddress(id) === null && zoomLeafKind(id) === "web",
+                  );
+                  if (bareWebId !== undefined) {
+                    const next = closeSurface(layout, bareWebId);
+                    if (next) applyLayout(next);
+                  }
+                }
+              },
               onMoveTab: (n, to) =>
                 void moveWebTab(server, windowParam, n, to).catch((err: Error) =>
                   addToast(err.message || "Failed to move web tab", "error"),

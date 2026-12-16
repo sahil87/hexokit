@@ -5,11 +5,11 @@ import { WEB_TAB_DRAFT_EVENT } from "../web-url";
 /**
  * `buildWebTabActions` — the palette's `Web: … tab` strip actions.
  * Enablement is the availability idiom (absent, not disabled): next/prev/
- * close/move need ≥2 tabs, boundary move entries are omitted (the `Tab:
- * Move up/down` precedent), and `Web: New tab` is offered unconditionally —
- * the keyboard peer of the strip's always-rendered `+`, so the draft entry
- * point stays reachable on an empty family (the onboarding tile). The
- * caller gates the set on the layout including a `web` tile.
+ * move need ≥2 tabs, close needs ≥1 tab, boundary move entries are omitted
+ * (the `Tab: Move up/down` precedent), and `Web: New tab` is offered
+ * unconditionally — the keyboard peer of the strip's always-rendered `+`, so
+ * the draft entry point stays reachable on an empty family (the onboarding
+ * tile). The caller gates the set on the layout including a `web` tile.
  * Pure-builder tests in the `palette/zen.test.ts` pattern.
  */
 
@@ -36,9 +36,9 @@ describe("buildWebTabActions — enablement", () => {
     expect(actions.map((a) => a.id)).toEqual(["web-tab-new"]);
   });
 
-  it("offers only `Web: New tab` at 1 tab", () => {
+  it("offers `Web: Close tab` and `Web: New tab` at 1 tab", () => {
     const actions = buildWebTabActions(["/proxy/3001/"], 1, handlers());
-    expect(actions.map((a) => a.id)).toEqual(["web-tab-new"]);
+    expect(actions.map((a) => a.id)).toEqual(["web-tab-close", "web-tab-new"]);
   });
 
   it("offers the verb entries + new at 2+ tabs", () => {
@@ -151,6 +151,12 @@ describe("buildWebTabActions — close + new-tab seams", () => {
     byId(buildWebTabActions(TABS3, 2, h), "web-tab-close").onSelect();
     expect(h.onCloseTab).toHaveBeenCalledWith(2);
     expect(h.onSelectTab).not.toHaveBeenCalled();
+  });
+
+  it("close targets slot 1 when only one tab exists", () => {
+    const h = handlers();
+    byId(buildWebTabActions(["/proxy/3001/"], 1, h), "web-tab-close").onSelect();
+    expect(h.onCloseTab).toHaveBeenCalledWith(1);
   });
 
   it("new tab dispatches `web-tab:open-draft`", () => {

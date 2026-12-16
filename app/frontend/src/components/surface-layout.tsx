@@ -861,6 +861,7 @@ function WebTileContent({
   visible,
   onInteract,
   onPageTitle,
+  onCloseSurface,
   shouldReclaimChord,
   webCapture,
   mobile = false,
@@ -875,6 +876,7 @@ function WebTileContent({
   visible: boolean;
   onInteract?: () => void;
   onPageTitle: (title: string | null) => void;
+  onCloseSurface?: () => void;
   shouldReclaimChord?: (e: KeyboardEvent) => boolean;
   /** The web keyboard-capture latch (SurfaceLayout prop) — narrows the
    *  native engine's chord table. */
@@ -1037,6 +1039,7 @@ function WebTileContent({
         removeWebTabOptimistic(n);
         return Promise.resolve();
       }}
+      onCloseSurface={onCloseSurface}
       onAddTab={(target) => addWebTab(server, windowId, toWebAddTarget(target))}
       onMoveTab={(n, to) => {
         moveWebTabOptimistic(n, to);
@@ -2983,6 +2986,7 @@ export function SurfaceLayout({
             webCapture={webCapture}
             mobile={mobile}
             onInteract={() => focusLeaf(leafId)}
+            onCloseSurface={!popoutTile && arity > 1 ? () => onClose(leafId) : undefined}
             onPageTitle={(title) =>
               setWebPageTitles((prev) => {
                 if (prev.get(tileWinId) === title) return prev;

@@ -850,6 +850,62 @@ describe("IframeWindow", () => {
       expect(onMoveTab).not.toHaveBeenCalled();
     });
 
+    it("closing the last tab invokes onCloseSurface across click, middle-click, and Delete/Backspace", () => {
+      const onCloseTab = vi.fn().mockResolvedValue({ ok: true });
+      const onCloseSurface = vi.fn();
+      const { unmount } = renderIframe({
+        tabs: ["/proxy/3001/"],
+        active: 1,
+        onCloseTab,
+        onCloseSurface,
+      });
+
+      fireEvent.click(screen.getByTestId("web-tab-close"));
+      expect(onCloseTab).toHaveBeenCalledWith(1);
+      expect(onCloseSurface).toHaveBeenCalledTimes(1);
+
+      fireEvent(screen.getByTestId("web-tab"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+      expect(onCloseSurface).toHaveBeenCalledTimes(2);
+
+      fireEvent.keyDown(screen.getByTestId("web-tab"), { key: "Delete" });
+      expect(onCloseSurface).toHaveBeenCalledTimes(3);
+
+      fireEvent.keyDown(screen.getByTestId("web-tab"), { key: "Backspace" });
+      expect(onCloseSurface).toHaveBeenCalledTimes(4);
+      unmount();
+    });
+
+    it("closing a tab does NOT invoke onCloseSurface when another declared tab or open draft remains", () => {
+      const onCloseTab = vi.fn().mockResolvedValue({ ok: true });
+      const onCloseSurface = vi.fn();
+      const { rerender } = renderIframe({
+        tabs: ["/proxy/3001/", "/proxy/3002/"],
+        active: 1,
+        onCloseTab,
+        onCloseSurface,
+        onAddTab: vi.fn(),
+      });
+
+      fireEvent.click(screen.getAllByTestId("web-tab-close")[0]);
+      expect(onCloseTab).toHaveBeenCalledWith(1);
+      expect(onCloseSurface).not.toHaveBeenCalled();
+
+      // One real tab plus one open draft: closing the real tab leaves the draft open.
+      rerender(
+        iframeElement({
+          tabs: ["/proxy/3002/"],
+          active: 1,
+          onCloseTab,
+          onCloseSurface,
+          onAddTab: vi.fn(),
+        }),
+      );
+      fireEvent.click(screen.getByTestId("web-tab-add"));
+      fireEvent.click(screen.getByTestId("web-tab-close"));
+      expect(onCloseTab).toHaveBeenCalledTimes(2);
+      expect(onCloseSurface).not.toHaveBeenCalled();
+    });
+
     it("draft tabs render after all real tabs, dashed; a draft Enter materializes the add and selects the resolved index", async () => {
       const onAddTab = vi.fn().mockResolvedValue({ index: 3, existed: false });
       const onSelectTab = vi.fn().mockResolvedValue({ ok: true });
