@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -976,28 +975,13 @@ func (m *Manager) evaluateRunning(runCtx context.Context, gen uint64, backend Ba
 		}, SelfIdentity{})
 		return
 	}
-	fqdn := strings.TrimSuffix(snap.FQDN, ".")
-	if fqdn == "" {
-		fqdn = strings.TrimSuffix(snap.CertDomains[0], ".")
-	}
-	assigned, _, _ := strings.Cut(fqdn, ".")
-	tailnet := snap.Tailnet
-	if tailnet == "" {
-		if _, rest, ok := strings.Cut(fqdn, "."); ok {
-			tailnet = rest
-		}
-	}
-	account := snap.Account
-	if snap.Tagged && account == "" {
-		account = "tagged"
-	}
-	self := SelfIdentity{
-		UserID:    snap.SelfUserID,
-		LoginName: account,
-		Tagged:    snap.Tagged,
-	}
-	desired := m.desiredHostname()
-	suffixed := assigned != "" && assigned != desired
+	id := extractRunningIdentity(snap, m.desiredHostname())
+	fqdn := id.FQDN
+	assigned := id.AssignedHostname
+	tailnet := id.Tailnet
+	account := id.Account
+	self := id.Self
+	suffixed := id.HostnameSuffixed
 
 	m.mu.RLock()
 	alreadyServing := m.runGen == gen && m.tlsServer != nil && m.servingFQDN == fqdn
@@ -1113,14 +1097,10 @@ func (m *Manager) evaluateRunning(runCtx context.Context, gen uint64, backend Ba
 }
 
 func (m *Manager) publishTailnetLock(gen uint64, snap BackendSnapshot) {
-	cmd := "tailscale lock sign <nodekey>"
-	if snap.LockNodeKey != "" {
-		cmd = "tailscale lock sign " + snap.LockNodeKey
-	}
 	m.publishIfCurrent(gen, Status{
 		State:       StateTailnetLock,
 		Enabled:     true,
-		LockCommand: cmd,
+		LockCommand: tailnetLockSignCommand(snap),
 		Hint:        "Sign this node key with a trusted Tailnet Lock device, then retry.",
 	}, SelfIdentity{})
 }

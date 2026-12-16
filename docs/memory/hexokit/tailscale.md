@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /ws/state event: tailscale, the xk tailscale and xk whoami CLI commands, and the verdict-neutral xk doctor tailscale row."
+description: "Embedded tsnet substrate in rk (internal/tailnet, standalone tailnet.Enroll), HTTP routes, /ws/state event: tailscale, internal/termqr TTY-gated QR prompts, xk tailscale and xk whoami CLI commands, and the verdict-neutral xk doctor tailscale row."
 ---
 # Embedded Tailscale (`tsnet`)
 
@@ -63,13 +63,16 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 - `Close(ctx)`: sets closed, stops the active supervisor, and waits for pending detached post-request teardowns bounded by `ctx`.
 - `Backend.Dial(ctx, network, addr)` (`tsnetBackend.Dial` delegating to `b.srv.Dial`) and `Manager.CanDial()` / `Manager.DialContext(ctx, network, addr)`: acquire `m.mu.RLock()` only to verify `!m.closed && m.cfg.Enabled && m.status.State == StateReady && m.backend != nil` and capture the active backend, releasing `m.mu` before dialing (`ErrDisabled` / `ErrNotReady` when inactive).
 
+### Requirement: Standalone in-process enrollment (`tailnet.Enroll`)
+`internal/tailnet/enroll.go` exposes `Enroll(ctx context.Context, opts EnrollOptions) (Status, error)` to run embedded `tsnet` enrollment in-process without `tmux`, a running daemon, an HTTP server, or `ListenTLS`, while keeping `internal/tailnet` a pure leaf package with zero imports on `internal/settings` or `internal/tmux`. `Enroll` creates `opts.StateDir` with mode `0700`, starts `Backend` (`newTSNetBackend` by default), subscribes to `WatchBus` + `Status` (with `100 ms` fallback polling when `WatchBus` is unavailable), emits deduplicated `Status` transitions via `opts.OnProgress` (`StateStarting`, `StateNeedsLogin` calling `StartLoginInteractive` once if initial `AuthURL` is empty, `StateNeedsApproval`, `StateTailnetLock`, `StateWaitingCert`, `StateReady`), shares `extractRunningIdentity` and `tailnetLockSignCommand` with `Manager`, provisions the HTTPS certificate via `EnsureCert` bounded by `CertTimeout` (default `90 s`), short-circuits when `<state>/tsnet` is already enrolled without requiring interactive login, and ALWAYS calls `Backend.Close()` via `defer` on every return path (success, error, or context cancellation) so `<state>/tsnet` file locks release before any daemon starts. (261216-of4v-fast-hosts-link-bootstrap-qr)
+
 ### Requirement: Host tailscale serve coexistence probe and CanonicalURL precedence
 `DetectHostTailscaleServe(ctx, listenPort)` probes `tailscale serve status --json` using `exec.CommandContext` with a `3 s` timeout and explicit argv slice (`exec.LookPath("tailscale")` gated), matching `:443` `Web` (or `Foreground.*.Web`) handlers whose `"/"` `Proxy` targets `127.0.0.1:<listenPort>`, `localhost:<listenPort>`, or `[::1]:<listenPort>`. Missing binary, errors, timeouts, and non-matches return `""` silently (DEBUG log). `Manager` probes at `Start` and refreshes on state transitions (`ApplyConfig` disable, `Logout`, `evaluateBackend`) so `GET /api/health` never executes subprocesses. `Status.CanonicalURL` precedence is `tsnet` `StateReady` `URL` → `HostTailscaleServeURL` → `""`.
 
 ### Requirement: `xk tailscale` and `xk whoami` CLI commands and `xk doctor` row
 `app/backend/cmd/xk/tailscale.go` provides the `tailscale` subcommand tree (`on`, `off`, `logout`, `status`, `rename`) talking to the running daemon over HTTP at `resolveOrigin(ctx)` with bounded timeouts, client-side validation (exit `2` via `usageArgs` / `usageError`), and `outputSink.Envelope` for `--json` wrapping `tailnet.Status`:
 
-- `on [--hostname NAME] [--auth-key-file FILE] [--control-url URL] [--allow-tailnet-members] [--no-wait] [--timeout DURATION] [--json]`: sends `POST /api/settings` with `"tailscale.enabled": true` and only explicitly changed optional keys; reads auth keys strictly from a file or stdin (`"-"`, 64 KiB cap) and posts them to `POST /api/tailscale/login` without logging or persisting; polls `GET /api/tailscale/status` using `//exhaustive:enforce` until `tailnet.StateReady` (streaming deduplicated login URL, Tailnet Lock command, approval URL, and cert wait notes to stderr) and prints the ready URL on stdout (unless `--no-wait`).
+- `on [--hostname NAME] [--auth-key-file FILE] [--control-url URL] [--allow-tailnet-members] [--no-wait] [--timeout DURATION] [--json]`: sends `POST /api/settings` with `"tailscale.enabled": true` and only explicitly changed optional keys; reads auth keys strictly from a file or stdin (`"-"`, 64 KiB cap) and posts them to `POST /api/tailscale/login` without logging or persisting; polls `GET /api/tailscale/status` via shared `tailscaleProgressReporter` (`//exhaustive:enforce` over `tailnet.State`, also used by `xk hosts link --bootstrap`) until `tailnet.StateReady` (streaming deduplicated login URL, Tailnet Lock command, approval URL, and cert wait notes to stderr, and appending a compact UTF-8 half-block QR block from `internal/termqr.RenderUTF8` via `writeTailscaleAuthPrompt` if and only if `isStderrTTYFn` returns `true` using `term.IsTerminal` on `*os.File` and `--quiet` is off) and prints the ready URL on stdout (unless `--no-wait`). (261216-of4v-fast-hosts-link-bootstrap-qr)
 - `off [--json]`: posts `{"tailscale.enabled": false}` to `/api/settings` (preserving `<state>/tsnet` node keys) idempotently.
 - `logout [--json]`: non-interactively posts to `/api/tailscale/logout` to sign out and clear enrolled node state.
 - `status [--json]`: queries `GET /api/tailscale/status` and degrades gracefully (exit `0`) to local `settings.Load()` state (`DefaultHostnameFrom(cur.InstanceName, host)` when `tailscale.hostname` is unset) with an `'xk daemon start'` hint when the daemon is unreachable.
@@ -116,6 +119,18 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 **Why**: Both `url=$(xk whoami -q)` and `url=$(xk whoami)` capture the canonical URL without parsing labels, `--quiet` suppresses metadata without changing exit codes (Toolkit Principle 9), and `-q` has zero shorthand conflicts across `cmd/xk/`.
 **Rejected**: Printing multi-line labeled output on stdout and altering format under `--quiet` (violates Principle 2's stdout-is-data rule and breaks bare command substitution).
 *Introduced by*: 261212-9ep1-tailscale-whoami-cli-doctor
+
+### Pure leaf `internal/termqr` with half-block UTF-8 packing
+**Decision**: Implement terminal QR rendering as a pure-Go, zero-CGO leaf package (`internal/termqr`) wrapping `github.com/skip2/go-qrcode` at `qrcode.Low` with a 2-module light quiet zone and half-block UTF-8 packing (`▀`, `▄`, `█`, ` `), gated at the CLI boundary via `isStderrTTYFn` (`term.IsTerminal`).
+**Why**: Halves vertical height (~15–19 rows instead of 35+ rows) so both the login URL and scannable QR fit in a standard 24-row terminal without scrolling, keeps non-TTY logs and `--quiet` pipelines clean, and avoids CGO or ANSI color dependencies.
+**Rejected**: Full-block double-width rendering (scrolls past 24-row terminals); emitting QR unconditionally on non-TTY streams (corrupts machine/log output).
+*Introduced by*: 261216-of4v-fast-hosts-link-bootstrap-qr
+
+### Pure leaf `tailnet.Enroll` with caller-side `settings.Update`
+**Decision**: Implement standalone enrollment in `internal/tailnet/enroll.go` without importing `internal/settings`, and persist `tailscale.enabled: true` in `cmd/xk/hosts_link_bootstrap.go` via `settings.Update` once `StateReady` is reached.
+**Why**: Preserves the leaf-package invariant that prevents an `internal/settings` ↔ `internal/tailnet` import cycle while ensuring `config.yaml` is written under the sidecar settings lock (Constitution II) before the newly installed daemon boots.
+**Rejected**: Calling `settings.Update` inside `internal/tailnet/enroll.go` (creates a circular import); leaving `tailscale.enabled` false until after daemon start (causes redundant restart/re-enrollment).
+*Introduced by*: 261216-of4v-fast-hosts-link-bootstrap-qr
 
 ### Content-negotiated non-owner 403 over raw JSON or relaxing owner-only default
 **Decision**: Keep `WhoIsMiddleware` fail-closed owner-only by default and negotiate self-contained `html/template` HTML vs. backward-compatible JSON (+ additive `hint`) on non-owner 403 rejections.

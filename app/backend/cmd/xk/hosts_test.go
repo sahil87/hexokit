@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/hosts"
 	"hexokit/internal/tailnet"
 )
@@ -37,7 +39,7 @@ func withHostsStores(t *testing.T, selfHealth hosts.HealthInfo, selfOK bool) str
 
 func resetHostsFlags() {
 	for _, cmd := range hostsCmd.Commands() {
-		for _, name := range []string{"name", "no-probe", "one-way", "timeout", "json"} {
+		for _, name := range []string{"name", "no-probe", "one-way", "timeout", "bootstrap", "install-url", "json"} {
 			if f := cmd.Flags().Lookup(name); f != nil {
 				_ = f.Value.Set(f.DefValue)
 				f.Changed = false
@@ -49,6 +51,7 @@ func resetHostsFlags() {
 		_ = f.Value.Set("false")
 		f.Changed = false
 	}
+	hostsLinkCmd.SetContext(context.Background())
 }
 
 func execHosts(t *testing.T, args ...string) (stdout, stderr string, err error) {
@@ -447,6 +450,10 @@ func TestHostsCheck_AutoSwitchAndQuietChatter(t *testing.T) {
 }
 
 func TestHostsLink_FlowDaemonAutoStartTailscalePollingQuietJSONAndUsage(t *testing.T) {
+	origAuto := hostsLinkAutostartFn
+	hostsLinkAutostartFn = func(context.Context) error { return nil }
+	t.Cleanup(func() { hostsLinkAutostartFn = origAuto })
+
 	t.Run("invalid args exit 2 before daemon start or HTTP calls", func(t *testing.T) {
 		daemonCalls := 0
 		origStart := hostsLinkDaemonStartFn
@@ -755,6 +762,128 @@ func TestHostsLink_FlowDaemonAutoStartTailscalePollingQuietJSONAndUsage(t *testi
 		_, _, badErr := execHosts(t, "hosts", "link", "example.com")
 		if exitCode(badErr) != exitUsage {
 			t.Errorf("bare non-ts.net exit = %d (err=%v), want %d", exitCode(badErr), badErr, exitUsage)
+		}
+	})
+}
+
+func TestHostsLink_AutostartBestEffort(t *testing.T) {
+	newLinkServer := func(t *testing.T, linkCalled *int) *httptest.Server {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:        tailnet.StateReady,
+					Enabled:      true,
+					URL:          "https://hk-newbox.tail1234.ts.net",
+					CanonicalURL: "https://hk-newbox.tail1234.ts.net",
+				})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				*linkCalled++
+				_ = json.NewEncoder(w).Encode(hostsLinkJSONResult{
+					SelfURL:  "https://hk-newbox.tail1234.ts.net",
+					SelfName: "newbox",
+					PeerURL:  "https://hk-loom2.tail1234.ts.net",
+					PeerName: "loom2",
+					Mutual:   true,
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		origOrigin := tailscaleOriginFn
+		origSelf := selfHealthFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{Status: "ok"}, true
+		}
+		t.Cleanup(func() {
+			srv.Close()
+			tailscaleOriginFn = origOrigin
+			selfHealthFn = origSelf
+		})
+		return srv
+	}
+
+	t.Run("skips On when autostart already active", func(t *testing.T) {
+		var linkCalled int
+		newLinkServer(t, &linkCalled)
+		fa := &fakeAutostart{
+			status: autostart.Status{
+				Platform:   "linux",
+				Registered: true,
+				Enabled:    true,
+				StartsAt:   autostart.StartsAtBoot,
+			},
+		}
+		withFakeAutostart(t, fa)
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("hosts link err = %v (stderr=%q)", err, stderr)
+		}
+		if len(fa.onOpts) != 0 {
+			t.Errorf("On called %d times, want 0 when already active", len(fa.onOpts))
+		}
+		if linkCalled != 1 || stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("linkCalled=%d stdout=%q", linkCalled, stdout)
+		}
+		if strings.Contains(stderr, "autostart") {
+			t.Errorf("unexpected autostart note on stderr: %q", stderr)
+		}
+	})
+
+	t.Run("enables autostart when inactive", func(t *testing.T) {
+		var linkCalled int
+		newLinkServer(t, &linkCalled)
+		fa := &fakeAutostart{
+			status: autostart.Status{Platform: "linux", Registered: false},
+			result: autostart.Result{Changed: true},
+		}
+		withFakeAutostart(t, fa)
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("hosts link err = %v (stderr=%q)", err, stderr)
+		}
+		if len(fa.onOpts) != 1 || fa.onOpts[0].Now {
+			t.Errorf("onOpts = %+v, want single On{Now: false}", fa.onOpts)
+		}
+		if linkCalled != 1 || stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("linkCalled=%d stdout=%q", linkCalled, stdout)
+		}
+		if strings.Contains(stderr, "Note: could not enable daemon autostart") {
+			t.Errorf("unexpected autostart warning: %q", stderr)
+		}
+	})
+
+	t.Run("warns without failing when autostart backend fails", func(t *testing.T) {
+		var linkCalled int
+		newLinkServer(t, &linkCalled)
+		origBackend := autostartBackendFn
+		autostartBackendFn = func() (autostart.Backend, error) {
+			return nil, errors.New("systemd user bus unavailable")
+		}
+		t.Cleanup(func() { autostartBackendFn = origBackend })
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("hosts link err = %v, want nil despite autostart failure", err)
+		}
+		if linkCalled != 1 || stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("linkCalled=%d stdout=%q", linkCalled, stdout)
+		}
+		if !strings.Contains(stderr, "Note: could not enable daemon autostart (systemd user bus unavailable); run 'xk daemon autostart on' manually if needed.") {
+			t.Errorf("stderr missing non-fatal autostart warning:\n%s", stderr)
+		}
+
+		// --quiet suppresses the non-fatal note while still linking.
+		stdoutQ, stderrQ, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net", "--quiet")
+		if err != nil {
+			t.Fatalf("hosts link --quiet err = %v", err)
+		}
+		if linkCalled != 2 || stdoutQ != "https://hk-newbox.tail1234.ts.net\n" || stderrQ != "" {
+			t.Errorf("quiet linkCalled=%d stdout=%q stderr=%q", linkCalled, stdoutQ, stderrQ)
 		}
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/hosts"
 
 	"github.com/spf13/cobra"
@@ -25,11 +26,13 @@ var (
 	hostsHTTPClientFn      = func() *http.Client { return nil }
 	selfHealthFn           = defaultSelfHealth
 	hostsLinkDaemonStartFn = defaultHostsLinkDaemonStart
+	hostsLinkAutostartFn   = defaultHostsLinkAutostart
 )
 
 const (
 	hostsLinkDaemonStartTimeout = 60 * time.Second
 	hostsLinkDaemonReadyWait    = 10 * time.Second
+	hostsLinkAutostartTimeout   = 15 * time.Second
 	hostsLinkClientTimeout      = 25 * time.Second
 )
 
@@ -38,9 +41,13 @@ func defaultHostsLinkDaemonStart(ctx context.Context, localOrigin string) error 
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
 	}
+	return startLocalDaemonWithBin(ctx, selfExe, localOrigin)
+}
+
+func startLocalDaemonWithBin(ctx context.Context, binPath, localOrigin string) error {
 	startCtx, cancel := context.WithTimeout(ctx, hostsLinkDaemonStartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(startCtx, selfExe, "daemon", "start", "--if-not-running")
+	cmd := exec.CommandContext(startCtx, binPath, "daemon", "start", "--if-not-running")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		trimmed := strings.TrimSpace(string(out))
@@ -49,6 +56,10 @@ func defaultHostsLinkDaemonStart(ctx context.Context, localOrigin string) error 
 		}
 		return fmt.Errorf("start local daemon: %w", err)
 	}
+	return waitForLocalDaemonHealth(ctx, localOrigin)
+}
+
+func waitForLocalDaemonHealth(ctx context.Context, localOrigin string) error {
 	deadline := time.Now().Add(hostsLinkDaemonReadyWait)
 	for time.Now().Before(deadline) {
 		if _, ok := selfHealthFn(ctx, localOrigin); ok {
@@ -61,6 +72,24 @@ func defaultHostsLinkDaemonStart(ctx context.Context, localOrigin string) error 
 		}
 	}
 	return fmt.Errorf("local daemon started, but %s/api/health is not responding yet", localOrigin)
+}
+
+func defaultHostsLinkAutostart(ctx context.Context) error {
+	autoCtx, cancel := context.WithTimeout(ctx, hostsLinkAutostartTimeout)
+	defer cancel()
+	b, err := autostartBackendFn()
+	if err != nil {
+		return err
+	}
+	st, err := b.Status(autoCtx)
+	if err != nil {
+		return err
+	}
+	if st.IsActive() {
+		return nil
+	}
+	_, err = b.On(autoCtx, autostart.OnOptions{Now: false})
+	return err
 }
 
 func defaultSelfHealth(ctx context.Context, localOrigin string) (hosts.HealthInfo, bool) {
@@ -153,7 +182,8 @@ full http(s):// origin URL.
 
 By default, linking is bidirectional: this host registers its canonical HTTPS
 URL on <peer> and registers <peer> in this host's hosts.yaml. Pass --one-way
-to register only on <peer>.
+to register only on <peer>. Pass --bootstrap to enroll Tailscale in parallel
+with background toolkit installation, then start the installed daemon and link.
 
 Progress lines go to stderr (suppressed under --quiet); stdout prints only this
 host's canonical HTTPS URL (or the JSON envelope under --json).`,
@@ -219,6 +249,9 @@ func init() {
 	hostsLinkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
 	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer> without adding <peer> locally")
 	hostsLinkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
+	hostsLinkCmd.Flags().Bool("bootstrap", false, "Enroll Tailscale in parallel with background toolkit installation, then start the daemon and link")
+	hostsLinkCmd.Flags().String("install-url", bootstrapDefaultInstallURL, "Installer script URL for --bootstrap")
+	_ = hostsLinkCmd.Flags().MarkHidden("install-url")
 	hostsLinkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
 	hostsListCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
@@ -617,7 +650,13 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 	nameFlag, _ := cmd.Flags().GetString("name")
 	oneWay, _ := cmd.Flags().GetBool("one-way")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	bootstrap, _ := cmd.Flags().GetBool("bootstrap")
+	installURL, _ := cmd.Flags().GetString("install-url")
 	jsonOn, _ := cmd.Flags().GetBool("json")
+
+	if bootstrap {
+		defer cleanupBootstrapTmp()
+	}
 
 	peerOrigin, err := hosts.NormalizePeerOrigin(args[0])
 	if err != nil {
@@ -631,6 +670,22 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 	}
 	if timeout <= 0 {
 		return failHostsLink(sink, jsonOn, usageError(errors.New("--timeout must be positive")))
+	}
+	if bootstrap {
+		if err := validateBootstrapInstallURL(installURL); err != nil {
+			return failHostsLink(sink, jsonOn, usageError(fmt.Errorf("invalid --install-url: %w", err)))
+		}
+		if err := runHostsLinkBootstrap(cmd, sink, hostsLinkBootstrapOpts{
+			peerOrigin:   peerOrigin,
+			explicitName: explicitName,
+			oneWay:       oneWay,
+			timeout:      timeout,
+			jsonOn:       jsonOn,
+			installURL:   strings.TrimSpace(installURL),
+		}); err != nil {
+			return failHostsLink(sink, jsonOn, err)
+		}
+		return nil
 	}
 
 	ctx := cmdContext(cmd)
@@ -659,6 +714,17 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	if err := hostsLinkAutostartFn(ctx); err != nil {
+		sink.Notef("Note: could not enable daemon autostart (%v); run 'xk daemon autostart on' manually if needed.\n", err)
+	}
+
+	if err := linkPeerAndReport(ctx, sink, localOrigin, peerOrigin, explicitName, oneWay, jsonOn); err != nil {
+		return failHostsLink(sink, jsonOn, err)
+	}
+	return nil
+}
+
+func linkPeerAndReport(ctx context.Context, sink outputSink, localOrigin, peerOrigin, explicitName string, oneWay, jsonOn bool) error {
 	linkCtx, cancel := context.WithTimeout(ctx, hostsLinkClientTimeout)
 	defer cancel()
 
@@ -673,7 +739,7 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 		OneWay:  oneWay,
 	}
 	if err := tailscaleDoJSON(linkCtx, http.MethodPost, localOrigin, "/api/hosts/link", reqBody, &res); err != nil {
-		return failHostsLink(sink, jsonOn, err)
+		return err
 	}
 
 	if res.Warning != "" {
