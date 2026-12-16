@@ -59,6 +59,60 @@ func TestNormalizeOrigin_RejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestNormalizePeerOrigin(t *testing.T) {
+	valid := []struct {
+		raw  string
+		want string
+	}{
+		{"hk-mac-mini.bat-ordinal.ts.net", "https://hk-mac-mini.bat-ordinal.ts.net"},
+		{"  HK-Box.Tail1234.TS.NET  ", "https://hk-box.tail1234.ts.net"},
+		{"hk-box.tail1234.ts.net:443", "https://hk-box.tail1234.ts.net"},
+		{"hk-box.tail1234.ts.net:8443", "https://hk-box.tail1234.ts.net:8443"},
+		{"https://hk-box.tail1234.ts.net/api/health", "https://hk-box.tail1234.ts.net"},
+		{"http://10.0.0.12:6123", "http://10.0.0.12:6123"},
+	}
+	for _, tc := range valid {
+		t.Run(tc.raw, func(t *testing.T) {
+			got, err := NormalizePeerOrigin(tc.raw)
+			if err != nil {
+				t.Fatalf("NormalizePeerOrigin(%q) error = %v, want %q", tc.raw, err, tc.want)
+			}
+			if got != tc.want {
+				t.Errorf("NormalizePeerOrigin(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+
+	if got, err := NormalizeOrigin("hk-mac-mini.bat-ordinal.ts.net"); err == nil {
+		t.Errorf("NormalizeOrigin(scheme-less ts.net) = %q, want error", got)
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"not-a-url",
+		"ts.net",
+		".ts.net",
+		"example.com",
+		"hk-box.tail1234.ts.net/api/health",
+		"hk-box.tail1234.ts.net?x=1",
+		"hk-box.tail1234.ts.net#frag",
+		"user@hk-box.tail1234.ts.net",
+		"user:pass@hk-box.tail1234.ts.net",
+		"hk box.tail1234.ts.net",
+		"hk-box.tail1234.ts.net:0",
+		"hk-box.tail1234.ts.net:70000",
+		"ssh://hk-box.tail1234.ts.net",
+	}
+	for _, raw := range invalid {
+		t.Run("reject_"+raw, func(t *testing.T) {
+			if got, err := NormalizePeerOrigin(raw); err == nil {
+				t.Errorf("NormalizePeerOrigin(%q) = %q, want error", raw, got)
+			}
+		})
+	}
+}
+
 func TestValidateOrigin(t *testing.T) {
 	valid := []string{
 		"https://hk-loom2.tail1234.ts.net",

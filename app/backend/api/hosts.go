@@ -524,7 +524,7 @@ func (s *Server) handleHostsLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	peerOrigin, err := hosts.NormalizeOrigin(req.PeerURL)
+	peerOrigin, err := hosts.NormalizePeerOrigin(req.PeerURL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -641,10 +641,14 @@ func (s *Server) postPeerHostAdd(ctx context.Context, peerOrigin, selfCanonical,
 	if resp.StatusCode != http.StatusOK {
 		var errDoc struct {
 			Error string `json:"error"`
+			Hint  string `json:"hint"`
 		}
 		msg := ""
 		if json.Unmarshal(raw, &errDoc) == nil && errDoc.Error != "" {
 			msg = errDoc.Error
+			if hint := strings.TrimSpace(errDoc.Hint); hint != "" {
+				msg += " — " + hint
+			}
 		} else {
 			msg = fmt.Sprintf("peer %s returned HTTP %d", peerOrigin, resp.StatusCode)
 		}

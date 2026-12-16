@@ -96,8 +96,26 @@ const toggleClass = (pressed: boolean) =>
     pressed,
   });
 const PROBE_DEBOUNCE_MS = 300;
-const INSTALL_PREFIX =
-  '(command -v xk >/dev/null || curl -fsSL https://hexokit.com/install | sh -s -- hexokit) && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"';
+const LINK_SCRIPT_URL = "https://hexokit.com/link";
+const TSNET_SUFFIX = ".ts.net";
+
+export function formatLinkPeerTarget(canonicalUrl: string): string {
+  try {
+    const parsed = new URL(canonicalUrl);
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol === "https:" &&
+      parsed.port === "" &&
+      hostname.endsWith(TSNET_SUFFIX) &&
+      hostname.length > TSNET_SUFFIX.length
+    ) {
+      return hostname;
+    }
+  } catch {
+    return canonicalUrl;
+  }
+  return canonicalUrl;
+}
 
 export function deriveShellTransport(url: string): OtherHostTransport {
   const reach = hostReach(url);
@@ -590,10 +608,11 @@ function LinkHostPanel({
   const [enableError, setEnableError] = useState("");
 
   const effectiveTab = canAddViaSsh ? activeTab : "command";
+  const peerTarget = formatLinkPeerTarget(linkTargetCanonicalUrl);
   const command =
     variant === "new"
-      ? `${INSTALL_PREFIX} xk hosts link ${linkTargetCanonicalUrl}`
-      : `xk hosts link ${linkTargetCanonicalUrl}`;
+      ? `curl -fsSL ${LINK_SCRIPT_URL} | sh -s -- ${peerTarget}`
+      : `xk hosts link ${peerTarget}`;
 
   const handleEnable = async () => {
     if (!onEnableTailscale || enablingTailscale) return;

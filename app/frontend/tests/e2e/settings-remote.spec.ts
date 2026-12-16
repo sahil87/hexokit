@@ -283,7 +283,7 @@ test.describe("Settings → Hosts tab", () => {
    * 2. Open `/?settings=hosts` and click `Link new host`; verify `Run over SSH` is selected by default with `add-ssh-host-form` visible.
    * 3. Switch to `Run on remote machine`; verify `link-host-tailscale-gate` renders with no setup-only command and click `Enable Built-in Tailscale`.
    * 4. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
-   * 5. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the `New machine` command renders, switch to `Already installed`, and assert `xk hosts link https://hk-loom2.tail1234.ts.net`.
+   * 5. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the short `New machine` command renders (`curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net`), switch to `Already installed`, assert `xk hosts link hk-loom2.tail1234.ts.net`, and verify the Access control `Owner only` / `Tailnet ACLs` labels and tagged-device note.
    */
   test("Link new host strict gating, 1-click Enable Built-in Tailscale, SSH tab, and command variants", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -350,11 +350,16 @@ test.describe("Settings → Hosts tab", () => {
     await expect(panel.getByTestId("link-host-tailscale-gate")).toHaveCount(0);
 
     const cmd = panel.getByTestId("link-host-command");
-    await expect(cmd).toContainText("curl -fsSL https://hexokit.com/install");
-    await expect(cmd).toContainText("xk hosts link https://hk-loom2.tail1234.ts.net");
+    await expect(cmd).toHaveText("curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net");
 
     await panel.getByRole("button", { name: "Already installed" }).click();
-    await expect(cmd).toHaveText("xk hosts link https://hk-loom2.tail1234.ts.net");
+    await expect(cmd).toHaveText("xk hosts link hk-loom2.tail1234.ts.net");
+
+    await expect(dialog.getByRole("button", { name: "Owner only" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "Tailnet ACLs" })).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      dialog.getByText(/Your own tagged devices require Tailnet ACLs here or tagging this host in Tailscale/),
+    ).toBeVisible();
   });
 
   /**

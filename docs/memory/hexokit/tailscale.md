@@ -33,15 +33,17 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 `WhoIsMiddleware` wraps ONLY the `http.Server` bound to `tsnet.Server.ListenTLS("tcp", ":443")` — the daemon's loopback listener is untouched. Every `tsnet` request undergoes a `5 s` bounded `WhoIs` lookup:
 1. Missing lookup, error, nil caller, or zero identity returns `403 {"error":"tailnet identity unavailable"}`.
 2. Tagged self nodes (`self.Tagged`) and `allow_tailnet_members: true` admit any tailnet-identified caller (`caller.UserID != 0 || caller.Tagged`).
-3. Owner-only default admits ONLY when `self.UserID != 0 && caller.UserID == self.UserID`; otherwise returns `403 {"error":"forbidden: tailscale access restricted to node owner"}`.
+3. Owner-only default admits ONLY when `self.UserID != 0 && caller.UserID == self.UserID`; otherwise logs `callerTagged` and returns HTTP `403` using content negotiation (`wantsHTML(r)`):
+   - **JSON** (`/api/*`, `/mcp`, `/ws/*`, empty/`*/*` `Accept`, `text/html;q=0`, or `Accept` preferring `application/json`): returns `403` `application/json` with `"error": "forbidden: tailscale access restricted to node owner"` and an additive `"hint"` (tailored to tagged callers with both the Tailscale admin console URL and `xk settings set tailscale.allow_tailnet_members true`, or directing untagged non-owner callers to `xk settings set tailscale.allow_tailnet_members true`).
+   - **HTML** (non-API/MCP/WS requests whose `Accept` prefers `text/html`): returns `403` `text/html; charset=utf-8` with `X-Content-Type-Options: nosniff`, rendering a self-contained, zero-script, zero-external-asset, dark/light-aware monospace page via package-compiled `html/template` with HTML-escaped caller/owner identities, tagged vs. untagged cause copy, and both remediation options without guessing Tailscale tag names. (261215-t3lt-tailscale-whois-403-and-short-link)
 
 `WhoIsMiddleware` tags each admitted request context with both a per-request completion channel (`tsnetRequestKey{}`) closed when `ServeHTTP` returns — allowing `tsnet`-originated mutations (`ApplyConfig`, `Logout`, `Login`, `Rename`, `Retry`) to flush their `200 OK` response before tearing down or restarting the `tsnet` TLS server — and the authenticated `*CallerIdentity` (carrying `UserID`, `LoginName`, `Tagged`, `ComputedName`, and dot-trimmed `NodeName` populated from `res.Node` in `tsnetBackend.WhoIs`), readable by downstream handlers via `tailnet.CallerIdentityFromContext(ctx)` (consumed by `/ws/terminals` peer-name resolution in `api/peer_resolver.go`).
 
-#### Scenario: Owner-only default vs tailnet members
+#### Scenario: Owner-only default vs tailnet members and tagged-caller 403 negotiation
 - **GIVEN** a non-tagged node owned by `UserID: 100` with `tailscale.allow_tailnet_members: false`
-- **WHEN** a request arrives from `UserID: 200` over the `tsnet` listener
-- **THEN** `WhoIsMiddleware` responds `403` without invoking `next`
-- **AND** flipping `allow_tailnet_members` to `true` admits `UserID: 200` immediately without restarting the backend
+- **WHEN** a request arrives from `UserID: 200` or a tagged device over the `tsnet` listener
+- **THEN** `WhoIsMiddleware` responds `403` without invoking `next`, serving self-contained HTML for browser `Accept: text/html` navigations on `/` and JSON (`error` + `hint`) for `/api/*`, `/mcp`, `/ws/*`, and non-HTML clients
+- **AND** flipping `allow_tailnet_members` to `true` admits the caller immediately without restarting the backend
 
 ### Requirement: Cert-gated Manager lifecycle and live operations
 `tailnet.Manager` wraps an injectable `Backend` seam (`backend_tsnet.go` adapts `*tsnet.Server` + `*local.Client`, reading `TailnetLockStatus` and `WhoIs`) and runs the state machine asynchronously so Tailscale outages, login prompts, or ACME errors never block or fail the loopback daemon:
@@ -114,3 +116,9 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 **Why**: Both `url=$(xk whoami -q)` and `url=$(xk whoami)` capture the canonical URL without parsing labels, `--quiet` suppresses metadata without changing exit codes (Toolkit Principle 9), and `-q` has zero shorthand conflicts across `cmd/xk/`.
 **Rejected**: Printing multi-line labeled output on stdout and altering format under `--quiet` (violates Principle 2's stdout-is-data rule and breaks bare command substitution).
 *Introduced by*: 261212-9ep1-tailscale-whoami-cli-doctor
+
+### Content-negotiated non-owner 403 over raw JSON or relaxing owner-only default
+**Decision**: Keep `WhoIsMiddleware` fail-closed owner-only by default and negotiate self-contained `html/template` HTML vs. backward-compatible JSON (+ additive `hint`) on non-owner 403 rejections.
+**Why**: Admitting tagged callers by default exposes untagged developer laptops on shared tailnets with `tagOwners` and wide-open ACLs; content negotiation gives browsers and Desktop Shell actionable remediation while preserving JSON contracts on `/api/*`, `/mcp`, `/ws/*`, and CLI callers.
+**Rejected**: Auto-admitting `caller.Tagged` (security regression on shared tailnets); guessing a tag like `tag:dev` (org-specific taxonomies vary); returning HTML unconditionally (breaks API/CLI JSON parsers).
+*Introduced by*: 261215-t3lt-tailscale-whois-403-and-short-link

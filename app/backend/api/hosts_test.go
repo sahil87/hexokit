@@ -847,7 +847,7 @@ func TestHostsLinkEndpoint(t *testing.T) {
 		}
 
 		// Validation gates -> 400.
-		for _, body := range []string{"{", `{"peerUrl":"ssh://bad"}`, `{"peerUrl":"https://hk-a.tail1234.ts.net","name":"-bad"}`} {
+		for _, body := range []string{"{", `{"peerUrl":"ssh://bad"}`, `{"peerUrl":"example.com"}`, `{"peerUrl":"hk-a.tail1234.ts.net/path"}`, `{"peerUrl":"https://hk-a.tail1234.ts.net","name":"-bad"}`} {
 			if rec := doLinkReq(router, "127.0.0.1:51234", "", body); rec.Code != http.StatusBadRequest {
 				t.Errorf("invalid body %s -> %d, want 400", body, rec.Code)
 			}
@@ -892,6 +892,7 @@ func TestHostsLinkEndpoint(t *testing.T) {
 		peerExisting := false
 		peerStatus := http.StatusOK
 		peerErrMsg := ""
+		peerErrHint := ""
 		s.hostsHTTPClient = &http.Client{
 			Transport: apiRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				peerCalls = append(peerCalls, r.Method+" "+r.URL.String())
@@ -900,9 +901,14 @@ func TestHostsLinkEndpoint(t *testing.T) {
 				}
 				if r.URL.Path == "/api/hosts/add" {
 					if peerStatus != http.StatusOK {
+						payload := map[string]string{"error": peerErrMsg}
+						if peerErrHint != "" {
+							payload["hint"] = peerErrHint
+						}
+						b, _ := json.Marshal(payload)
 						return &http.Response{
 							StatusCode: peerStatus,
-							Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"error":%q}`, peerErrMsg))),
+							Body:       io.NopCloser(bytes.NewReader(b)),
 						}, nil
 					}
 					var reqBody hostsAddRequest
@@ -1011,13 +1017,32 @@ func TestHostsLinkEndpoint(t *testing.T) {
 			t.Errorf("local collision res = %+v", resWarn)
 		}
 
-		// 5. Peer 409 conflict and unreachable 502.
+		// 5. Scheme-less *.ts.net peerUrl normalizes to https://.
+		recBare := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"HK-A.tail1234.ts.net","oneWay":true}`)
+		if recBare.Code != http.StatusOK {
+			t.Fatalf("bare ts.net link -> %d %s", recBare.Code, recBare.Body.String())
+		}
+		var resBare hostsLinkResponse
+		_ = json.NewDecoder(recBare.Body).Decode(&resBare)
+		if resBare.PeerURL != "https://hk-a.tail1234.ts.net" {
+			t.Errorf("bare ts.net PeerURL = %q, want https://hk-a.tail1234.ts.net", resBare.PeerURL)
+		}
+
+		// 6. Peer 409 conflict, peer 403 with hint, and unreachable 502.
 		peerStatus = http.StatusConflict
 		peerErrMsg = `a host named "b" already exists`
 		if rec409 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`); rec409.Code != http.StatusConflict {
 			t.Errorf("peer 409 -> %d, want 409", rec409.Code)
 		}
+		peerStatus = http.StatusForbidden
+		peerErrMsg = "forbidden: tailscale access restricted to node owner"
+		peerErrHint = "Caller is a tagged Tailscale device."
+		rec403 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"hk-a.tail1234.ts.net"}`)
+		if rec403.Code != http.StatusBadGateway || !strings.Contains(rec403.Body.String(), peerErrHint) {
+			t.Errorf("peer 403 with hint -> %d %s, want 502 with hint", rec403.Code, rec403.Body.String())
+		}
 		peerStatus = http.StatusOK
+		peerErrHint = ""
 		if rec502 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://unreachable.tail1234.ts.net"}`); rec502.Code != http.StatusBadGateway {
 			t.Errorf("unreachable peer -> %d, want 502", rec502.Code)
 		}
