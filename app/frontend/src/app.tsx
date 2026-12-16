@@ -66,7 +66,7 @@ import { focusIsEngaged, hasReclaimableMatch, shouldSuppressChord, withShortcutH
 import { requestQuakeTerminal, findOperatorWindow, resolveQuakeServer } from "@/lib/quake-terminal";
 import { WEB_FIND_OPEN_EVENT } from "@/lib/find-in-page";
 import { TERMINAL_FIND_OPEN_EVENT } from "@/lib/terminal-find";
-import { EXPORT_EVENT, type ExportAction } from "@/lib/terminal-export";
+import { EXPORT_EVENT } from "@/lib/terminal-export";
 import { WEB_ADDRESS_FOCUS_EVENT, WEB_INSPECT_EVENT, WEB_OPEN_EXTERNAL_EVENT } from "@/lib/web-url";
 import { WEB_ZOOM_EVENT } from "@/lib/web-zoom";
 import { isMacroActionId, type MacroAction } from "@/lib/macros";
@@ -5577,7 +5577,6 @@ function AppShell() {
 
   // Derived boolean (not `currentWindow` itself) so the memo below doesn't
   // recompute on every SSE-driven window-object identity change.
-  const currentAltScreen = currentWindow?.altScreen === true;
   const currentCanExportChat = currentWindow?.agentCanExport === true;
 
   const viewActions: PaletteAction[] = useMemo(
@@ -5920,40 +5919,22 @@ function AppShell() {
             },
           ]
         : []),
-      // `Terminal: …` export entries (260819-shqo R9) — palette twins of the
-      // tty tile header's ⇩ menu rows, shown only when the layout
-      // includes a tty tile (mobile relies on these: the header is
-      // desktop-only). Each dispatches the one `terminal-export` CustomEvent
-      // seam (`detail.action`); the mounted SurfaceLayout export cluster is
-      // the single receiver (the `web-find:open` precedent — one terminal
-      // route mount). No shortcut hints — no bindings exist (intake: menu +
-      // palette only).
-      ...(windowParam && leaves(layout).includes("tty")
+      // `Agent: …` chat export entries — palette twins of the TTY overflow
+      // menu's agent chat export rows, shown only when the layout includes a
+      // tty tile and the active agent supports `gig chat export`.
+      ...(windowParam && leaves(layout).includes("tty") && currentCanExportChat
         ? (
             [
-              ...(currentCanExportChat
-                ? [
-                    [
-                      "terminal-export-chat-md",
-                      "Agent: Download chat transcript (Markdown)",
-                      "chat-md",
-                    ] as const,
-                    [
-                      "terminal-export-chat-bundle",
-                      "Agent: Export chat bundle (.tar.gz)",
-                      "chat-bundle",
-                    ] as const,
-                  ]
-                : []),
-              ["terminal-export-snapshot", "Terminal: Download snapshot (HTML)", "snapshot"],
-              ["terminal-export-transcript", "Terminal: Download transcript", "transcript"],
-              ["terminal-export-copy", "Terminal: Copy visible screen", "copy-visible"],
-              // Gated ABSENT (not disabled — the availability idiom) on an
-              // alt-screen window: tmux holds no scrollback there, so the
-              // server capture is structurally empty (260820-4le0).
-              ...(currentAltScreen
-                ? []
-                : [["terminal-export-history", "Terminal: Download full history", "history"] as const]),
+              [
+                "terminal-export-chat-md",
+                "Agent: Download chat transcript (Markdown)",
+                "chat-md",
+              ] as const,
+              [
+                "terminal-export-chat-bundle",
+                "Agent: Export chat bundle (.tar.gz)",
+                "chat-bundle",
+              ] as const,
             ] as const
           ).map(([id, label, action]) => ({
             id,
@@ -5963,7 +5944,7 @@ function AppShell() {
           }))
         : []),
     ],
-    [sessionName, fixedWidth, toggleFixedWidth, toggleComposeStrip, composeStripEnabled, currentViews, resolvedView, switchView, bindingByAction, bindingHost, windowParam, isMobile, layout, panelSurfaces, applyLayout, togglePanel, layoutZoomed, focusedTileKind, focusedLeafId, mobileActiveTile, switchToTile, switchTargetDisabled, currentAltScreen, currentCanExportChat, zenOn, toggleZen, server, effectiveWindow, addToast, codeServer, codeSrc, bringWindows, borrowInto, sendHome, windowsById, popped, revealed, popOut, popIn, webCapture, handleWebCaptureChange],
+    [sessionName, fixedWidth, toggleFixedWidth, toggleComposeStrip, composeStripEnabled, currentViews, resolvedView, switchView, bindingByAction, bindingHost, windowParam, isMobile, layout, panelSurfaces, applyLayout, togglePanel, layoutZoomed, focusedTileKind, focusedLeafId, mobileActiveTile, switchToTile, switchTargetDisabled, currentCanExportChat, zenOn, toggleZen, server, effectiveWindow, addToast, codeServer, codeSrc, bringWindows, borrowInto, sendHome, windowsById, popped, revealed, popOut, popIn, webCapture, handleWebCaptureChange],
   );
 
   // Navigation actions (`Go: Back` / `Go: Forward` / ancestor entries,
@@ -7128,9 +7109,7 @@ function AppShell() {
               <PopOutButton label="Terminal" onClick={() => popOut("tty", layoutRectsRef.current?.().get("tty"))} />
             )}
             <TtyOverflowMenu
-              altScreen={currentWindow.altScreen === true}
               canExportChat={currentWindow.agentCanExport === true}
-              paneId={currentWindow.panes?.find((p) => p.isActive)?.paneId ?? currentWindow.panes?.[0]?.paneId}
             />
           </>
         ) : undefined,

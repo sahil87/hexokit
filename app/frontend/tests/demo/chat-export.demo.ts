@@ -174,10 +174,13 @@ test.describe("chat-export demo", () => {
 
     if (!mobile) {
       await page.getByRole("button", { name: "More terminal actions" }).click();
-      await page.getByRole("menuitem", { name: "Export terminal output" }).click();
+      const menu = page.getByRole("menu", { name: "More terminal actions" });
+      const disclosure = menu.getByRole("menuitem", { name: "Export terminal output" });
+      if (await disclosure.isVisible().catch(() => false)) {
+        await disclosure.click();
+      }
       await beat(page, 1_200);
 
-      const menu = page.getByRole("menu", { name: "More terminal actions" });
       const chatMd = menu.getByRole("menuitem", {
         name: "Download chat transcript (.md)",
       });
@@ -192,7 +195,9 @@ test.describe("chat-export demo", () => {
         await beat(page, 1_000);
 
         await page.getByRole("button", { name: "More terminal actions" }).click();
-        await page.getByRole("menuitem", { name: "Export terminal output" }).click();
+        if (await disclosure.isVisible().catch(() => false)) {
+          await disclosure.click();
+        }
         const bundlePromise = page.waitForEvent("download");
         await menu
           .getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" })

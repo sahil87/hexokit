@@ -27,7 +27,6 @@ import {
   cloneHopRepo,
   ApiError,
   type GigPresetWrite,
-  fetchWindowHistory,
   exportWindowChat,
   fetchCodeWorkspace,
   fetchCodeBridge,
@@ -1956,25 +1955,6 @@ describe("settings client (registry-driven GET/POST /api/settings)", () => {
     );
     await expect(postSettings({ nope: 1 })).rejects.toThrow("unknown settings key: nope");
   });
-});
-
-describe("fetchWindowHistory (terminal export)", () => {
-  it("GETs /api/windows/{id}/history with the server query and returns the text body", async () => {
-    let capturedUrl = "";
-    mswServer.use(
-      http.get("/api/windows/:windowId/history", ({ request }) => {
-        capturedUrl = request.url;
-        return new HttpResponse("line one\nline two\n", {
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
-        });
-      }),
-    );
-    const body = await fetchWindowHistory("rk", "@5");
-    expect(capturedUrl).toContain("/api/windows/%405/history");
-    expect(capturedUrl).toContain("server=rk");
-    expect(body).toBe("line one\nline two\n");
-  });
-
 });
 
 describe("getOperatorNotes", () => {

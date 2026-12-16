@@ -206,7 +206,7 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
    * 1. Navigate to `@3` (waiting Claude agent, 89% context, 2/3 panes, cwdMissing, `h(tty,web)` split) at 1280×800.
    * 2. Assert both `surface-tile-tty` and `surface-tile-web` are visible (real 2-tile split).
    * 3. Assert Proper Case `Claude`, `waiting 2m`, `89%` (right-aligned before `pane-segment`), `2/3`, no `tty-hdr-cwd` on the split tile header, and Row 2 shows `deleted`.
-   * 4. Assert every right-side verb button (including trailing `▾`) has rendered width >= 24px and stays within the tty tile's right edge, and `▾` exposes `Find in terminal` and `Export terminal output`.
+   * 4. Assert every right-side verb button (including trailing `▾`) has rendered width >= 24px and stays within the tty tile's right edge, and `▾` exposes `Find in terminal`.
    */
   test("surfaces waiting state, high context warning, multi-pane ordinal, and shared TTY ▾ menu without clipping split verbs", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -227,9 +227,7 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     await assertHeaderVerbsWithinBounds(ttyTile, header, 6);
     await header.getByRole("button", { name: "More terminal actions" }).click();
     const ttyMenu = page.getByRole("menu", { name: "More terminal actions" });
-    for (const name of ["Find in terminal", "Export terminal output"]) {
-      await expect(ttyMenu.getByRole("menuitem", { name })).toBeVisible();
-    }
+    await expect(ttyMenu.getByRole("menuitem", { name: "Find in terminal" })).toBeVisible();
   });
 });
 

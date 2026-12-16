@@ -16,7 +16,6 @@ import { getContextParts, getModelParts } from "./sidebar/registers";
 import { useActionChord } from "@/hooks/use-action-chord";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useOccludes } from "@/hooks/use-occludes";
-import { copyToClipboard } from "@/lib/clipboard";
 import { activePaneCwd } from "@/lib/open-in-app";
 import { EXPORT_EVENT, type ExportAction } from "@/lib/terminal-export";
 import { TERMINAL_FIND_OPEN_EVENT } from "@/lib/terminal-find";
@@ -26,10 +25,7 @@ import { controlClass } from "./control";
 import { MENU_ROW_KBD_CLASS } from "./controls";
 import { StatusDot } from "./status-dot";
 import { Tip } from "./tip";
-import { useOptionalToast } from "./toast";
 import { ExportGlyph, FindGlyph } from "./top-bar-icons";
-import { MenuDisclosure } from "./top-bar-overflow-menu";
-import { CopyIcon } from "./tmux-commands-dialog";
 import { FolderGlyph, TTY_TELEMETRY_FOLD_WIDTHS } from "./tty-header-telemetry";
 import { VERB_BUTTON_BASE } from "./pane-segment";
 
@@ -273,37 +269,27 @@ const agentChatExportsByAction: [ExportAction, string][] = [
   ["chat-bundle", "Export chat bundle (.tar.gz)"],
 ];
 
-const exportsByAction: [ExportAction, string][] = [
-  ["snapshot", "Download snapshot (.html)"],
-  ["transcript", "Download transcript (.txt)"],
-  ["copy-visible", "Copy visible screen"],
-  ["history", "Download pane history"],
-];
-
 /**
  * Shared TTY surface overflow chevron (`▾`) mounted at the right end of BOTH
  * Unified Row 2 (solo tty) and Split TTY tile headers. Holds strictly the
- * extra pane-scoped TTY actions (Find, Export ▸, Copy pane ID) with zero
- * duplication of controls already visible on the TTY bar.
+ * extra pane-scoped TTY actions (`Find in terminal`, plus top-level agent chat
+ * exports when `canExportChat` is true) with zero duplication of controls
+ * already visible on the TTY bar. Returns `null` on non-primary / foreign
+ * split TTY tiles (`canFindAndExport === false`).
  */
 export function TtyOverflowMenu({
-  altScreen,
   canExportChat = false,
-  paneId,
   canFindAndExport = true,
   onFind,
   onExport,
 }: {
-  altScreen: boolean;
   canExportChat?: boolean;
-  paneId?: string | null;
   canFindAndExport?: boolean;
   onFind?: () => void;
   onExport?: (action: ExportAction) => void;
 }) {
   const [open, setOpen] = useState(false);
   const shortcut = useActionChord("terminal-find");
-  const toast = useOptionalToast();
   const { refs, floatingStyles, context } = useFloating({
     open,
     onOpenChange: setOpen,
@@ -319,7 +305,7 @@ export function TtyOverflowMenu({
   ]);
   useOccludes("transient", open);
 
-  if (!canFindAndExport && !paneId) return null;
+  if (!canFindAndExport) return null;
 
   const triggerFind = () => {
     setOpen(false);
@@ -331,13 +317,6 @@ export function TtyOverflowMenu({
     setOpen(false);
     if (onExport) onExport(action);
     else document.dispatchEvent(new CustomEvent(EXPORT_EVENT, { detail: { action } }));
-  };
-
-  const triggerCopyPaneId = async () => {
-    if (!paneId) return;
-    setOpen(false);
-    const ok = await copyToClipboard(paneId);
-    toast?.addToast(ok ? "Pane ID copied" : "Copy failed — clipboard unavailable");
   };
 
   return (
@@ -385,68 +364,34 @@ export function TtyOverflowMenu({
             data-testid="tty-overflow-menu"
             className="rk-shell-no-drag z-50 min-w-[230px] rounded-md border border-border bg-bg-primary py-1.5 font-mono text-xs text-text-primary shadow-lg"
           >
-            {canFindAndExport && (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={controlClass({ variant: "menu-row" })}
+              onClick={triggerFind}
+            >
+              <FindGlyph />
+              <span className="flex-1 whitespace-nowrap">Find in terminal</span>
+              {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
+            </button>
+            {canExportChat && (
               <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  className={controlClass({ variant: "menu-row" })}
-                  onClick={triggerFind}
-                >
-                  <FindGlyph />
-                  <span className="flex-1 whitespace-nowrap">Find in terminal</span>
-                  {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
-                </button>
-                <MenuDisclosure label="Export terminal output" icon={<ExportGlyph />}>
-                  {canExportChat && (
-                    <>
-                      {agentChatExportsByAction.map(([action, label]) => (
-                        <button
-                          key={action}
-                          type="button"
-                          role="menuitem"
-                          tabIndex={-1}
-                          className={controlClass({ variant: "menu-row" })}
-                          onClick={() => triggerExport(action)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                      <div aria-hidden="true" className="my-1 h-px bg-border" />
-                    </>
-                  )}
-                  {exportsByAction.map(([action, label]) => {
-                    const disabled = action === "history" && altScreen;
-                    return (
-                      <button
-                        key={action}
-                        type="button"
-                        role="menuitem"
-                        tabIndex={-1}
-                        disabled={disabled}
-                        className={controlClass({ variant: "menu-row", disabled })}
-                        onClick={() => triggerExport(action)}
-                      >
-                        {label}{disabled && " (no scrollback on alternate screen)"}
-                      </button>
-                    );
-                  })}
-                </MenuDisclosure>
+                <div aria-hidden="true" className="my-1 h-px bg-border" />
+                {agentChatExportsByAction.map(([action, label]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    className={controlClass({ variant: "menu-row" })}
+                    onClick={() => triggerExport(action)}
+                  >
+                    <ExportGlyph />
+                    <span className="flex-1 whitespace-nowrap">{label}</span>
+                  </button>
+                ))}
               </>
-            )}
-            {paneId && (
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className={controlClass({ variant: "menu-row" })}
-                onClick={triggerCopyPaneId}
-              >
-                <CopyIcon />
-                <span className="flex-1">Copy pane ID</span>
-                <span className="text-text-secondary">{paneId}</span>
-              </button>
             )}
           </div>
         </FloatingPortal>

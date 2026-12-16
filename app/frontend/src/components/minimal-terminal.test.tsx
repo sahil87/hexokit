@@ -153,30 +153,23 @@ it("delegates agent telemetry to tiles when showTelemetry is false and never ren
   expect(screen.getByRole("button", { name: /Agent usage details/ }).parentElement?.className).toContain("border-r");
 });
 
-it("TtyOverflowMenu opens Find, Export disclosure (with alt-screen guard), and Copy pane ID", async () => {
+it("TtyOverflowMenu opens Find, omits Copy pane ID / legacy exports, and hides when canFindAndExport is false", async () => {
   const onFind = vi.fn();
-  const onExport = vi.fn();
-  render(<TtyOverflowMenu altScreen paneId="%8" onFind={onFind} onExport={onExport} />);
+  const { rerender } = render(<TtyOverflowMenu onFind={onFind} />);
 
   fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
   const menu = await screen.findByRole("menu", { name: "More terminal actions" });
   expect(menu).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: /Copy pane ID/ })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /Export terminal output/ })).toBeNull();
 
-  // Copy pane ID copies the active pane id
-  fireEvent.click(screen.getByRole("menuitem", { name: /Copy pane ID/ }));
-  expect(copyToClipboard).toHaveBeenCalledWith("%8");
-
-  // Reopen and trigger Find
-  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /Find in terminal/ }));
+  // Trigger Find
+  fireEvent.click(screen.getByRole("menuitem", { name: /Find in terminal/ }));
   expect(onFind).toHaveBeenCalledTimes(1);
 
-  // Reopen, expand Export disclosure, verify alt-screen disables history, click snapshot
-  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
-  expect(screen.getByRole("menuitem", { name: /Download pane history/ })).toBeDisabled();
-  fireEvent.click(screen.getByRole("menuitem", { name: /Download snapshot/ }));
-  expect(onExport).toHaveBeenCalledWith("snapshot");
+  // Non-primary / foreign split tiles hide the chevron completely
+  rerender(<TtyOverflowMenu canFindAndExport={false} onFind={onFind} />);
+  expect(screen.queryByRole("button", { name: "More terminal actions" })).toBeNull();
 });
 
 it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensText when capacity is absent", () => {
@@ -212,17 +205,17 @@ it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensT
   expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("45k tok");
 });
 
-it("TtyOverflowMenu prepends agent chat export rows only when canExportChat is true", async () => {
+it("TtyOverflowMenu shows flat agent chat export rows only when canExportChat is true", async () => {
   const onExport = vi.fn();
-  const { rerender } = render(<TtyOverflowMenu altScreen={false} canExportChat={false} paneId="%8" onExport={onExport} />);
+  const { rerender } = render(<TtyOverflowMenu canExportChat={false} onExport={onExport} />);
 
   fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
+  expect(await screen.findByRole("menuitem", { name: /Find in terminal/ })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: /Download chat transcript/ })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: /Export chat bundle/ })).toBeNull();
-  expect(screen.getByRole("menuitem", { name: /Download snapshot/ })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: /Download snapshot/ })).toBeNull();
 
-  rerender(<TtyOverflowMenu altScreen={true} canExportChat={true} paneId="%8" onExport={onExport} />);
+  rerender(<TtyOverflowMenu canExportChat={true} onExport={onExport} />);
   const chatMd = screen.getByRole("menuitem", { name: "Download chat transcript (.md)" });
   const chatBundle = screen.getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" });
   expect(chatMd).toBeVisible();
@@ -231,7 +224,6 @@ it("TtyOverflowMenu prepends agent chat export rows only when canExportChat is t
   expect(onExport).toHaveBeenCalledWith("chat-md");
 
   fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Export chat bundle (.tar.gz)" }));
   expect(onExport).toHaveBeenCalledWith("chat-bundle");
 });
