@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-16T18:29:35Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:32:02Z", first_started_at: "2026-12-16T17:59:22Z", active_s: 1345}
     review: {started_at: "2026-12-16T18:32:02Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:34:57Z", first_started_at: "2026-12-16T18:19:20Z", active_s: 790}
     hydrate: {started_at: "2026-12-16T18:34:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:37:05Z", first_started_at: "2026-12-16T18:34:57Z", active_s: 128}
-    ship: {started_at: "2026-12-16T18:37:05Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T18:37:05Z"}
-prs: []
+    ship: {started_at: "2026-12-16T18:37:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:38:06Z", first_started_at: "2026-12-16T18:37:05Z", active_s: 61}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1448
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1427
-    deleted: 250
-    net: 1177
+    added: 1469
+    deleted: 285
+    net: 1184
     excluding:
         added: 855
         deleted: 250
@@ -49,9 +50,9 @@ true_impact:
         added: 543
         deleted: 111
         net: 432
-    computed_at: "2026-12-16T18:37:05Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-16T18:38:06Z"
+    computed_at_stage: ship
 summary: Delegate xk update to shll update hexokit with --post-swap and --allow-major, recognize shll-managed installs in selfpath and serve, bump tmux floor to 3.8 with shll install hints, and author 4.0 What's New
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T18:37:05Z
+last_updated: 2026-12-16T18:38:06Z
