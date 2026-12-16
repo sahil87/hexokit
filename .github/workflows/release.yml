@@ -81,8 +81,20 @@ jobs:
           else
             tag="${GITHUB_REF#refs/tags/}"
           fi
+          version="${tag#v}"
+          major="${version%%.*}"
+          update_homebrew_tap="false"
+          case "$major" in
+            ''|*[!0-9]*) ;;
+            *)
+              if [ "$major" -lt 4 ]; then
+                update_homebrew_tap="true"
+              fi
+              ;;
+          esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "update_homebrew_tap=$update_homebrew_tap" >> "$GITHUB_OUTPUT"
 
       - name: Build and package code bridge extension
         run: |
@@ -151,7 +163,12 @@ jobs:
           generate_release_notes: true
           previous_tag: ${{ steps.release-base.outputs.base_tag }}
 
+      # Freeze Formula/hexokit.rb at v3.x (v3.44.x): v4.0.0+ distributes via
+      # direct shll downloads and requires cycling tmux >= 3.8 sessions. Capping
+      # Homebrew at v3.x forces older Homebrew installs through v3.44.x (which
+      # shows MajorUpdateConfirmDialog) instead of silently jumping to v4.0.0.
       - name: Update Homebrew tap
+        if: steps.version.outputs.update_homebrew_tap == 'true'
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
