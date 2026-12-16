@@ -544,10 +544,14 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 			} else if listed, err := tmux.ListServers(ctx); err == nil {
 				liveServers = listed
 			}
-			if err := snapStore.ReconcileOnStartup(liveServers, snapshot.HostBootID(ctx)); err != nil {
+			bootID := snapshot.HostBootID(ctx)
+			if err := snapStore.ReconcileOnStartup(liveServers, bootID); err != nil {
 				slog.Warn("snapshot: startup cohort reconcile failed", "err", err)
 			}
 			snapshotter.Start(ctx)
+			if allowBackgroundActuation {
+				startAutorestoreOnBoot(ctx, snapStore, liveServers, bootID, logger)
+			}
 		}
 		// Dev builds share the installed daemon's sockets. Acting on
 		// those servers in the background requires explicit opt-in.

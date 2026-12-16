@@ -793,6 +793,94 @@ test.describe("Settings dialog", () => {
   });
 
   /**
+   * Proves: Settings → General → Daemon renders the `Autorestore on system
+   * restart` row disabled with helper text while Daemon autostart is off,
+   * enables it when Daemon autostart turns on (Linux `on (boot)`), persists
+   * `daemon.autorestore` through `/api/settings`, and preserves the stored
+   * preference without clearing it when Daemon autostart turns back off.
+   *
+   * Steps:
+   * 1. Stub GET and POST `/api/daemon/autostart` starting at Linux `off`;
+   *    navigate to `/rk-test-e2e` and open Settings via the top-bar gear.
+   * 2. Assert `settings-daemon-autorestore-toggle` is disabled, `aria-checked`
+   *    is `false`, and `"Requires Daemon autostart to be enabled."` is visible.
+   * 3. Click `Daemon autostart` to turn it on (`on (boot)`); assert the
+   *    autorestore switch becomes enabled and the helper note disappears.
+   * 4. Click the autorestore switch; poll `GET /api/settings` until
+   *    `daemon.autorestore` is `true` and assert `aria-checked="true"`.
+   * 5. Click `Daemon autostart` to turn it off; assert the autorestore switch
+   *    disables while keeping `aria-checked="true"` and `daemon.autorestore`
+   *    remains `true` in `GET /api/settings`.
+   * 6. Finally: turn autostart back on and reset `daemon.autorestore` to
+   *    `false` so the config root stays clean.
+   */
+  test("General gates Autorestore on system restart on Daemon autostart and preserves stored preference", async ({ page }) => {
+    test.setTimeout(30_000);
+    let autostartEnabled = false;
+    await page.route("**/api/daemon/autostart", async (route) => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON() as { enabled: boolean };
+        autostartEnabled = body.enabled;
+      }
+      await route.fulfill({
+        json: autostartEnabled
+          ? {
+              supported: true,
+              summary: "on (boot)",
+              status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+            }
+          : {
+              supported: true,
+              summary: "off",
+              status: { platform: "linux", registered: false, enabled: false, starts_at: "", linger: false, stale: false },
+            },
+      });
+    });
+
+    await gotoServerReady(page, TMUX_SERVER);
+    await page.getByRole("button", { name: "Open settings" }).click();
+    await expectDialogOpen(page);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+
+    const autostartToggle = dialog.getByTestId("settings-daemon-autostart").getByRole("switch", { name: "Daemon autostart" });
+    const autorestoreRow = dialog.getByTestId("settings-daemon-autorestore");
+    const autorestoreToggle = dialog.getByTestId("settings-daemon-autorestore-toggle");
+
+    const initialStored = (await pollSetting(page, "daemon.autorestore")) === true;
+
+    try {
+      await expect(autostartToggle).toHaveAttribute("aria-checked", "false");
+      await expect(autorestoreToggle).toBeDisabled();
+      await expect(autorestoreToggle).toHaveAttribute("aria-checked", String(initialStored));
+      await expect(autorestoreRow).toContainText("Requires Daemon autostart to be enabled.");
+
+      await autostartToggle.click();
+      await expect(autostartToggle).toHaveAttribute("aria-checked", "true");
+      await expect(autorestoreToggle).toBeEnabled();
+      await expect(autorestoreRow).not.toContainText("Requires Daemon autostart to be enabled.");
+
+      if (initialStored) {
+        await autorestoreToggle.click();
+        await expect.poll(() => pollSetting(page, "daemon.autorestore"), { timeout: 5_000 }).toBe(false);
+      }
+      await autorestoreToggle.click();
+      await expect(autorestoreToggle).toHaveAttribute("aria-checked", "true");
+      await expect.poll(() => pollSetting(page, "daemon.autorestore"), { timeout: 5_000 }).toBe(true);
+
+      await autostartToggle.click();
+      await expect(autostartToggle).toHaveAttribute("aria-checked", "false");
+      await expect(autorestoreToggle).toBeDisabled();
+      await expect(autorestoreToggle).toHaveAttribute("aria-checked", "true");
+      await expect(autorestoreRow).toContainText("Requires Daemon autostart to be enabled.");
+      expect(await pollSetting(page, "daemon.autorestore")).toBe(true);
+    } finally {
+      await page.request
+        .post("/api/settings", { data: { "daemon.autorestore": initialStored } })
+        .catch(() => {});
+    }
+  });
+
+  /**
    * Proves: opening pushes the settings search entry so Back closes the
    * overlay, while a direct deep link resolves its row and survives reload.
    *

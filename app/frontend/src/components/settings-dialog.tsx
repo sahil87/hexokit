@@ -558,7 +558,7 @@ function GeneralPanel({ registry }: { registry: SettingsRegistry }) {
   const whatsNewEntry = registry.entries.find((e) => e.key === "announcements.whats_new");
   return (
     <div className="space-y-4">
-      <DaemonAutostartRow />
+      <DaemonAutostartRow registry={registry} />
       <SettingsTopic label="Behaviour">
         <PreferenceRow
           label="Auto-name tabs"

@@ -113,6 +113,20 @@ func (s Status) Summary() string {
 	}
 }
 
+// IsActiveSummary reports whether a Status.Summary() string represents an
+// active autostart registration — true for Linux `on (boot)` and macOS
+// `login only (not boot)`, false for empty or any `off…` state.
+// Mirrors isAutostartEnabled in settings-autostart-row.tsx.
+func IsActiveSummary(summary string) bool {
+	return summary != "" && !strings.HasPrefix(summary, "off")
+}
+
+// IsActive reports whether the OS service manager currently has an active
+// autostart registration (Linux boot or macOS login).
+func (s Status) IsActive() bool {
+	return IsActiveSummary(s.Summary())
+}
+
 // Backend is one OS service manager's implementation of the three verbs.
 // Every method is idempotent; Off never stops a running daemon.
 type Backend interface {

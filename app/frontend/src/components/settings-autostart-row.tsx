@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
+import { PreferenceRow, SettingsTopic, TextSettingError } from "@/components/text-setting-core";
 import { CopyValueButton } from "@/components/settings-all-panel";
 import { settingsButtonClass } from "@/components/settings-controls";
+import type { SettingsRegistry } from "@/components/settings-registry-seam";
 import {
   SWITCH_KNOB_OFF,
   SWITCH_KNOB_ON,
@@ -16,6 +17,8 @@ export const AUTOSTART_ON_COMMAND = "xk daemon autostart on";
 export const AUTOSTART_OFF_COMMAND = "xk daemon autostart off";
 
 const AUTOSTART_TOGGLE_ID = "settings-daemon-autostart-toggle";
+const AUTORESTORE_TOGGLE_ID = "settings-daemon-autorestore-toggle";
+const AUTORESTORE_SETTING_KEY = "daemon.autorestore";
 
 /** True when the OS service manager has an active autostart registration
  *  (`on (boot)` on Linux; `login only (not boot)` on macOS). Every Linux
@@ -33,6 +36,15 @@ function autostartSublabel(platform: string | undefined): string {
       return "Start the HexoKit daemon automatically at login via launchd (on macOS, LaunchAgents start at login only, not before login at boot). Turning off removes the registration and leaves the running daemon alone.";
     default:
       return "Start the HexoKit daemon automatically when the system starts. Turning off removes the registration and leaves the running daemon alone.";
+  }
+}
+
+function autorestoreSublabel(platform: string | undefined): string {
+  switch (platform) {
+    case "darwin":
+      return "Automatically restore your previous workspaces and resume agent conversations when HexoKit starts after a reboot and login.";
+    default:
+      return "Automatically restore your previous workspaces and resume agent conversations when HexoKit starts after a system reboot.";
   }
 }
 
@@ -69,17 +81,20 @@ function CommandLine({ verb, command }: { verb: string; command: string }) {
  *  Linux enable cannot turn on lingering (or an older daemon rejects POST),
  *  the error and copyable CLI remediation render inline. Hidden when the read
  *  fails (an older daemon without the route). */
-export function DaemonAutostartRow() {
+export function DaemonAutostartRow({ registry }: { registry?: SettingsRegistry } = {}) {
   const autostart = useDaemonAutostart();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [failedTarget, setFailedTarget] = useState<boolean | null>(null);
+  const [autorestoreBusy, setAutorestoreBusy] = useState(false);
+  const [autorestoreError, setAutorestoreError] = useState("");
 
   if (!autostart) return null;
 
   const platform = autostart.status?.platform;
   const enabled = isAutostartEnabled(autostart);
   const stale = enabled && autostart.status?.stale === true;
+  const autorestoreOn = registry?.settingValue(AUTORESTORE_SETTING_KEY) === true;
 
   const apply = (nextEnabled: boolean) => {
     if (busy) return;
@@ -95,6 +110,20 @@ export function DaemonAutostartRow() {
         setFailedTarget(nextEnabled);
       })
       .finally(() => setBusy(false));
+  };
+
+  const toggleAutorestore = () => {
+    if (!registry || !enabled || autorestoreBusy) return;
+    setAutorestoreBusy(true);
+    setAutorestoreError("");
+    registry
+      .commitSetting(AUTORESTORE_SETTING_KEY, !autorestoreOn)
+      .catch((err: unknown) => {
+        setAutorestoreError(
+          err instanceof Error && err.message ? err.message : "Failed to save autorestore setting",
+        );
+      })
+      .finally(() => setAutorestoreBusy(false));
   };
 
   const sudoCommand = error ? extractSudoLingerCommand(error) : null;
@@ -165,6 +194,47 @@ export function DaemonAutostartRow() {
           )}
         </div>
       </PreferenceRow>
+      {registry && (
+        <PreferenceRow
+          label="Autorestore on system restart"
+          sublabel={autorestoreSublabel(platform)}
+          meta={AUTORESTORE_SETTING_KEY}
+          scope="host"
+          htmlFor={AUTORESTORE_TOGGLE_ID}
+          anchor={SETTINGS_PLACES.autorestore}
+        >
+          <div data-testid="settings-daemon-autorestore" className="flex flex-col gap-1.5 min-[480px]:pt-0.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                id={AUTORESTORE_TOGGLE_ID}
+                data-testid={AUTORESTORE_TOGGLE_ID}
+                role="switch"
+                aria-checked={autorestoreOn}
+                aria-label="Autorestore on system restart"
+                disabled={!enabled || autorestoreBusy}
+                onClick={toggleAutorestore}
+                className={`relative w-8 h-[18px] rounded-full border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                  autorestoreOn ? SWITCH_TRACK_ON : SWITCH_TRACK_OFF
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-[2px] w-3 h-3 rounded-full transition-all ${
+                    autorestoreOn ? `left-[16px] ${SWITCH_KNOB_ON}` : `left-[2px] ${SWITCH_KNOB_OFF}`
+                  }`}
+                />
+              </button>
+              {!enabled && (
+                <span className="text-xs text-text-secondary">
+                  Requires Daemon autostart to be enabled.
+                </span>
+              )}
+            </div>
+            <TextSettingError error={autorestoreError} />
+          </div>
+        </PreferenceRow>
+      )}
     </SettingsTopic>
   );
 }

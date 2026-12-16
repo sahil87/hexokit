@@ -104,6 +104,11 @@ type Settings struct {
 	// operator on its own). A settings POST applies the new value to the
 	// running hub's tracker without a daemon restart.
 	AutoName bool
+	// DaemonAutorestore automatically restores pre-shutdown workspaces and
+	// resumes captured agent conversations idle at the composer when HexoKit
+	// starts after a genuine OS reboot (requires Daemon autostart). Opt-in
+	// (default false).
+	DaemonAutorestore bool
 	PRNudge  bool
 	// CronTicker runs the cron tick evaluator inside the daemon. On by
 	// default; read by the ticker at every iteration, so a flip takes effect
@@ -211,6 +216,9 @@ const TelemetryEnabledKey = "telemetry.enabled"
 
 // PRNudgeKey is the live PR-watch setting.
 const PRNudgeKey = "pr_nudge"
+
+// DaemonAutorestoreKey is the registry key enabling opt-in boot autorestore.
+const DaemonAutorestoreKey = "daemon.autorestore"
 
 // DefaultOperatorMergeMode is the merge mode a queue gets when neither a flag
 // nor the setting names one.
@@ -689,6 +697,24 @@ var registry = []registryEntry{
 		},
 		read:  func(s *Settings) any { return s.WhatsNew },
 		apply: boolValue(func(s *Settings) *bool { return &s.WhatsNew }, true),
+	},
+	{
+		key: DaemonAutorestoreKey, kind: "bool", def: "false",
+		desc:     "Automatically restore pre-shutdown workspaces and resume agent conversations when HexoKit starts after a reboot (requires Daemon autostart). Off by default.",
+		category: "behavior", ui: true, live: true,
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.DaemonAutorestore = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if s.DaemonAutorestore {
+				return DaemonAutorestoreKey + ": true\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.DaemonAutorestore },
+		apply: boolValue(func(s *Settings) *bool { return &s.DaemonAutorestore }, false),
 	},
 	{
 		key: "gui.enabled", kind: "bool", def: "false",

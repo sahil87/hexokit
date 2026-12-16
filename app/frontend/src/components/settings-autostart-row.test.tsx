@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, within, fireEvent } from "@testing-library/react";
 import { ApiError } from "@/api/client";
+import type { SettingsRegistry } from "@/components/settings-registry-seam";
 
 const getDaemonAutostartMock = vi.fn();
 const setDaemonAutostartMock = vi.fn();
@@ -157,5 +159,125 @@ describe("DaemonAutostartRow", () => {
     const { container } = render(<DaemonAutostartRow />);
     await waitFor(() => expect(getDaemonAutostartMock).toHaveBeenCalledTimes(1));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe("Autorestore on system restart", () => {
+    function Harness({
+      initialAutorestore = false,
+      commitError,
+    }: {
+      initialAutorestore?: boolean;
+      commitError?: Error;
+    }) {
+      const [autorestore, setAutorestore] = useState(initialAutorestore);
+      const commitSpy = vi.fn(async (key: string, value: string | boolean | null) => {
+        if (commitError) throw commitError;
+        if (key === "daemon.autorestore") setAutorestore(value === true);
+      });
+      const registry: SettingsRegistry = {
+        entries: [],
+        settingValue: (key) => (key === "daemon.autorestore" ? autorestore : null),
+        commitSetting: commitSpy,
+        syncEntryValue: vi.fn(),
+      };
+      return <DaemonAutostartRow registry={registry} />;
+    }
+
+    it("is disabled with helper text when autostart is off and ignores clicks", async () => {
+      getDaemonAutostartMock.mockResolvedValue({
+        supported: true,
+        summary: "off",
+        status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
+      });
+
+      render(<Harness initialAutorestore={false} />);
+      const toggle = await screen.findByTestId("settings-daemon-autorestore-toggle");
+      expect(toggle).toBeDisabled();
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("Requires Daemon autostart to be enabled.")).toBeInTheDocument();
+      expect(screen.getByText(/when HexoKit starts after a system reboot\./)).toBeInTheDocument();
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+    });
+
+    it("commits daemon.autorestore on Linux on (boot) and macOS login only (not boot)", async () => {
+      getDaemonAutostartMock.mockResolvedValue({
+        supported: true,
+        summary: "on (boot)",
+        status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+      });
+
+      render(<Harness />);
+      const linuxToggle = await screen.findByTestId("settings-daemon-autorestore-toggle");
+      expect(linuxToggle).toBeEnabled();
+      expect(screen.queryByText("Requires Daemon autostart to be enabled.")).toBeNull();
+      fireEvent.click(linuxToggle);
+      await waitFor(() => expect(linuxToggle).toHaveAttribute("aria-checked", "true"));
+
+      cleanup();
+      getDaemonAutostartMock.mockResolvedValue({
+        supported: true,
+        summary: "login only (not boot)",
+        status: { platform: "darwin", registered: true, enabled: true, starts_at: "login", stale: false },
+      });
+
+      render(<Harness />);
+      const macToggle = await screen.findByTestId("settings-daemon-autorestore-toggle");
+      expect(macToggle).toBeEnabled();
+      expect(screen.getByText(/after a reboot and login\./)).toBeInTheDocument();
+      fireEvent.click(macToggle);
+      await waitFor(() => expect(macToggle).toHaveAttribute("aria-checked", "true"));
+    });
+
+    it("disables without clearing stored preference when autostart turns off, and re-enables with it intact", async () => {
+      getDaemonAutostartMock.mockResolvedValue({
+        supported: true,
+        summary: "on (boot)",
+        status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+      });
+      setDaemonAutostartMock
+        .mockResolvedValueOnce({
+          supported: true,
+          summary: "off",
+          status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
+        })
+        .mockResolvedValueOnce({
+          supported: true,
+          summary: "on (boot)",
+          status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+        });
+
+      render(<Harness initialAutorestore={true} />);
+      const autostartToggle = await screen.findByRole("switch", { name: "Daemon autostart" });
+      const autorestoreToggle = screen.getByTestId("settings-daemon-autorestore-toggle");
+      expect(autorestoreToggle).toBeEnabled();
+      expect(autorestoreToggle).toHaveAttribute("aria-checked", "true");
+
+      // Turn autostart off — autorestore disables and retains aria-checked="true".
+      fireEvent.click(autostartToggle);
+      await waitFor(() => expect(autorestoreToggle).toBeDisabled());
+      expect(autorestoreToggle).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByText("Requires Daemon autostart to be enabled.")).toBeInTheDocument();
+
+      // Turn autostart back on — autorestore re-enables with stored true intact.
+      fireEvent.click(autostartToggle);
+      await waitFor(() => expect(autorestoreToggle).toBeEnabled());
+      expect(autorestoreToggle).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("renders an inline error when commitSetting rejects", async () => {
+      getDaemonAutostartMock.mockResolvedValue({
+        supported: true,
+        summary: "on (boot)",
+        status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+      });
+
+      render(<Harness commitError={new Error("disk full")} />);
+      const toggle = await screen.findByTestId("settings-daemon-autorestore-toggle");
+      fireEvent.click(toggle);
+      expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+    });
   });
 });

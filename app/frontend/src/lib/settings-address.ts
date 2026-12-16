@@ -31,6 +31,7 @@ export const SETTINGS_PLACES = {
   all: { tab: "all" },
   sshHost: { tab: "hosts", section: "ssh-host" },
   autostart: { tab: "general", section: "autostart" },
+  autorestore: { tab: "general", section: "autorestore" },
   notifications: { tab: "general", section: "notifications" },
   autoName: { tab: "general", section: "auto-name" },
   prWatch: { tab: "general", section: "pr-watch" },
