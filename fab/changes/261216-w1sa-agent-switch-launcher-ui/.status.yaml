@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-16T06:23:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T07:08:29Z", first_started_at: "2026-12-16T06:23:46Z", active_s: 2683}
     review: {started_at: "2026-12-16T07:08:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T07:16:41Z", first_started_at: "2026-12-16T07:08:29Z", active_s: 492}
     hydrate: {started_at: "2026-12-16T07:16:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T07:21:39Z", first_started_at: "2026-12-16T07:16:41Z", active_s: 298}
-    ship: {started_at: "2026-12-16T07:21:39Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T07:21:39Z"}
-prs: []
+    ship: {started_at: "2026-12-16T07:21:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T07:24:31Z", first_started_at: "2026-12-16T07:21:39Z", active_s: 172}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1438
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 5348
-    deleted: 234
-    net: 5114
+    added: 5387
+    deleted: 251
+    net: 5136
     excluding:
         added: 4067
         deleted: 191
@@ -49,9 +50,9 @@ true_impact:
         added: 1743
         deleted: 36
         net: 1707
-    computed_at: "2026-12-16T07:21:39Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-16T07:24:31Z"
+    computed_at_stage: ship
 summary: Add Variant A2 gig preset strip, searchable popover, MRU store, widened Row 2 export gate, and Cmd+K agent switching to TabLauncherOverlay and palette
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T07:21:39Z
+last_updated: 2026-12-16T07:24:31Z
