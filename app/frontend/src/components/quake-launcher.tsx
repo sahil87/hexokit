@@ -1,4 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { ModifierHintBadge } from "@/components/modifier-hint-badge";
+import { useModifierHint } from "@/hooks/use-modifier-hints";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { formatCombo } from "@/lib/keybindings";
@@ -152,6 +154,7 @@ export function QuakeLauncher({
     routeServer,
     routeWindow,
   });
+  const modifierHint = useModifierHint("quake-terminal");
 
   if (isMobile) return null;
 
@@ -170,7 +173,7 @@ export function QuakeLauncher({
         aria-label={form === "glyph" ? "Operator" : undefined}
         aria-expanded={latched}
         onClick={activate}
-        className={`${controlClass({
+        className={`relative ${controlClass({
           variant: "icon",
           box: "height",
           pressed: latched,
@@ -195,6 +198,7 @@ export function QuakeLauncher({
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-text-primary"
           />
         )}
+        {!probe && <ModifierHintBadge label={modifierHint} />}
       </button>
     </Tip>
   );

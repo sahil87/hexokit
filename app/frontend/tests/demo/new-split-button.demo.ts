@@ -1,19 +1,16 @@
 /**
- * Demo: the persistent `+ New` split button, recorded for PR evidence. On
- * desktop it sits in the sidebar head beside the toggle: the `+ Tab` primary
- * creates a tab at once, the caret menu groups its rows by where the result
- * lands, and with the sidebar closed an icon-only `+▾` follows the hamburger.
- * On mobile the control moves to the drawer's brand row.
+ * Demo: the `+ New ▾` Creation Triad button, direct `WorkspaceLauncherOverlay`
+ * entry, and 320 ms modifier-hold completion keycap hints, recorded for PR
+ * evidence across desktop (1280×800) and mobile (375×812).
  *
- * Runs only under `just demo new-split-button` (playwright.demo.config.ts —
- * testDir ./tests/demo), against the throwaway e2e rig, once per project
- * (desktop 1280x800, mobile 375x812). The `--before` pass runs against the
- * base ref, where the control does not exist: the spec then shows the old
- * doors instead (the window switcher's `+ New Tab` footer on desktop, the
- * bare drawer on mobile) so the before/after pair shows what changed.
+ *  - Before: `+ Tab | ▾` renders a 10-row legacy menu (`Workspace…` opens
+ *    `NewSheet`), and holding the action modifier shows no chrome badges.
+ *  - After: `+ New ▾` opens the Creation Triad menu (`New tab`, `New tab…
+ *    (launcher)`, `Split new tab…`, `Workspaces & repos…` → bloomed
+ *    `WorkspaceLauncherOverlay`), and holding the modifier tier lights up
+ *    zero-layout-shift completion keycaps across Row 1 controls.
  *
- * Shared setup: beforeAll seeds one detached session; afterAll kills it and
- * the tab the demo creates lives inside it.
+ * Runs via `just demo new-split-button --before` on the throwaway e2e rig.
  */
 import { test, expect, beat } from "./_demo";
 import { READY_TIMEOUT, resolveWindow } from "../e2e/_ready";
@@ -31,76 +28,56 @@ test.describe("new-split-button demo", () => {
   });
 
   /**
-   * Proves: a reviewer can see where the New control lives on each viewport —
-   * the sidebar head on desktop (primary, menu, closed-sidebar fallback), the
-   * drawer's brand row on mobile — and that its primary creates a tab.
+   * Proves: desktop shows the `+ New ▾` Creation Triad menu, modifier-hold
+   * keycap overlays across Row 1, and direct `WorkspaceLauncherOverlay` launch;
+   * mobile shows the updated drawer menu.
    *
    * Steps:
-   * 1. Open the seeded window and wait for the app; `beat()`.
-   * 2. Desktop: open the caret menu and `beat()` on the grouped rows; close
-   *    it, click the `+ Tab` primary and `beat()` on the new tab; close the
-   *    sidebar to show the icon-only fallback after the hamburger; reopen.
-   *    (Base ref: open the window switcher to show the old `+ New Tab`.)
-   * 3. Mobile: open the drawer, `beat()` on the brand row's split, open its
-   *    caret menu, `beat()`. (Base ref: the drawer alone.)
+   * 1. Open the seeded terminal window on desktop or mobile and wait for ready.
+   * 2. Desktop: hold `Control+Shift` for ~900 ms to display modifier-hold
+   *    keycap hints (no-op on Before), open `+ New ▾` (or `+ Tab`'s caret on
+   *    Before) and dwell on the menu, then click `Workspaces & repos…` (or
+   *    `Workspace…` on Before) to show the launched dialog.
+   * 3. Mobile: open the sidebar drawer and open the `+ New ▾` / `+ Tab` caret menu.
    */
-  test("the New split button across the head, the menu, the fallback and the drawer", async ({ page }, testInfo) => {
+  test("the + New Triad menu, modifier-hold keycap hints, and Workspace launcher", async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === "mobile";
     const id = (await resolveWindow(page, TMUX_SERVER, SEED_SESSION, undefined)).windowId;
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
-    if (!isMobile) {
-      await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
-        timeout: READY_TIMEOUT,
-      });
-    } else {
-      await expect(page.getByRole("button", { name: "Toggle navigation" })).toBeVisible({ timeout: READY_TIMEOUT });
-    }
-    await beat(page);
+    await expect(page.getByTestId("surface-tile-tty")).toBeVisible({ timeout: READY_TIMEOUT });
+    await beat(page, 600);
 
-    const hasSplit = (await page.getByTestId("new-split").count()) > 0 || isMobile;
     if (!isMobile) {
-      if (!hasSplit) {
-        // Base ref: creation lives two clicks deep in the window switcher.
-        await page.getByLabel("Switch tab").click();
-        await expect(page.getByRole("menuitem", { name: "+ New Tab" })).toBeVisible();
-        await beat(page);
-        await page.keyboard.press("Escape");
-        await beat(page);
-        return;
-      }
-      const head = page.locator("header > div.absolute");
-      await expect(head.getByTestId("new-split-primary")).toHaveText("+ Tab");
-      await beat(page);
+      // Hold action modifier tier (~900ms) so After lights up zero-layout-shift keycap badges.
+      await page.keyboard.down("Control");
+      await page.keyboard.down("Shift");
+      await beat(page, 1_100);
+      await page.keyboard.up("Shift");
+      await page.keyboard.up("Control");
+      await beat(page, 400);
 
       await page.getByTestId("new-split-caret").click();
-      await expect(page.getByTestId("new-split-menu")).toBeVisible();
+      const menu = page.getByTestId("new-split-menu");
+      await expect(menu).toBeVisible();
       await beat(page, 1_800);
-      await page.keyboard.press("Escape");
 
-      const tabsBefore = await page.locator("[data-window-id]").count();
-      await page.getByTestId("new-split-primary").click();
-      await expect(page.locator("[data-window-id]")).toHaveCount(tabsBefore + 1, { timeout: READY_TIMEOUT });
-      await beat(page);
-
-      // Sidebar closed: the head is gone, an icon-only split follows the hamburger.
-      await page.getByRole("button", { name: "Toggle navigation" }).click();
-      await expect(page.getByTestId("new-split")).toHaveCount(1);
+      const wsLauncherRow = menu.getByRole("menuitem", { name: "Workspaces & repos…", exact: true });
+      if (await wsLauncherRow.isVisible().catch(() => false)) {
+        await wsLauncherRow.click();
+        await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "bloomed");
+      } else {
+        await menu.getByRole("menuitem", { name: "Workspace…", exact: true }).click();
+      }
       await beat(page, 1_500);
-      await page.getByRole("button", { name: "Toggle navigation" }).click();
-      await beat(page);
+      await page.keyboard.press("Escape");
+      await beat(page, 400);
       return;
     }
 
-    // Mobile: the drawer's brand row.
     await page.getByRole("button", { name: "Toggle navigation" }).click();
     const sidebar = page.getByRole("navigation", { name: "Groups" });
     await expect(sidebar).toBeVisible();
-    await beat(page);
-    if ((await sidebar.getByTestId("new-split").count()) === 0) {
-      // Base ref: the drawer has no create control.
-      await beat(page);
-      return;
-    }
+    await beat(page, 500);
     await sidebar.getByTestId("new-split-caret").click();
     await expect(sidebar.getByTestId("new-split-menu")).toBeVisible();
     await beat(page, 1_800);

@@ -130,8 +130,7 @@ test.describe("rk-daemon creation lockout", () => {
 
     // Regular workspace marked protected still allows group and tab creation.
     await page.goto("/work/%401");
-    await expect(page.getByTestId("new-split-primary")).toHaveText("+ Tab", { timeout: 10_000 });
-    await expect(page.getByTestId("new-split-caret")).toBeVisible();
+    await expect(page.getByTestId("new-split-caret")).toHaveText("+ New", { timeout: 10_000 });
     await expect(sidebar.getByLabel("New tab in main")).toBeVisible();
 
     const workPalette = await openPalette(page);
@@ -171,8 +170,7 @@ test.describe("rk-daemon creation lockout", () => {
     await page.goto("/work");
     await expect(page.getByRole("button", { name: "+ New group" })).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: "Toggle navigation" }).click();
-    await expect(sidebar.getByTestId("new-split-primary")).toHaveText("+ Group");
-    await expect(sidebar.getByTestId("new-split-caret")).toBeVisible();
+    await expect(sidebar.getByTestId("new-split-caret")).toHaveText("+ New");
     await expect(sidebar.getByLabel("New tab in main")).toBeVisible();
   });
 

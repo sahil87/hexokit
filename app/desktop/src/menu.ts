@@ -385,20 +385,14 @@ function hostsMenu(
     // The FOCUSED window's active host — switching is per-window, so the
     // check mark follows focus (main rebuilds the menu on window-focus).
     checked: host.id === focusedHostId,
-    // Keys the page can never claim (the SPA registry excludes Option AND
-    // Alt from every chord tier): ⌥⌘1–9 (mac) / Alt+1–9 (win/linux) switches
-    // hosts while the unshifted Cmd/Ctrl digits fall through to the page on
-    // every platform. Deliberately NOT one `CmdOrCtrl` expression: ⇧⌘3/4/5
-    // are macOS screenshot system shortcuts (they intercept before menu
-    // accelerators), and Ctrl+Alt is AltGr on many European layouts, so
-    // neither platform may borrow the other's modifier pair. The win/linux
-    // switcher sits on Alt — not the ⇧Ctrl shell tier — because the SPA's
-    // surface tile chords bind ⇧Ctrl+1/2/3 there and an accelerator wins
-    // over the page unconditionally.
+    // On macOS, Cmd+1–9 switches hosts (matching browser-tab / workspace muscle
+    // memory; surface tile toggles sit on Opt+Cmd+1–4). On Win/Linux, Alt+1–9
+    // switches hosts so plain Ctrl stays with the pane and Shift+Ctrl+1–4 stays
+    // free for surface toggles.
     accelerator:
       index < MAX_SWITCHER_ACCELERATORS
         ? isMac
-          ? `Alt+Cmd+${index + 1}`
+          ? `Cmd+${index + 1}`
           : `Alt+${index + 1}`
         : undefined,
     click: () => callbacks.onSwitchHost(host.id),

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Tip } from "@/components/tip";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useOccludes } from "@/hooks/use-occludes";
+import { ModifierHintBadge } from "@/components/modifier-hint-badge";
+import { useModifierHint } from "@/hooks/use-modifier-hints";
 import { formatCombo } from "@/lib/keybindings";
 import {
   leaves,
@@ -142,6 +144,7 @@ export function LayoutChip({ layout, onApply, disabled = false }: LayoutChipProp
   const cycleChord = cycleBinding?.enabled
     ? formatCombo({ code: cycleBinding.code, tier: cycleBinding.tier }, host.platform)
     : undefined;
+  const cycleHint = useModifierHint("layout-cycle");
 
   // The popover lists exactly the templates for the CURRENT tile count (R16) —
   // a jump rebuilds the template's tree from the slot order, so it can never
@@ -173,9 +176,10 @@ export function LayoutChip({ layout, onApply, disabled = false }: LayoutChipProp
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label="Layout"
-          className={controlClass({ variant: "icon", open, disabled })}
+          className={`relative ${controlClass({ variant: "icon", open, disabled })}`}
         >
           <LayoutGlyph />
+          {!disabled && <ModifierHintBadge label={cycleHint} />}
         </button>
       </Tip>
       {open && (

@@ -47,9 +47,11 @@ test.describe("Create server → waiting → view (no 'Workspace not found' flas
    *    the `Connected` indicator in the status bar (the desktop sidebar footer
    *    is gone, so the status-bar dot is the gate).
    * 2. Open the command palette (`openPalette`), type `Workspace: Create`, press Enter.
-   * 3. In the New sheet (Workspace level), clear the folder, open the name
-   *    override (Ctrl/⌘+Enter), fill the `Workspace name` field with the
-   *    freshly-generated server name and press Enter.
+   * 3. In `WorkspaceLauncherOverlay`, select `rail-__containers` and click
+   *    `launcher-container-open-sheet` (`New Workspace at folder…`) to open the
+   *    New sheet (Workspace level); clear the folder, open the name override
+   *    (Ctrl/⌘+Enter), fill `Workspace name` with the freshly-generated server
+   *    name and press Enter.
    * 4. Assert the URL navigates to `/${CREATED_SERVER}`.
    * 5. Race two outcomes — whichever appears first wins: the `Connected`
    *    indicator becoming visible vs. the "Workspace not found" text becoming
@@ -77,9 +79,19 @@ test.describe("Create server → waiting → view (no 'Workspace not found' flas
     await paletteInput.fill("Workspace: Create");
     await page.keyboard.press("Enter");
 
-    // The palette opens the New sheet at Workspace level. Blank the folder
-    // (the default is the current tab's folder), open the name override with
-    // Ctrl/⌘+Enter, type the freshly-generated name, and submit.
+    // On desktop, "Workspace: Create" opens WorkspaceLauncherOverlay directly;
+    // when hop is installed it renders a left rail (select Containers first),
+    // otherwise it opens straight into the single-pane Containers view.
+    const launcher = page.getByTestId("workspace-launcher-overlay");
+    await expect(launcher).toHaveAttribute("data-phase", "bloomed", { timeout: 5_000 });
+    const containersTab = launcher.getByTestId("rail-__containers");
+    if (await containersTab.isVisible().catch(() => false)) {
+      await containersTab.click();
+    }
+    await launcher.getByTestId("launcher-container-open-sheet").click();
+
+    // Blank the folder (the default is the current tab's folder), open the name
+    // override with Ctrl/⌘+Enter, type the freshly-generated name, and submit.
     const folderInput = page.getByRole("combobox", { name: "Folder" });
     await expect(folderInput).toBeVisible({ timeout: 5_000 });
     await folderInput.fill("");

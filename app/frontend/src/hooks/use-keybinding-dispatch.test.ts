@@ -147,13 +147,13 @@ describe("useKeybindingDispatch", () => {
 
     const fixName = vi.fn();
     const rename = vi.fn();
-    const fork = vi.fn();
+    const nextWaiting = vi.fn();
     const macro = vi.fn();
     renderHook(() =>
       useKeybindingDispatch({
         "window-fix-name-operator": fixName,
         "rename-window": rename,
-        "fork-window": fork,
+        "agent-next-waiting": nextWaiting,
         "macro:quick": macro,
       }),
     );
@@ -170,7 +170,7 @@ describe("useKeybindingDispatch", () => {
     for (const [code, handler] of [
       ["KeyU", fixName],
       ["KeyY", rename],
-      ["KeyB", fork],
+      ["KeyA", nextWaiting],
       ["KeyM", macro],
     ] as const) {
       const event = press({ code, shiftKey: true, ctrlKey: true }, composeTextarea);
@@ -183,7 +183,7 @@ describe("useKeybindingDispatch", () => {
     for (const [code, handler] of [
       ["KeyU", fixName],
       ["KeyY", rename],
-      ["KeyB", fork],
+      ["KeyA", nextWaiting],
       ["KeyM", macro],
     ] as const) {
       const event = press({ code, shiftKey: true, ctrlKey: true }, plainTextarea);

@@ -149,6 +149,7 @@ import { canCloseShellWindow, canNewShellWindow, canOpenShellHostPath, canShellP
 import { WEB_NATIVE_ENGINE_DEFAULT, WEB_NATIVE_ENGINE_PREF_KEY, selectWebEngineKind } from "@/lib/web-engine-pref";
 import { BrowserHostStrip, ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { ShellHostsProvider } from "@/components/desktop-shell/shell-hosts-context";
+import { ModifierHintsProvider } from "@/hooks/use-modifier-hints";
 import { ShellAccentReporter } from "@/components/desktop-shell/accent-reporter";
 import { ShellBadgeReporter } from "@/components/desktop-shell/badge-reporter";
 import { ShellCanonicalUrlReporter } from "@/components/desktop-shell/canonical-url-reporter";
@@ -449,9 +450,11 @@ export function AppLayout() {
       <ServerDialogsProvider>
         <NewSheetProvider>
           <AnnouncementsProvider>
-            <ShellHostsProvider>
-              <AppLayoutContent />
-            </ShellHostsProvider>
+            <ModifierHintsProvider>
+              <ShellHostsProvider>
+                <AppLayoutContent />
+              </ShellHostsProvider>
+            </ModifierHintsProvider>
           </AnnouncementsProvider>
         </NewSheetProvider>
       </ServerDialogsProvider>
@@ -836,27 +839,20 @@ function AppLayoutContent() {
       "terminal-font-increase": increaseTerminalFont,
       "terminal-font-decrease": decreaseTerminalFont,
       "terminal-font-reset": resetTerminalFont,
-    },
-    {
-      "create-server": {
-        onHoldStart: () => {
-          if (
-            isModalOpen() ||
-            layoutNewSheetOpen ||
-            paletteOpen ||
-            workspaceLauncherPhaseRef.current !== "idle"
-          ) {
-            return;
-          }
-          if (isMobileLayout) {
-            openLayoutNewSheet({ level: "workspace" });
-            return;
-          }
-          workspaceLauncherRef.current?.startHold();
-        },
-        onHoldRelease: () => {
-          workspaceLauncherRef.current?.releaseHold();
-        },
+      "create-server": () => {
+        if (
+          isModalOpen() ||
+          layoutNewSheetOpen ||
+          paletteOpen ||
+          workspaceLauncherPhaseRef.current !== "idle"
+        ) {
+          return;
+        }
+        if (isMobileLayout) {
+          openLayoutNewSheet({ level: "workspace" });
+          return;
+        }
+        workspaceLauncherRef.current?.openBloomed();
       },
     },
   );

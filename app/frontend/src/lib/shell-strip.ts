@@ -113,15 +113,13 @@ export const MAX_SHELL_SWITCHER_HINTS = 9;
 
 /**
  * Trailing accelerator hint for the host at `index` (list order — the native
- * Hosts menu binds in the same order): `⌥⌘{n}` on darwin, `Alt+{n}`
- * elsewhere — both modifier choices sit outside every SPA chord tier (the
- * registry excludes Option and Alt), so the page can never lose a binding to
- * them. `null` past the 9-cap.
+ * Hosts menu binds in the same order): `⌘{n}` on darwin, `Alt+{n}` elsewhere.
+ * `null` past the 9-cap.
  */
 export function hostAcceleratorHint(platform: string, index: number): string | null {
   if (index < 0 || index >= MAX_SHELL_SWITCHER_HINTS) return null;
   const n = index + 1;
-  return platform === "darwin" ? `⌥⌘${n}` : `Alt+${n}`;
+  return platform === "darwin" ? `⌘${n}` : `Alt+${n}`;
 }
 
 /** One row of the strip's host-switcher dropdown. */
@@ -312,22 +310,24 @@ export function computeVisibleHostSquares(
 
 /** The modifier pill's label: the switch chord's modifiers. */
 export function keyHintLabel(platform: string): string {
-  return platform === "darwin" ? "⌥⌘" : "Alt";
+  return platform === "darwin" ? "⌘" : "Alt";
 }
 
 /** Pill tooltip: the switch chord, the cycle chords and the focus-squares chord. */
 export function keyHintTip(platform: string): string {
   return platform === "darwin"
-    ? "⌥⌘1–9 switches host · ⌥⌘←/→ cycles · ⇧⌘H focuses the squares"
+    ? "⌘1–9 switches host · ⌥⌘←/→ cycles · ⇧⌘H focuses the squares"
     : "Alt+1–9 switches host · Alt+PgUp/PgDn cycles · ⇧Ctrl+H focuses the squares";
 }
 
 /** Whether a key event shows the switch chord's modifiers as held. */
 export function isHintChord(
-  e: { altKey: boolean; metaKey: boolean },
+  e: { altKey: boolean; metaKey: boolean; ctrlKey?: boolean; shiftKey?: boolean },
   platform: string,
 ): boolean {
-  return platform === "darwin" ? e.altKey && e.metaKey : e.altKey;
+  return platform === "darwin"
+    ? e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey
+    : e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
 }
 
 // ── Host kind / link / OS labels ─────────────────────────────────────────────

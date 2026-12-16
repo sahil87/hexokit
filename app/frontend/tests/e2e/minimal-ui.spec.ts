@@ -279,7 +279,7 @@ test("Row 1 stays persistent across routes and StatusBar expands/collapses via â
   await expect(strip.getByRole("button", { name: "Toggle navigation" })).toBeVisible();
   await expect(strip.getByRole("button", { name: "Go back" })).toBeVisible();
   await expect(strip.getByRole("button", { name: "Go forward" })).toBeVisible();
-  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Tab");
+  await expect(strip.getByTestId("new-split-caret")).toHaveText("+ New");
   await expect(strip.getByRole("button", { name: "Refresh page" })).toBeVisible();
   await expect(strip.getByRole("button", { name: "More controls" }).locator('[data-icon="more-vertical"]')).toBeVisible();
 
@@ -319,12 +319,12 @@ test("Row 1 stays persistent across routes and StatusBar expands/collapses via â
   // Workspace, Board, and Host / routes all keep Row 1 at 32px.
   await page.goto(`/${TMUX_SERVER}`);
   await expect(strip).toHaveCSS("height", "32px");
-  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Group");
+  await expect(strip.getByTestId("new-split-caret")).toHaveText("+ New");
   await expect(page.locator("header")).toHaveCSS("height", "36px");
 
   await page.goto("/board/operators");
   await expect(strip).toHaveCSS("height", "32px");
-  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Tab");
+  await expect(strip.getByTestId("new-split-caret")).toHaveText("+ New");
   await expect(page.locator("header")).toHaveCSS("height", "36px");
 
   await page.goto("/");

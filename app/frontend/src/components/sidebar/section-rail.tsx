@@ -3,6 +3,8 @@ import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { ModifierHintBadge } from "@/components/modifier-hint-badge";
+import { useModifierHint } from "@/hooks/use-modifier-hints";
 import { chordHintFor } from "@/lib/keybindings";
 import {
   SIDEBAR_SECTIONS,
@@ -43,6 +45,7 @@ export function SectionRail({
   const { isOpen, openSettings, closeSettings } = useSettingsDialog();
   const { bindings, host } = useKeybindings();
   const chord = chordHintFor("settings-open", bindings, host.platform);
+  const settingsHint = useModifierHint("settings-open");
   const showStatusBarButton = Boolean(statusBarToggle && onToggleStatusBar);
 
   return (
@@ -57,15 +60,16 @@ export function SectionRail({
             onClick={() => (isOpen ? closeSettings() : openSettings())}
             aria-label="Open settings"
             aria-pressed={isOpen}
-            className={controlClass({
+            className={`relative ${controlClass({
               variant: "toggle",
               base: "inline-flex items-center gap-1 rounded border px-1.5 h-[22px] coarse:h-[30px] text-[11px] font-mono transition-colors shrink-0",
               rest: "border-border text-text-secondary hover:border-text-secondary hover:text-text-primary",
               pressed: isOpen,
-            })}
+            })}`}
           >
             <GearIcon size={12} />
             <span>Settings</span>
+            <ModifierHintBadge label={settingsHint} />
           </button>
         </Tip>
       )}

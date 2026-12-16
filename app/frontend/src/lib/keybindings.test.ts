@@ -78,8 +78,6 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "open-last-used": "",
       "split-horizontal": "Backslash",
       "split-vertical": "Minus",
-      "fork-window": "KeyB",
-      "fork-window-worktree": "",
       "window-fix-name-operator": "",
       "rename-window": "",
       "window-prev": "ArrowUp",
@@ -328,14 +326,14 @@ describe("DEFAULT_BINDINGS integrity", () => {
     });
   });
 
-  it("surface digits: tty/code/web on Digit1/2/3 — ⌘ on mac, ⇧Ctrl on Win/Linux; KeyJ reclaimed by quake-terminal", () => {
+  it("surface digits: tty/code/web/gui on Digit1/2/3/4 — ⌥⌘ on mac, ⇧Ctrl on Win/Linux; KeyJ reclaimed by quake-terminal", () => {
     const def = DEFAULT_BINDINGS.find((b) => b.actionId === "code-toggle");
     // Full-row equality: the recoded row keeps its shape, code aside.
     expect(def).toEqual({
       actionId: "code-toggle",
       code: "Digit2",
       tier: "shifted",
-      macTier: "cmd",
+      macTier: "optcmd",
       scope: "terminal",
       kind: "builtin",
       label: "Toggle code editor",
@@ -372,14 +370,14 @@ describe("DEFAULT_BINDINGS integrity", () => {
         actionId: id,
         code,
         tier: "shifted",
-        macTier: "cmd",
+        macTier: "optcmd",
         scope: "terminal",
         kind: "builtin",
         mapLabel,
         ignoreInputs: true,
       });
     }
-    // Mac shell: the ⌘ tier, enabled and default.
+    // Mac shell & browser: ⌥⌘1–4 enabled on BOTH mac hosts (⌘1–9 reserved for shell hosts / browser tabs).
     for (const [id, code] of [
       ["tty-toggle", "Digit1"],
       ["code-toggle", "Digit2"],
@@ -388,7 +386,13 @@ describe("DEFAULT_BINDINGS integrity", () => {
     ] as const) {
       expect(byId(resolved(SHELL_MAC), id)).toMatchObject({
         code,
-        tier: "cmd",
+        tier: "optcmd",
+        enabled: true,
+        isDefault: true,
+      });
+      expect(byId(resolved(BROWSER_MAC), id)).toMatchObject({
+        code,
+        tier: "optcmd",
         enabled: true,
         isDefault: true,
       });
@@ -405,34 +409,24 @@ describe("DEFAULT_BINDINGS integrity", () => {
         isDefault: true,
       });
     }
-    // Mac browser: ⌘1–9 are the browser's tab accelerators (the cmd-tier
-    // claims) — all four resolve reserved and stay palette-reachable.
-    for (const id of ["tty-toggle", "code-toggle", "web-toggle", "gui-toggle"]) {
-      expect(byId(resolved(BROWSER_MAC), id)).toMatchObject({
-        tier: "cmd",
-        enabled: false,
-        disabledReason: "reserved",
-      });
-    }
-    // Dispatch: ⇧Ctrl+2 matches ONLY code-toggle on win/linux; ⌘2 the same in
-    // the mac shell.
+    // Dispatch: ⇧Ctrl+2 matches ONLY code-toggle on win/linux; ⌥⌘2 the same on mac.
     expect(
       findMatches(chord({ code: "Digit2", shiftKey: true, ctrlKey: true }), resolved(SHELL_OTHER), "other").map(
         (b) => b.actionId,
       ),
     ).toEqual(["code-toggle"]);
     expect(
-      findMatches(chord({ code: "Digit2", metaKey: true }), resolved(SHELL_MAC), "mac").map(
+      findMatches(chord({ code: "Digit2", metaKey: true, altKey: true }), resolved(SHELL_MAC), "mac").map(
         (b) => b.actionId,
       ),
     ).toEqual(["code-toggle"]);
-    // gui-toggle (⌘4/⇧Ctrl+4): the full row, tier exclusivity on both
+    // gui-toggle (⌥⌘4/⇧Ctrl+4): the full row, tier exclusivity on both
     // platforms, and no other binding on Digit4 (code or macCode).
     expect(DEFAULT_BINDINGS.find((b) => b.actionId === "gui-toggle")).toEqual({
       actionId: "gui-toggle",
       code: "Digit4",
       tier: "shifted",
-      macTier: "cmd",
+      macTier: "optcmd",
       scope: "terminal",
       kind: "builtin",
       label: "Toggle GUI",
@@ -451,7 +445,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       ),
     ).toEqual(["gui-toggle"]);
     expect(
-      findMatches(chord({ code: "Digit4", metaKey: true }), resolved(SHELL_MAC), "mac").map(
+      findMatches(chord({ code: "Digit4", metaKey: true, altKey: true }), resolved(SHELL_MAC), "mac").map(
         (b) => b.actionId,
       ),
     ).toEqual(["gui-toggle"]);
@@ -1119,11 +1113,31 @@ describe("claimedKeys", () => {
     expect(optcmd("other", true)).toEqual([]);
   });
 
-  it("mac shell claims the ⌘ menu-accelerator set on the cmd tier plus the system ⌘` row (260730-n789, 260820-lfla)", () => {
+  it("mac shell claims the ⌘ menu-accelerator set (including ⌘1–9 hosts) on the cmd tier plus the system ⌘` row", () => {
     const macShellCmd = claimedKeys("mac", true).filter((c) => c.tier === "cmd");
-    expect(macShellCmd.filter((c) => c.owner === "shell").map((c) => c.code).sort()).toEqual(
-      ["Digit0", "Equal", "KeyA", "KeyC", "KeyH", "KeyM", "KeyQ", "KeyR", "KeyV", "KeyX", "KeyZ", "Minus"],
-    );
+    expect(macShellCmd.filter((c) => c.owner === "shell").map((c) => c.code).sort()).toEqual([
+      "Digit0",
+      "Digit1",
+      "Digit2",
+      "Digit3",
+      "Digit4",
+      "Digit5",
+      "Digit6",
+      "Digit7",
+      "Digit8",
+      "Digit9",
+      "Equal",
+      "KeyA",
+      "KeyC",
+      "KeyH",
+      "KeyM",
+      "KeyQ",
+      "KeyR",
+      "KeyV",
+      "KeyX",
+      "KeyZ",
+      "Minus",
+    ]);
     // ⌘` (macOS "Move focus to next window") is a system claim in BOTH mac
     // hosts — display + capture-warning data only; the ctrl-tier focus-hop
     // binding is disjoint.
@@ -1500,7 +1514,7 @@ describe("applyCapture (steal-with-warning)", () => {
     expect(overrides).toEqual({});
   });
 
-  it("own-default recapture follows the moved codes: ⌘2/⌘I on mac, ⇧Ctrl+2 on win/linux", () => {
+  it("own-default recapture follows the moved codes: ⌥⌘2 on mac, ⇧Ctrl+2 on win/linux", () => {
     // code-toggle recoded to Digit2 — re-capturing its new host default drops
     // the diff entry and steals from nobody on both platform families.
     const prior = { "code-toggle": { code: "KeyU", tier: "shifted" as const } };
@@ -1508,7 +1522,7 @@ describe("applyCapture (steal-with-warning)", () => {
       resolveBindings(DEFAULT_BINDINGS, prior, SHELL_MAC),
       prior,
       "code-toggle",
-      { code: "Digit2", tier: "cmd" },
+      { code: "Digit2", tier: "optcmd" },
       SHELL_MAC,
     );
     expect(mac).toEqual({ overrides: {}, stolenFrom: null });
@@ -2001,7 +2015,7 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(byId(resolved(SHELL_OTHER), "create-server").enabled).toBe(true);
     // The keyless-base rows ship unbound on every win/linux host (create-session moved to palette + launcher).
     for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
-      for (const id of ["create-session", "new-app-window", "close-app-window", "reopen-window", "fork-window-worktree", "window-fix-name-operator", "rename-window", "board-switch-operators"]) {
+      for (const id of ["create-session", "new-app-window", "close-app-window", "reopen-window", "window-fix-name-operator", "rename-window", "board-switch-operators"]) {
         expect(byId(resolved(host), id)).toMatchObject({
           enabled: false,
           disabledReason: "user",
@@ -2546,10 +2560,10 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(mac[1].shortcut).toBe("⇧⌘\\");
   });
 
-  it("fork, tab-naming, split-new-tab, and role-board pairs resolve on B, E, D, and O without conflicts", () => {
+  it("tab-naming, split-new-tab, and role-board pairs resolve on E, D, and O without conflicts; fork chords are retired", () => {
     const mac = resolved(SHELL_MAC);
-    expect(byId(mac, "fork-window")).toMatchObject({ code: "KeyB", tier: "cmd", enabled: true });
-    expect(byId(mac, "fork-window-worktree")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
+    expect(mac.find((b) => b.actionId === "fork-window")).toBeUndefined();
+    expect(mac.find((b) => b.actionId === "fork-window-worktree")).toBeUndefined();
     expect(byId(mac, "window-fix-name-operator")).toMatchObject({ code: "KeyE", tier: "cmd", enabled: true });
     expect(byId(mac, "rename-window")).toMatchObject({ code: "KeyE", tier: "shifted", enabled: true });
     expect(byId(mac, "split-new-tab")).toMatchObject({ code: "KeyD", tier: "cmd", enabled: true, ignoreInputs: true });
@@ -2557,8 +2571,8 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(byId(mac, "board-switch-operators")).toMatchObject({ code: "KeyO", tier: "shifted", enabled: true, ignoreInputs: true });
 
     const other = resolved(SHELL_OTHER);
-    expect(byId(other, "fork-window")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
-    expect(byId(other, "fork-window-worktree")).toMatchObject({ enabled: false, disabledReason: "user" });
+    expect(other.find((b) => b.actionId === "fork-window")).toBeUndefined();
+    expect(other.find((b) => b.actionId === "fork-window-worktree")).toBeUndefined();
     expect(byId(other, "window-fix-name-operator")).toMatchObject({ enabled: false, disabledReason: "user" });
     expect(byId(other, "rename-window")).toMatchObject({ enabled: false, disabledReason: "user" });
     expect(byId(other, "split-new-tab")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
@@ -2634,12 +2648,12 @@ describe("hasReclaimableMatch — the lens-iframe reclaim carve-out (260812-wfic
   });
 
   it("the code toggle and focus hop reclaim from inside the code iframe (toggle symmetry / ⌃` preemption)", () => {
-    // ⌘2 (code-toggle's mac default) and ⌃` (focus-hop's ctrl tier) match
+    // ⌥⌘2 (code-toggle's mac default) and ⌃` (focus-hop's ctrl tier) match
     // non-gated bindings, so a keydown inside the code-server iframe
     // re-dispatches to the parent — preempting code-server's own ⌃`
     // integrated-terminal toggle. ⇧Ctrl+2 reclaims off mac the same way.
     const mac = resolved(SHELL_MAC);
-    expect(hasReclaimableMatch(chord({ code: "Digit2", metaKey: true }), mac, "code", "mac")).toBe(true);
+    expect(hasReclaimableMatch(chord({ code: "Digit2", metaKey: true, altKey: true }), mac, "code", "mac")).toBe(true);
     expect(hasReclaimableMatch(chord({ code: "Backquote", ctrlKey: true }), mac, "code", "mac")).toBe(true);
     expect(
       hasReclaimableMatch(

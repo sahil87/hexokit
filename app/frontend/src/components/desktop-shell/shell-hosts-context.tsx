@@ -13,6 +13,15 @@ import { useToast } from "@/components/toast";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { matchesCombo, shouldSuppressChord } from "@/lib/keybindings";
 import {
+  useHasModifierHintsProvider,
+  useModifierHoldTier,
+} from "@/hooks/use-modifier-hints";
+import {
+  isHostSquareHintTier,
+  isModifierOnlyKey,
+  MODIFIER_HINT_DELAY_MS,
+} from "@/lib/modifier-hints";
+import {
   canReorderShellHosts,
   canSubscribeShellServers,
   isShell,
@@ -85,7 +94,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const [servers, setServers] = useState<ShellServer[] | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const [holdHints, setHoldHints] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const squaresRef = useRef<HostSquaresHandle | null>(null);
@@ -238,21 +246,56 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener(HOST_STRIP_FOCUS_EVENT, onFocusRequest);
   }, [inShell, focusSquares]);
 
+  const sharedHeldTier = useModifierHoldTier();
+  const hasSharedModifierHints = useHasModifierHintsProvider();
+  const [fallbackHoldHints, setFallbackHoldHints] = useState(false);
+
   useEffect(() => {
-    if (!inShell) return;
-    function onKey(e: KeyboardEvent) {
-      setHoldHints(isHintChord(e, platform));
-    }
-    const clear = () => setHoldHints(false);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKey);
-    window.addEventListener("blur", clear);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKey);
-      window.removeEventListener("blur", clear);
+    if (!inShell || hasSharedModifierHints) return;
+    let timer: number | null = null;
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
     };
-  }, [inShell, platform]);
+    const reset = () => {
+      clearTimer();
+      setFallbackHoldHints(false);
+    };
+    function onKeyDown(e: KeyboardEvent) {
+      if (!isModifierOnlyKey(e)) {
+        reset();
+        return;
+      }
+      if (!isHintChord(e, platform)) {
+        reset();
+        return;
+      }
+      if (timer === null) {
+        timer = window.setTimeout(() => {
+          timer = null;
+          setFallbackHoldHints(true);
+        }, MODIFIER_HINT_DELAY_MS);
+      }
+    }
+    function onKeyUp(e: KeyboardEvent) {
+      if (!isHintChord(e, platform)) reset();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", reset);
+    return () => {
+      clearTimer();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", reset);
+    };
+  }, [inShell, hasSharedModifierHints, platform]);
+
+  const effectiveHoldHints = hasSharedModifierHints
+    ? inShell && isHostSquareHintTier(sharedHeldTier, platform)
+    : fallbackHoldHints;
 
   const value = useMemo<ShellHostsContextValue>(
     () => ({
@@ -264,7 +307,7 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       hostLabel,
       hoverId,
       setHoverId,
-      holdHints,
+      holdHints: effectiveHoldHints,
       dragging,
       setDragging,
       selectHost,
@@ -281,7 +324,7 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       self,
       hostLabel,
       hoverId,
-      holdHints,
+      effectiveHoldHints,
       dragging,
       selectHost,
       reorderHost,

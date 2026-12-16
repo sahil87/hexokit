@@ -144,7 +144,7 @@ describe("SettingsShortcutsPanel", () => {
     expect(screen.getByTitle("sidebar")).toHaveTextContent("S");
     expect(screen.getByTitle("conductors")).toHaveTextContent("O");
     expect(screen.getByTitle("split tab")).toHaveTextContent("D");
-    expect(screen.getByTitle("fork")).toHaveTextContent("B");
+    expect(screen.queryByTitle("fork")).toBeNull();
   });
 
   it("macOS display offers the ⌘ map layer via the modifier picker; Win·Linux display omits it (260801-r8j2)", () => {
@@ -408,11 +408,11 @@ describe("SettingsShortcutsPanel desktop-pill rows (260823-c5yq)", () => {
     spoofMacHost();
     try {
       renderPanel();
-      // Eleven pills — the seven canonical-chord rows (create-server ⌘N,
+      // Seven pills — the seven canonical-chord rows (create-server ⌘N,
       // create-window ⌘T, kill-window ⌘W, reopen-window ⇧⌘T, settings-open ⌘,
-      // + the app-window pair's ⇧⌘N/⇧⌘W, reserved in a mac browser) plus the
-      // four surface digits (⌘1–4 are the browser's tab accelerators).
-      expect(screen.getAllByText("desktop")).toHaveLength(11);
+      // + the app-window pair's ⇧⌘N/⇧⌘W, reserved in a mac browser). Surface
+      // digits moved to ⌥⌘1–4 so they work in mac browsers too.
+      expect(screen.getAllByText("desktop")).toHaveLength(7);
       expect(screen.queryByText("browser")).toBeNull();
       expect(screen.queryByText(/^in (browser|desktop app):/)).toBeNull();
       // The app-window pair renders its canonical mac keycaps here (no
