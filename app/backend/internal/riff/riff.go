@@ -46,6 +46,7 @@ import (
 
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/settings"
+	"hexokit/internal/stdioexec"
 	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
 )
@@ -857,30 +858,28 @@ func runWtCreate(parent context.Context, spec EffectiveSpec, passthrough []strin
 	if err := ensureWtVersion(parent); err != nil {
 		return wtCreated{}, err
 	}
-	ctx, cancel := context.WithTimeout(parent, WtTimeout)
-	defer cancel()
 
 	argv := buildWtCreateArgs(spec, passthrough)
-	cmd := exec.CommandContext(ctx, "wt", argv...)
-	if spec.RepoRoot != "" {
-		cmd.Dir = spec.RepoRoot
+	call := stdioexec.Call{
+		Binary:  "wt",
+		Args:    argv,
+		Dir:     spec.RepoRoot,
+		Timeout: WtTimeout,
 	}
 	if spec.Where != whereCheckout && spec.WorktreeNoUpstream {
-		cmd.Env = append(os.Environ(), noUpstreamEnv...)
+		call.Env = append(os.Environ(), noUpstreamEnv...)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	res, runErr := stdioexec.DefaultPool.Run(parent, call)
 
 	var receipt wtReceipt
-	if decodeErr := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &receipt); decodeErr != nil {
+	if decodeErr := json.Unmarshal(bytes.TrimSpace(res.Stdout), &receipt); decodeErr != nil {
 		if runErr != nil {
-			return wtCreated{}, SubprocessErr("xk riff: wt create failed: %v\n%s", runErr, strings.TrimSpace(stderr.String()))
+			return wtCreated{}, SubprocessErr("xk riff: wt create failed: %v\n%s", runErr, strings.TrimSpace(string(res.Stderr)))
 		}
-		return wtCreated{}, SubprocessErr("xk riff: wt create printed no receipt: %v\n%s", decodeErr, strings.TrimSpace(stderr.String()))
+		return wtCreated{}, SubprocessErr("xk riff: wt create printed no receipt: %v\n%s", decodeErr, strings.TrimSpace(string(res.Stderr)))
 	}
 	if !receipt.OK || runErr != nil {
-		werr := &WtCreateError{Code: exitCodeOf(runErr), stderr: stderr.String()}
+		werr := &WtCreateError{Code: exitCodeOf(runErr), stderr: string(res.Stderr)}
 		if receipt.Error != nil {
 			werr.Code, werr.Message = receipt.Error.Code, receipt.Error.Message
 		} else {
@@ -893,7 +892,7 @@ func runWtCreate(parent context.Context, spec EffectiveSpec, passthrough []strin
 	}
 	created := receipt.created()
 	if created == nil || created.Path == "" {
-		return wtCreated{}, SubprocessErr("xk riff: wt create receipt carries no worktree path\n%s", strings.TrimSpace(stderr.String()))
+		return wtCreated{}, SubprocessErr("xk riff: wt create receipt carries no worktree path\n%s", strings.TrimSpace(string(res.Stderr)))
 	}
 	if info, err := os.Stat(created.Path); err != nil || !info.IsDir() {
 		return wtCreated{}, SubprocessErr("xk riff: worktree path %q does not exist or is not a directory", created.Path)
@@ -904,6 +903,10 @@ func runWtCreate(parent context.Context, spec EffectiveSpec, passthrough []strin
 // exitCodeOf is the process exit code of a failed command, or ExitSubprocess
 // when err is not an exit status.
 func exitCodeOf(err error) int {
+	var sErr *stdioexec.ExitError
+	if errors.As(err, &sErr) {
+		return sErr.ExitCode
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		return exitErr.ExitCode()
@@ -1272,16 +1275,15 @@ func buildWtDeleteArgs(name string) []string {
 // runWtDelete invokes `wt delete --non-interactive <name>` (Dir=RepoRoot when
 // set). Returns the raw exec error — the caller logs and continues.
 func runWtDelete(parent context.Context, spec EffectiveSpec, name string) error {
-	ctx, cancel := context.WithTimeout(parent, WtTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "wt", buildWtDeleteArgs(name)...)
-	if spec.RepoRoot != "" {
-		cmd.Dir = spec.RepoRoot
-	}
-	out, err := cmd.CombinedOutput()
+	res, err := stdioexec.DefaultPool.Run(parent, stdioexec.Call{
+		Binary:  "wt",
+		Args:    buildWtDeleteArgs(name),
+		Dir:     spec.RepoRoot,
+		Timeout: WtTimeout,
+	})
 	if err != nil {
-		return fmt.Errorf("%v\n%s", err, string(out))
+		out := strings.TrimSpace(string(res.Stdout) + "\n" + string(res.Stderr))
+		return fmt.Errorf("%v\n%s", err, out)
 	}
 	return nil
 }

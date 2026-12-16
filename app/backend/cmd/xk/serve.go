@@ -31,6 +31,7 @@ import (
 	"hexokit/internal/sessions"
 	"hexokit/internal/settings"
 	"hexokit/internal/snapshot"
+	"hexokit/internal/stdioexec"
 	"hexokit/internal/tailnet"
 	"hexokit/internal/telemetry"
 	"hexokit/internal/tmux"
@@ -394,6 +395,15 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 
+		// Enable persistent --stdio worker pooling for shll binaries before
+		// startup gig reads, and close all workers cleanly on shutdown.
+		stdioexec.EnableDefaultPool()
+		defer func() {
+			if err := stdioexec.CloseDefaultPool(); err != nil {
+				slog.Warn("stdioexec shutdown error", "err", err)
+			}
+		}()
+
 		// Agent-CLI facts: seed from the state-home cache, read gig once, apply
 		// to the delivery engines, then watch the gig executable on its own
 		// ticker (never the session derive tick). The daemon cannot refuse to
@@ -611,6 +621,9 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown error", "err", err)
+		}
+		if err := stdioexec.CloseDefaultPool(); err != nil {
+			slog.Warn("stdioexec shutdown error", "err", err)
 		}
 
 		return nil

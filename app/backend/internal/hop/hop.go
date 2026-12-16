@@ -6,7 +6,6 @@
 package hop
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hexokit/internal/stdioexec"
 )
 
 const (
@@ -121,12 +122,11 @@ func NewClient() *Client {
 }
 
 func runExec(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	res, err := stdioexec.DefaultPool.Run(ctx, stdioexec.Call{
+		Binary: name,
+		Args:   args,
+	})
+	return res.Stdout, res.Stderr, err
 }
 
 func (c *Client) lookPathFn() func(string) (string, error) {

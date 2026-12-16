@@ -36,6 +36,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hexokit/internal/stdioexec"
 )
 
 // FabTimeout bounds each fab invocation (matches riff.FabTimeout).
@@ -121,17 +123,17 @@ func (c *Client) WithLookPath(f func(string) (string, error)) *Client {
 }
 
 func (c *Client) execRunner(ctx context.Context, argv ...string) ([]byte, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, FabTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "fab", argv...)
+	var dir string
 	if home, err := c.home(); err == nil {
-		cmd.Dir = home
+		dir = home
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	return stdout.Bytes(), stderr.Bytes(), err
+	res, err := stdioexec.DefaultPool.Run(ctx, stdioexec.Call{
+		Binary:  "fab",
+		Args:    argv,
+		Dir:     dir,
+		Timeout: FabTimeout,
+	})
+	return res.Stdout, res.Stderr, err
 }
 
 func (c *Client) installed() bool {
