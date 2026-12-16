@@ -18,8 +18,8 @@ describe("useKeybindings", () => {
       enabled: true,
       isDefault: true,
     });
-    // Browser host: shifted N is browser-reserved.
-    expect(result.current.byAction.get("create-session")).toMatchObject({
+    // Browser host: shifted N (create-server) is browser-reserved.
+    expect(result.current.byAction.get("create-server")).toMatchObject({
       enabled: false,
       disabledReason: "reserved",
     });

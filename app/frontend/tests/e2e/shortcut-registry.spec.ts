@@ -1018,20 +1018,20 @@ test.describe("VS Code-aligned chrome chords (S / 2 / Backquote)", () => {
 test.describe("browser-reserved keys", () => {
   /**
    * Proves: browser-reserved shifted keys (N/T/W) resolve disabled in a plain
-   * browser host — the chord dispatches nothing (no create-session POST, no
+   * browser host — the chord dispatches nothing (no dialog/create, no
    * navigation); the action remains reachable via the palette (asserted by
    * the hint/overlay tests' host-neutral entries).
    *
    * Steps:
-   * 1. Mock the backend plus a POST-tracking route on the sessions API route
+   * 1. Mock the backend plus a POST-tracking route on the servers API route
    *    glob.
    * 2. Open `/default/1`; press Shift+Ctrl+N.
-   * 3. Wait 300ms; assert no POST fired and the URL is unchanged.
+   * 3. Wait 300ms; assert no POST fired, no dialog opened, and the URL is unchanged.
    */
-  test("Shift+Ctrl+N is inert in a browser host (create-session stays palette-only)", async ({ page }) => {
+  test("Shift+Ctrl+N is inert in a browser host (create-server stays palette-only)", async ({ page }) => {
     await mockBackend(page);
     let created = false;
-    await page.route("**/api/sessions*", (route) => {
+    await page.route("**/api/servers*", (route) => {
       if (route.request().method() === "POST") {
         created = true;
         return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
@@ -1041,9 +1041,10 @@ test.describe("browser-reserved keys", () => {
     await gotoWindowOne(page);
 
     await page.keyboard.press("Shift+Control+KeyN");
-    // Give a would-be dispatch time to fire the POST, then assert it did not.
+    // Give a would-be dispatch time to fire, then assert it did not.
     await page.waitForTimeout(300);
     expect(created).toBe(false);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/1(?:$|[/?#])`));
   });
 });
@@ -1155,8 +1156,8 @@ test.describe("reopen closed tab chord", () => {
 
   /**
    * Proves: Win/Linux keeps its shifted-tier defaults — ⇧Ctrl+T still creates
-   * a window (POST /api/sessions/{session}/windows) and ⇧Ctrl+N still opens
-   * the session-name prompt — while `reopen-window` spends no chord there
+   * a window (POST /api/sessions/{session}/windows) and ⇧Ctrl+N opens the new
+   * workspace sheet — while `reopen-window` spends no chord there
    * (its keyless base leaves it palette-only). The chords are browser-reserved
    * in a plain browser host (the shifted N/T/W claims), so the test spoofs a
    * non-mac SHELL host (the runkitShell bridge marker, Linux platform) where
@@ -1167,9 +1168,9 @@ test.describe("reopen closed tab chord", () => {
    *    plus a body-capturing POST route on the window-create glob (trailing
    *    `*` — the client appends `?server=`); open `/default/1`.
    * 2. Press Shift+Control+T → one create-window POST for session `dev`.
-   * 3. Press Shift+Control+N → the session-name prompt dialog opens.
+   * 3. Press Shift+Control+N → the NewSheet dialog opens.
    */
-  test("⇧Ctrl+T creates a window and ⇧Ctrl+N opens the session prompt (no regression)", async ({ page }) => {
+  test("⇧Ctrl+T creates a window and ⇧Ctrl+N opens the workspace sheet (no regression)", async ({ page }) => {
     await page.addInitScript(() => {
       window.runkitShell = { version: "1", platform: "linux" };
     });

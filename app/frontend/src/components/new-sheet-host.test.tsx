@@ -27,6 +27,8 @@ vi.mock("@/api/client", async (importOriginal) => {
     createWindow: vi.fn(),
     getWorktrees: vi.fn(),
     getDirectories: vi.fn(),
+    getHopRepos: vi.fn(),
+    cloneHopRepo: vi.fn(),
   };
 });
 
@@ -35,6 +37,8 @@ const createSession = client.createSession as unknown as ReturnType<typeof vi.fn
 const createWindow = client.createWindow as unknown as ReturnType<typeof vi.fn>;
 const getWorktrees = client.getWorktrees as unknown as ReturnType<typeof vi.fn>;
 const getDirectories = client.getDirectories as unknown as ReturnType<typeof vi.fn>;
+const getHopRepos = client.getHopRepos as unknown as ReturnType<typeof vi.fn>;
+const cloneHopRepo = client.cloneHopRepo as unknown as ReturnType<typeof vi.fn>;
 
 function win(id: string, path: string, active = false): WindowInfo {
   return {
@@ -100,6 +104,11 @@ describe("NewSheetHost", () => {
     createWindow.mockReset().mockResolvedValue({ ok: true });
     getWorktrees.mockReset().mockResolvedValue({ repo: "", worktrees: [] });
     getDirectories.mockReset().mockResolvedValue([]);
+    getHopRepos.mockReset().mockResolvedValue({ status: "missing", repos: [] });
+    cloneHopRepo.mockReset().mockResolvedValue({
+      ok: true,
+      repo: { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: true },
+    });
     Element.prototype.scrollIntoView = vi.fn();
     useWindowStore.setState({ ghosts: [] });
   });
@@ -240,5 +249,19 @@ describe("NewSheetHost", () => {
     expect(screen.getByRole("button", { name: /^Tab/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Group/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Workspace/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clones an uncloned hop repo before creating the workspace", async () => {
+    getHopRepos.mockResolvedValue({
+      status: "ready",
+      repos: [{ name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: false }],
+    });
+    renderHost({ level: "workspace" });
+    const row = await screen.findByRole("option", { name: /~\/code\/planner/ });
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole("button", { name: /Create workspace/ }));
+
+    await waitFor(() => expect(cloneHopRepo).toHaveBeenCalledWith("planner"));
+    await waitFor(() => expect(createServer).toHaveBeenCalledWith("planner", "~/code/planner"));
   });
 });

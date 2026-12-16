@@ -158,7 +158,6 @@ import { readLastPinnedBoard } from "@/lib/last-pinned-board";
 import { buildOpenActions, buildOpenLastUsedAction, buildOpenPrAction } from "@/lib/palette/open";
 import { activePaneCwd, buildOpenTargets, readLastUsedOpenTarget, resolveLastUsedTarget } from "@/lib/open-in-app";
 import { copyToClipboard } from "@/lib/clipboard";
-import { parseFabChange } from "@/lib/format";
 import { useOpenTargets } from "@/hooks/use-open-targets";
 import { useRunOpenTarget } from "@/components/open-button";
 import { nextWaitingTarget, type WaitingTarget } from "@/lib/palette/agent-nav";
@@ -234,7 +233,9 @@ import { PaneSegment, PopOutButton } from "@/components/pane-segment";
 import { TtyOverflowMenu } from "@/components/minimal-terminal";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
+import { WorkspaceLauncherOverlay, type WorkspaceLauncherController, type WorkspaceLauncherPhase } from "@/components/workspace-launcher-overlay";
 import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
+import { subscribeWorkspaceLauncher, type WorkspaceBootMode } from "@/lib/workspace-launcher";
 import { isModalOpen, subscribe as subscribeOverlay } from "@/lib/overlay-presence";
 import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
 import type { CodeTileCommands } from "@/components/surface-layout";
@@ -269,7 +270,7 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
+import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, startOperator, getHopRepos, addHopRepo, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry, type HopReposResponse } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import {
   buildCanonicalTabLinksForKeys,
@@ -290,7 +291,10 @@ import { useBoards } from "@/hooks/use-boards";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { useCreateGroup } from "@/hooks/use-create-group";
-import { deriveSheetName, windowBranch } from "@/lib/new-sheet";
+import { useCreateWorkspace } from "@/hooks/use-create-workspace";
+import { createWorkspace } from "@/hooks/use-workspace-colors";
+import { deriveSheetName, normalizeFolder, windowBranch } from "@/lib/new-sheet";
+import { abbreviateHomePath, parseFabChange } from "@/lib/format";
 import { useCreateTab } from "@/hooks/use-create-tab";
 import {
   finalizeSafeName,
@@ -633,7 +637,16 @@ function AppLayoutContent() {
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const isMobileLayout = useIsMobile();
   const { mode: layoutTopBarMode } = useTopBarMode();
-  const { servers: layoutServers, isConnectedByServer: layoutConnectedByServer } = useSessionContext();
+  const { openNewSheet: openLayoutNewSheet, newSheetOpen: layoutNewSheetOpen } = useNewSheet();
+  const createWorkspaceLayout = useCreateWorkspace();
+  const { createGroup: createGroupLayout } = useCreateGroup();
+  const {
+    servers: layoutServers,
+    isConnectedByServer: layoutConnectedByServer,
+    sessionOrderByServer: layoutSessionOrderByServer,
+    refreshServers: layoutRefreshServers,
+    markServerPending: layoutMarkServerPending,
+  } = useSessionContext();
   const fallbackConnected =
     layoutServers.length > 0 && layoutServers.every((s) => layoutConnectedByServer.get(s.name));
   const stripConnected =
@@ -672,29 +685,181 @@ function AppLayoutContent() {
     }
   }, [activeBoardName, layoutServerParam, zenWindowParam]);
 
+  const workspaceLauncherRef = useRef<WorkspaceLauncherController | null>(null);
+  const workspaceLauncherPhaseRef = useRef<WorkspaceLauncherPhase>("idle");
+  useEffect(() => {
+    return subscribeWorkspaceLauncher((initialRail) => {
+      workspaceLauncherRef.current?.openBloomed(initialRail);
+    });
+  }, []);
+
+  const layoutServerNames = useMemo(
+    () => layoutServers.map((s) => s.name),
+    [layoutServers],
+  );
+  const layoutSessionsRecord = useMemo(() => {
+    const rec: Record<string, ProjectSession[] | undefined> = {};
+    for (const [srv, list] of layoutSessionsByServer.entries()) {
+      rec[srv] = list;
+    }
+    return rec;
+  }, [layoutSessionsByServer]);
+  const layoutActiveServer = layoutServerParam ?? "";
+  const layoutCurrentPath = useMemo(() => {
+    if (!layoutActiveServer) return undefined;
+    const sessList = layoutSessionsByServer.get(layoutActiveServer) ?? [];
+    if (zenWindowParam) {
+      for (const s of sessList) {
+        const w = s.windows.find((win) => win.windowId === zenWindowParam);
+        if (w) return w.gitRoot ?? w.worktreePath;
+      }
+    }
+    for (const s of sessList) {
+      const w = s.windows.find((win) => win.isActiveWindow) ?? s.windows[0];
+      if (w) return w.gitRoot ?? w.worktreePath;
+    }
+    return undefined;
+  }, [layoutActiveServer, layoutSessionsByServer, zenWindowParam]);
+
+  const handleLauncherNewGroup = useCallback(() => {
+    if (!layoutActiveServer || layoutActiveServer === DAEMON_SERVER) return;
+    const sessList = layoutSessionsByServer.get(layoutActiveServer) ?? [];
+    const name = deriveSheetName("group", layoutCurrentPath ?? "", sessList.map((s) => s.name));
+    if (!createGroupLayout(layoutActiveServer, name, layoutCurrentPath)) {
+      openLayoutNewSheet({ level: "group", server: layoutActiveServer });
+    }
+  }, [layoutActiveServer, layoutSessionsByServer, layoutCurrentPath, createGroupLayout, openLayoutNewSheet]);
+
+  const handleLauncherCreateWorkspace = useCallback(
+    (name: string, path: string | undefined, bootMode: WorkspaceBootMode) => {
+      if (bootMode === "shell") {
+        createWorkspaceLayout(name, path);
+        return;
+      }
+      layoutMarkServerPending(name);
+      void navigate({ to: "/$server", params: { server: name } });
+      void createWorkspace(name, path)
+        .then((res) => {
+          layoutRefreshServers();
+          if (bootMode === "agent") {
+            if (!res.group) return;
+            return spawnRiff(name, res.group, { where: "checkout", kind: "agent" })
+              .then((r) => {
+                void navigate({
+                  to: "/$server/$window",
+                  params: { server: name, window: windowIdToUrlSegment(r.windowId) },
+                  search: {},
+                });
+              })
+              .catch((err: unknown) => {
+                layoutAddToast(
+                  err instanceof Error ? err.message : "Created workspace, failed to start agent",
+                );
+              });
+          }
+          return startOperator(name, path ? { dir: path } : undefined)
+            .then((r) => {
+              if (r.windowId) {
+                void navigate({
+                  to: "/$server/$window",
+                  params: { server: name, window: windowIdToUrlSegment(r.windowId) },
+                  search: {},
+                });
+              }
+            })
+            .catch((err: unknown) => {
+              layoutAddToast(
+                err instanceof Error ? err.message : "Created workspace, failed to start operator",
+              );
+            });
+        })
+        .catch((err: unknown) => {
+          layoutMarkServerPending("");
+          layoutAddToast(
+            err instanceof Error ? err.message : "Failed to create workspace",
+            "error",
+          );
+        });
+    },
+    [
+      createWorkspaceLayout,
+      layoutMarkServerPending,
+      navigate,
+      layoutRefreshServers,
+      layoutAddToast,
+    ],
+  );
+
+  const handleLauncherJumpWorkspace = useCallback(
+    (serverName: string) => {
+      const targetSessions = layoutSessionsByServer.get(serverName) ?? [];
+      const windowId = resolveServerLandingWindow({
+        sessions: targetSessions,
+        sessionOrder: deriveEffectiveSessionOrder(
+          targetSessions.map((s) => s.name),
+          layoutSessionOrderByServer.get(serverName) ?? [],
+        ),
+        remembered: readLastWindow(serverName),
+      });
+      if (windowId) {
+        void navigate({
+          to: "/$server/$window",
+          params: { server: serverName, window: windowId },
+          search: {},
+        });
+      } else {
+        void navigate({ to: "/$server", params: { server: serverName } });
+      }
+    },
+    [layoutSessionsByServer, layoutSessionOrderByServer, navigate],
+  );
+
   // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘O / ⇧⌘O role-board
   // toggles — dispatched at the LAYOUT so they work on every route (including
   // the host overview and NotFound routes, which mount no AppShell/BoardPage).
-  useKeybindingDispatch({
-    "create-server": globalActions.find((a) => a.id === "create-server")?.onSelect,
-    "board-switch-conductors": () =>
-      navigate(computeRoleBoardToggleTarget("conductors", activeBoardName)),
-    "board-switch-operators": () =>
-      navigate(computeRoleBoardToggleTarget("operators", activeBoardName)),
-    "new-app-window": canNewShellWindow() ? () => void newShellWindow() : undefined,
-    "close-app-window": canCloseShellWindow() ? () => void closeShellWindow() : undefined,
-    // The quake terminal chord works from everywhere the SPA runs (Host,
-    // Server, Terminal, Board) — same every-route reasoning as the app-window
-    // pair. On desktop the machine steps rest→focused→open→rest; on mobile
-    // the seam navigates to the operator window's terminal route. The
-    // layout-mounted quake terminal owns the fork, this only dispatches.
-    "quake-terminal": () => requestQuakeTerminal({ action: "toggle" }),
-    // Terminal-text zoom works wherever terminals render (window routes and
-    // boards) and is a viewer preference, so the layout owns the chord.
-    "terminal-font-increase": increaseTerminalFont,
-    "terminal-font-decrease": decreaseTerminalFont,
-    "terminal-font-reset": resetTerminalFont,
-  });
+  useKeybindingDispatch(
+    {
+      "board-switch-conductors": () =>
+        navigate(computeRoleBoardToggleTarget("conductors", activeBoardName)),
+      "board-switch-operators": () =>
+        navigate(computeRoleBoardToggleTarget("operators", activeBoardName)),
+      "new-app-window": canNewShellWindow() ? () => void newShellWindow() : undefined,
+      "close-app-window": canCloseShellWindow() ? () => void closeShellWindow() : undefined,
+      // The quake terminal chord works from everywhere the SPA runs (Host,
+      // Server, Terminal, Board) — same every-route reasoning as the app-window
+      // pair. On desktop the machine steps rest→focused→open→rest; on mobile
+      // the seam navigates to the operator window's terminal route. The
+      // layout-mounted quake terminal owns the fork, this only dispatches.
+      "quake-terminal": () => requestQuakeTerminal({ action: "toggle" }),
+      // Terminal-text zoom works wherever terminals render (window routes and
+      // boards) and is a viewer preference, so the layout owns the chord.
+      "terminal-font-increase": increaseTerminalFont,
+      "terminal-font-decrease": decreaseTerminalFont,
+      "terminal-font-reset": resetTerminalFont,
+    },
+    {
+      "create-server": {
+        onHoldStart: () => {
+          if (
+            isModalOpen() ||
+            layoutNewSheetOpen ||
+            paletteOpen ||
+            workspaceLauncherPhaseRef.current !== "idle"
+          ) {
+            return;
+          }
+          if (isMobileLayout) {
+            openLayoutNewSheet({ level: "workspace" });
+            return;
+          }
+          workspaceLauncherRef.current?.startHold();
+        },
+        onHoldRelease: () => {
+          workspaceLauncherRef.current?.releaseHold();
+        },
+      },
+    },
+  );
   // The popout posture (AppShell publishes it through the slot context): the
   // `?pop=` terminal-route window renders chrome-less — no top bar, no quake
   // drawer/tongue, no command palette (spec surface-layout.md § Verbs → Pop
@@ -812,6 +977,26 @@ function AppLayoutContent() {
     {/* The ONE New-sheet mount — palette/split-button openers funnel through
         `new-sheet-context`, like the server dialogs above. */}
     <NewSheetHost />
+    {!popoutChromeless && (
+      <WorkspaceLauncherOverlay
+        controllerRef={workspaceLauncherRef}
+        activeServer={layoutActiveServer}
+        currentPath={layoutCurrentPath}
+        sidebarOpen={topBarSlot?.sidebarOpen ?? false}
+        hasActiveWorkspace={Boolean(layoutActiveServer && layoutActiveServer !== DAEMON_SERVER)}
+        servers={layoutServerNames}
+        sessionsByServer={layoutSessionsRecord}
+        canNewAppWindow={canNewShellWindow()}
+        onOpenNewSheet={() => openLayoutNewSheet({ level: "workspace" })}
+        onNewGroup={handleLauncherNewGroup}
+        onNewAppWindow={() => void newShellWindow()}
+        onCreateWorkspace={handleLauncherCreateWorkspace}
+        onJumpWorkspace={handleLauncherJumpWorkspace}
+        onPhaseChange={(nextPhase) => {
+          workspaceLauncherPhaseRef.current = nextPhase;
+        }}
+      />
+    )}
     {/* The ONE (lazy) command-palette mount (260811-239r) — renders the merged
         list: the active route's registered actions first, then the global
         groups built above. The per-route palette mounts are gone. Unmounted
@@ -4440,6 +4625,53 @@ function AppShell() {
     [addToast],
   );
 
+  const [hopShellData, setHopShellData] = useState<HopReposResponse>({
+    status: "missing",
+    repos: [],
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void getHopRepos()
+      .then((res) => {
+        if (!cancelled) setHopShellData(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentWindow?.gitRoot]);
+
+  const hopAddRepoEntry: PaletteAction | null = useMemo(() => {
+    const gitRoot = currentWindow?.gitRoot;
+    if (!gitRoot || hopShellData.status === "missing") return null;
+    const normRoot = normalizeFolder(gitRoot);
+    if (hopShellData.repos.some((r) => normalizeFolder(r.path) === normRoot)) {
+      return null;
+    }
+    return {
+      id: "hop-add-current-repo",
+      label: "Hop: Add Current Repo",
+      description: abbreviateHomePath(gitRoot),
+      onSelect: () => {
+        void addHopRepo(gitRoot)
+          .then((res) => {
+            setHopShellData({
+              status: res.status,
+              configPath: res.configPath,
+              repos: res.repos,
+            });
+            addToast(`Registered ${abbreviateHomePath(gitRoot)} with hop`);
+          })
+          .catch((err: unknown) => {
+            addToast(
+              err instanceof Error ? err.message : "Failed to register repo with hop",
+              "error",
+            );
+          });
+      },
+    };
+  }, [currentWindow?.gitRoot, hopShellData, addToast]);
+
   const windowActions: PaletteAction[] = useMemo(
     () => [
       ...(sessionName && !isDaemonServer
@@ -4731,12 +4963,13 @@ function AppShell() {
                 ...(fabId
                   ? [copyPaletteEntry("copy-fab-change-id", "Copy: Fab Change Id", "Fab change id", fabId)]
                   : []),
+                ...(hopAddRepoEntry ? [hopAddRepoEntry] : []),
               ];
             })(),
           ]
         : []),
     ],
-    [isDaemonServer, sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName],
+    [isDaemonServer, sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName, hopAddRepoEntry],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under
@@ -6488,7 +6721,6 @@ function AppShell() {
       "create-session": fromPalette("create-session"),
       "create-window": !externalModalOpen && !launcherActive ? fromPalette("create-window") : undefined,
       "kill-window": fromPalette("kill-window"),
-      "create-server": fromPalette("create-server"),
       "board-switch-conductors": () => navigate(computeRoleBoardToggleTarget("conductors", null)),
       "board-switch-operators": () => navigate(computeRoleBoardToggleTarget("operators", null)),
       // ⇧⌘T reopen closed tab (mac shell) — the palette entry's stack gating

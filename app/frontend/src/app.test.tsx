@@ -4128,3 +4128,88 @@ describe("SPA surface/pane fragment arrival auto-show", () => {
     }
   });
 });
+
+describe("AppLayout WorkspaceLauncherOverlay wiring", () => {
+  stubMatchMedia(() => false);
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("opens WorkspaceLauncherOverlay via requestWorkspaceLauncher", async () => {
+    const { requestWorkspaceLauncher } = await import("@/lib/workspace-launcher");
+    const noAccent: InstanceAccent = {
+      color: null,
+      isExplicit: false,
+      stripeHex: null,
+      washHex: null,
+      titlebarHex: null,
+      setColor: () => {},
+    };
+    const rootRoute = createRootRoute({
+      component: () => (
+        <ThemeProvider>
+          <ToastProvider>
+            <InstanceAccentValueProvider value={noAccent}>
+              <InstanceNameProvider>
+                <ChromeProvider>
+                  <ZenProvider>
+                    <FocusedTerminalProvider>
+                      <OptimisticProvider>
+                        <TopBarSlotProvider>
+                          <FocusedPaneProvider>
+                            <MetricsProvider value={null}>
+                              <HostMetricsProvider value={null}>
+                                <StandaloneSessionContextProvider
+                                  value={{
+                                    currentServer: null,
+                                    servers: [],
+                                    serversLoaded: true,
+                                    sessionsByServer: new Map(),
+                                    isConnectedByServer: new Map(),
+                                  }}
+                                >
+                                  <Outlet />
+                                </StandaloneSessionContextProvider>
+                              </HostMetricsProvider>
+                            </MetricsProvider>
+                          </FocusedPaneProvider>
+                        </TopBarSlotProvider>
+                      </OptimisticProvider>
+                    </FocusedTerminalProvider>
+                  </ZenProvider>
+                </ChromeProvider>
+              </InstanceNameProvider>
+            </InstanceAccentValueProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      ),
+    });
+    const layoutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: "app",
+      component: AppLayout,
+    });
+    const indexRoute = createRoute({
+      getParentRoute: () => layoutRoute,
+      path: "/",
+      component: () => <div data-testid="host-leaf" />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([layoutRoute.addChildren([indexRoute])]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const { unmount } = render(<RouterProvider router={router} />);
+    await waitFor(() => screen.getByTestId("host-leaf"));
+
+    act(() => {
+      requestWorkspaceLauncher();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: "New Workspace and Containers" })).toBeInTheDocument(),
+    );
+    unmount();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  });
+});

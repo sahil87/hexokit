@@ -21,6 +21,7 @@ import (
 	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/gui"
 	"hexokit/internal/homemigrate"
+	"hexokit/internal/hop"
 	"hexokit/internal/portpolicy"
 	"hexokit/internal/riff"
 	"hexokit/internal/settings"
@@ -2663,5 +2664,71 @@ func TestTailscaleDoctorRowPlacementAfterMCPRoute(t *testing.T) {
 	}
 	if routeIdx < 0 || tsIdx != routeIdx+1 {
 		t.Errorf("tailscale row must immediately follow mcp route (route=%d, tailscale=%d)", routeIdx, tsIdx)
+	}
+}
+
+func TestHopDoctorCheck(t *testing.T) {
+	cases := []struct {
+		name     string
+		res      hop.ListResult
+		err      error
+		wantNote string
+	}{
+		{
+			name:     "missing",
+			res:      hop.ListResult{Status: hop.StatusMissing},
+			wantNote: "not installed (optional — repo launcher)",
+		},
+		{
+			name:     "unconfigured",
+			res:      hop.ListResult{Status: hop.StatusUnconfigured},
+			wantNote: "not configured — run 'hop add -r ~/code' to register repos",
+		},
+		{
+			name: "ready with configPath",
+			res: hop.ListResult{
+				Status:     hop.StatusReady,
+				ConfigPath: "/home/u/.config/hop/hop.yaml",
+				Repos:      []hop.Repo{{Name: "a"}, {Name: "b"}},
+			},
+			wantNote: "ready (2 repos in /home/u/.config/hop/hop.yaml)",
+		},
+		{
+			name:     "probe error stays OK",
+			err:      errors.New("timeout"),
+			wantNote: "probe failed (timeout)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := hopDoctorCheckFrom(tc.res, tc.err)
+			if got.Name != "hop" || !got.OK {
+				t.Fatalf("got Name=%q OK=%v, want name=hop OK=true", got.Name, got.OK)
+			}
+			if got.Note != tc.wantNote {
+				t.Errorf("Note = %q, want %q", got.Note, tc.wantNote)
+			}
+		})
+	}
+
+	orig := hopListFn
+	hopListFn = func(context.Context) (hop.ListResult, error) {
+		return hop.ListResult{Status: hop.StatusReady, Repos: []hop.Repo{{Name: "hexokit"}}}, nil
+	}
+	t.Cleanup(func() { hopListFn = orig })
+
+	report := runDoctorChecks()
+	var found bool
+	for _, c := range report.Checks {
+		if c.Name == "hop" {
+			found = true
+			if !c.OK || c.Note != "ready (1 repos)" {
+				t.Errorf("doctor hop row = %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("runDoctorChecks must include the hop row")
 	}
 }

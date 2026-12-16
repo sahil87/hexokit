@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -692,4 +693,80 @@ func TestOperatorStartReceiptParsesKickoffFields(t *testing.T) {
 	if receipt.Dir != "/home/u/proj" || receipt.DirRung != "stored" {
 		t.Errorf("receipt = %+v, want dir and dir_rung parsed", receipt)
 	}
+}
+
+func TestOperatorStart_ExplicitDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	validDir := filepath.Join(home, "proj")
+	if err := os.MkdirAll(validDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("valid dir passes --dir when window is empty", func(t *testing.T) {
+		fetcher := &mockSessionFetcher{result: []sessions.ProjectSession{{Name: "s1"}}}
+		router := NewTestRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), fetcher, &mockTmuxOps{}, "test-host")
+		gotArgv := stubOperatorStartRun(t, func(ctx context.Context, argv []string, onExit operatorStartExitFn) (operatorStartReceipt, string, error) {
+			return operatorStartReceipt{Window: "@7", Server: "fab-kit", Created: true}, "", nil
+		})
+
+		rec, req := operatorStartRequestBody("fab-kit", `{"dir":"~/proj"}`)
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202; body=%s", rec.Code, rec.Body.String())
+		}
+		want := []string{"/fake/rk", "operator", "-L", "fab-kit", "--dir", validDir, "--json"}
+		if strings.Join(*gotArgv, " ") != strings.Join(want, " ") {
+			t.Errorf("argv = %v, want %v", *gotArgv, want)
+		}
+	})
+
+	t.Run("missing or invalid dir returns 400 before exec", func(t *testing.T) {
+		for _, body := range []string{
+			`{"dir":"/definitely/does/not/exist"}`,
+			`{"dir":"~/does-not-exist"}`,
+		} {
+			fetcher := &mockSessionFetcher{result: []sessions.ProjectSession{{Name: "s1"}}}
+			router := NewTestRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), fetcher, &mockTmuxOps{}, "test-host")
+			stubOperatorStartRun(t, func(ctx context.Context, argv []string, onExit operatorStartExitFn) (operatorStartReceipt, string, error) {
+				t.Error("exec seam called despite invalid dir")
+				return operatorStartReceipt{}, "", nil
+			})
+
+			rec, req := operatorStartRequestBody("fab-kit", body)
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("body %s status = %d, want 400; resp=%s", body, rec.Code, rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("window retains precedence over explicit dir", func(t *testing.T) {
+		winDir := filepath.Join(home, "win-proj")
+		if err := os.MkdirAll(winDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fetcher := &mockSessionFetcher{result: []sessions.ProjectSession{{
+			Name:    "s1",
+			Windows: []tmux.WindowInfo{{WindowID: "@1", WorktreePath: winDir}},
+		}}}
+		router := NewTestRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), fetcher, &mockTmuxOps{}, "test-host")
+		stubOperatorStartMainRoot(t, map[string]string{})
+		gotArgv := stubOperatorStartRun(t, func(ctx context.Context, argv []string, onExit operatorStartExitFn) (operatorStartReceipt, string, error) {
+			return operatorStartReceipt{Window: "@7", Server: "fab-kit", Created: true}, "", nil
+		})
+
+		rec, req := operatorStartRequestBody("fab-kit", `{"window":"@1","dir":"~/proj"}`)
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202; body=%s", rec.Code, rec.Body.String())
+		}
+		want := []string{"/fake/rk", "operator", "-L", "fab-kit", "--dir", winDir, "--json"}
+		if strings.Join(*gotArgv, " ") != strings.Join(want, " ") {
+			t.Errorf("argv = %v, want %v", *gotArgv, want)
+		}
+	})
 }

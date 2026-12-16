@@ -629,11 +629,21 @@ export async function sendServerOperatorRequest(
  */
 export type OperatorStartResult = { windowId: string; server: string };
 
-export async function startOperator(server: string, windowId?: string): Promise<OperatorStartResult> {
+export async function startOperator(
+  server: string,
+  target?: string | { window?: string; dir?: string },
+): Promise<OperatorStartResult> {
+  const body: Record<string, string> = {};
+  if (typeof target === "string") {
+    if (target) body.window = target;
+  } else if (target) {
+    if (target.window) body.window = target.window;
+    if (target.dir) body.dir = target.dir;
+  }
   const res = await fetch(withServer("/api/operator/start", server), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(windowId ? { window: windowId } : {}),
+    body: JSON.stringify(body),
   });
   if (!res.ok) await throwOnError(res);
   return res.json();
@@ -3242,4 +3252,137 @@ export async function connectSshHost(
     throw new Error("SSH bootstrap stream ended before completion");
   }
   return finalResult;
+}
+
+// --- hop personal repo registry (Constitution III) ---
+
+export type HopStatus = "missing" | "unconfigured" | "ready";
+
+export interface HopRepo {
+  name: string;
+  path: string;
+  url: string;
+  group: string;
+  cloned: boolean;
+}
+
+export interface HopReposResponse {
+  status: HopStatus;
+  configPath?: string;
+  repos: HopRepo[];
+}
+
+export interface HopScanResponse extends HopReposResponse {
+  output?: string;
+}
+
+export interface HopCloneResponse {
+  ok: boolean;
+  repo: HopRepo;
+}
+
+function isHopStatus(value: unknown): value is HopStatus {
+  return value === "missing" || value === "unconfigured" || value === "ready";
+}
+
+function parseHopRepo(raw: unknown): HopRepo | null {
+  if (!isObjectRecord(raw)) return null;
+  if (
+    typeof raw.name !== "string" ||
+    typeof raw.path !== "string" ||
+    typeof raw.group !== "string"
+  ) {
+    return null;
+  }
+  return {
+    name: raw.name,
+    path: raw.path,
+    url: typeof raw.url === "string" ? raw.url : "",
+    group: raw.group,
+    cloned: raw.cloned === true,
+  };
+}
+
+function parseHopReposResponse(raw: unknown): HopReposResponse {
+  if (!isObjectRecord(raw) || !isHopStatus(raw.status)) {
+    return { status: "missing", repos: [] };
+  }
+  const repos: HopRepo[] = [];
+  if (Array.isArray(raw.repos)) {
+    for (const item of raw.repos) {
+      const repo = parseHopRepo(item);
+      if (repo) repos.push(repo);
+    }
+  }
+  return {
+    status: raw.status,
+    ...(typeof raw.configPath === "string" && raw.configPath !== ""
+      ? { configPath: raw.configPath }
+      : {}),
+    repos,
+  };
+}
+
+/**
+ * Fetch the local `hop` registry status & repo list via GET /api/hop/repos.
+ * Degrades cleanly to `{ status: "missing", repos: [] }` on 404/network error
+ * so older daemons or offline states never break workspace creation sheets.
+ */
+export async function getHopRepos(): Promise<HopReposResponse> {
+  try {
+    const res = await deduplicatedFetch("/api/hop/repos");
+    if (!res.ok) return { status: "missing", repos: [] };
+    const body: unknown = await res.json();
+    return parseHopReposResponse(body);
+  } catch {
+    return { status: "missing", repos: [] };
+  }
+}
+
+export async function scanHopRepos(dir: string, depth?: number): Promise<HopScanResponse> {
+  const payload: { dir: string; depth?: number } = { dir };
+  if (depth !== undefined) payload.depth = depth;
+  const res = await fetch("/api/hop/scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwOnError(res);
+  const raw: unknown = await res.json();
+  const parsed = parseHopReposResponse(raw);
+  const output = isObjectRecord(raw) && typeof raw.output === "string" ? raw.output : undefined;
+  return output !== undefined ? { ...parsed, output } : parsed;
+}
+
+export async function addHopRepo(dir: string, group?: string): Promise<HopScanResponse> {
+  const payload: { dir: string; group?: string } = { dir };
+  if (group) payload.group = group;
+  const res = await fetch("/api/hop/add", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwOnError(res);
+  const raw: unknown = await res.json();
+  const parsed = parseHopReposResponse(raw);
+  const output = isObjectRecord(raw) && typeof raw.output === "string" ? raw.output : undefined;
+  return output !== undefined ? { ...parsed, output } : parsed;
+}
+
+export async function cloneHopRepo(name: string): Promise<HopCloneResponse> {
+  const res = await fetch("/api/hop/clone", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const raw: unknown = await res.json();
+  if (!isObjectRecord(raw) || raw.ok !== true) {
+    throw new Error("Invalid /api/hop/clone response");
+  }
+  const repo = parseHopRepo(raw.repo);
+  if (!repo) {
+    throw new Error("Invalid /api/hop/clone repo payload");
+  }
+  return { ok: true, repo };
 }

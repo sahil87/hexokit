@@ -1,0 +1,2229 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Superpowered ⌘N + hop Launcher Studies</title>
+<style>
+  :root, html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --raise: #1d2230;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8690a3;
+    --tm: #5c6578;
+    --border: #384057;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.12);
+    --green-mid: rgba(34, 197, 94, 0.25);
+    --blue: #60a5fa;
+    --yellow: #facc15;
+    --amber: #f59e0b;
+    --red: #f87171;
+    --purple: #c084fc;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6fa;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --raise: #f9fafc;
+    --inset: #e5e9f0;
+    --tp: #151923;
+    --ts: #535d72;
+    --tm: #7d8699;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --green: #15803d;
+    --green-soft: rgba(21, 128, 61, 0.10);
+    --green-mid: rgba(21, 128, 61, 0.22);
+    --blue: #1d4ed8;
+    --yellow: #b45309;
+    --amber: #d97706;
+    --red: #dc2626;
+    --purple: #7e22ce;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 13.5px/1.55 var(--sans);
+    padding: 24px 28px 90px;
+  }
+  @media (max-width: 720px) { body { padding: 14px 12px 72px; } }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+
+  header.page {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.015em; font-family: var(--mono); }
+  .sub { margin: 0; color: var(--ts); font-size: 12.5px; max-width: 76ch; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .seg button, button.tb {
+    font: 11px/1.2 var(--mono);
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--ts);
+    border: 0;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+  }
+  .seg button + button { border-left: 1px solid var(--border-dim); }
+  .seg button[aria-pressed="true"], button.tb[aria-pressed="true"] {
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 600;
+  }
+  button.tb {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+  }
+  button.tb:hover, .seg button:hover { color: var(--tp); background: var(--raise); }
+  .seg button[aria-pressed="true"]:hover { color: var(--green); background: var(--green-soft); }
+
+  h2 {
+    font-size: 14.5px;
+    font-family: var(--mono);
+    margin: 40px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .num { color: var(--green); }
+  h3 {
+    font-size: 11px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ts);
+    margin: 18px 0 8px;
+  }
+  p, li { color: var(--ts); font-size: 13px; max-width: 88ch; }
+  p b, li b { color: var(--tp); }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--inset);
+    color: var(--tp);
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border-dim);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--inset);
+    color: var(--tp);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  /* Section 1 — Triad cards */
+  .triad {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  @media (max-width: 920px) { .triad { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 14px;
+  }
+  .card.featured {
+    border-color: var(--green);
+    box-shadow: 0 0 0 1px var(--green-mid);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .card-title { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--tp); }
+  .badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    background: var(--inset);
+  }
+  .badge.shipped { color: var(--blue); border-color: rgba(96,165,250,0.4); background: rgba(96,165,250,0.1); }
+  .badge.proposed { color: var(--green); border-color: rgba(34,197,94,0.45); background: var(--green-soft); }
+  .badge.amber { color: var(--amber); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.1); }
+  .badge.red { color: var(--red); border-color: rgba(248,113,113,0.45); background: rgba(248,113,113,0.1); }
+  .kv {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    gap: 5px 10px;
+    font-size: 12px;
+    margin-top: 8px;
+  }
+  .kv .k { font-family: var(--mono); font-size: 11px; color: var(--tm); }
+  .kv .v { color: var(--tp); }
+  .triad-actions {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-dim);
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .hold-btn {
+    font: 11px/1.2 var(--mono);
+    padding: 6px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--green);
+    background: var(--green-soft);
+    color: var(--green);
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hold-btn:hover { background: var(--green-mid); }
+  .hold-btn.secondary {
+    border-color: var(--border);
+    background: var(--inset);
+    color: var(--tp);
+  }
+  .hold-btn.secondary:hover { border-color: var(--green); color: var(--green); }
+
+  /* Section 2 — Interactive App Playground */
+  .play-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    padding: 10px 14px;
+  }
+  .play-bar .left { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .play-bar .hint { font-family: var(--mono); font-size: 11px; color: var(--ts); }
+
+  .app-shell {
+    position: relative;
+    height: 560px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 0 0 8px 8px;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: 32px 34px 1fr 24px;
+    font-family: var(--mono);
+    outline: none;
+  }
+  .app-shell:focus-visible { box-shadow: inset 0 0 0 2px var(--green); }
+  .row1 {
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    font-size: 11px;
+    color: var(--ts);
+  }
+  .row1 .dots { display: inline-flex; gap: 6px; margin-right: 10px; }
+  .row1 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+  .row1 .dot.r { background: #ef4444; }
+  .row1 .dot.y { background: #eab308; }
+  .row1 .dot.g { background: #22c55e; }
+  .row1 .host-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--tp); font-weight: 600;
+  }
+  .row1 .host-sq { width: 9px; height: 9px; border-radius: 2px; background: var(--green); }
+  .row1 .right-pills { display: flex; gap: 6px; align-items: center; }
+  .mini-chip {
+    font: 10.5px/1 var(--mono);
+    padding: 4px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+    color: var(--ts);
+  }
+  .mini-chip.green { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+
+  .row2 {
+    background: var(--bg);
+    border-bottom: 1px solid var(--border-dim);
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    align-items: center;
+    font-size: 11px;
+  }
+  .row2-side {
+    padding: 0 10px;
+    border-right: 1px solid var(--border-dim);
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--chrome);
+  }
+  .row2-main {
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--ts);
+  }
+
+  .app-body {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    min-height: 0;
+    position: relative;
+  }
+  .sidebar {
+    background: var(--chrome);
+    border-right: 1px solid var(--border-dim);
+    padding: 8px;
+    overflow-y: auto;
+    position: relative;
+  }
+  .ws-block {
+    margin-bottom: 10px;
+    border-radius: 5px;
+    padding: 4px;
+    border: 1px solid transparent;
+    transition: border-color 140ms, background 140ms;
+  }
+  .ws-block.spatial-lit {
+    border: 1.5px dashed var(--green);
+    background: var(--green-soft);
+  }
+  .ws-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ts);
+    padding: 2px 4px 4px;
+  }
+  .ws-hdr .ws-dot {
+    width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 5px;
+  }
+  .grp-row {
+    font-size: 11px;
+    color: var(--ts);
+    padding: 3px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tab-row {
+    font-size: 11.5px;
+    color: var(--ts);
+    padding: 4px 8px 4px 14px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .tab-row.active { background: var(--raise); color: var(--tp); }
+  .tab-row .pip { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .ws-new-slot {
+    margin-top: 6px;
+    padding: 8px;
+    border-radius: 5px;
+    border: 1.5px dashed var(--green);
+    background: var(--green-soft);
+    color: var(--green);
+    font-size: 11px;
+    display: none;
+  }
+  .ws-new-slot.show { display: block; }
+
+  .stage {
+    position: relative;
+    background: var(--inset);
+    padding: 12px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    min-height: 0;
+  }
+  .stage.split-h { grid-template-columns: 1fr 1fr; }
+  .term-tile {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .term-tile.focused { border-color: var(--green); }
+  .term-hdr {
+    height: 24px;
+    padding: 0 8px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--ts);
+  }
+  .term-body {
+    padding: 10px 12px;
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: var(--ts);
+    overflow: hidden;
+  }
+  .term-body .prompt { color: var(--green); }
+  .term-body .cmd { color: var(--tp); }
+  .term-body .dim { color: var(--tm); }
+
+  .statusbar {
+    background: var(--chrome);
+    border-top: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    font-size: 10.5px;
+    color: var(--ts);
+  }
+
+  /* Overlay layer across the whole app shell */
+  .overlay-root {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: none;
+  }
+  .overlay-root.active { display: block; }
+  .overlay-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(8, 10, 16, 0.58);
+  }
+  html[data-theme="light"] .overlay-scrim { background: rgba(20, 26, 38, 0.36); }
+
+  /* Spatial preview zone */
+  .spatial-zone {
+    position: absolute;
+    border: 2px dashed var(--green);
+    background: var(--green-soft);
+    border-radius: 7px;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: all 140ms ease;
+  }
+  .spatial-zone.dimmed { opacity: 0.48; }
+  .spatial-badge {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(34, 197, 94, 0.45);
+    background: var(--card);
+    color: var(--green);
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+  .dial-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .dial-box { position: relative; width: 76px; height: 76px; }
+  .dial-glyph {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--green);
+  }
+  .dial-cap {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 10px;
+    text-align: center;
+    font-size: 10.5px;
+  }
+  .dial-cap .l1 { color: var(--tp); }
+  .dial-cap .l2 { color: var(--ts); font-size: 9.5px; margin-top: 1px; }
+
+  /* Modal center wrapper */
+  .modal-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    pointer-events: none;
+  }
+  .launcher-card {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 680px;
+    max-height: 460px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: popIn 130ms ease-out;
+  }
+  .launcher-card.narrow { max-width: 520px; }
+  @keyframes popIn {
+    from { opacity: 0; transform: scale(0.97) translateY(4px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .lc-head {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--chrome);
+  }
+  .lc-title { font-size: 12px; font-weight: 700; color: var(--tp); display: flex; align-items: center; gap: 8px; }
+  .boot-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    border-radius: 5px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .boot-pill span.on { color: var(--green); font-weight: 700; }
+
+  .lc-search {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg);
+  }
+  .lc-search input {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    outline: none;
+    color: var(--tp);
+    font: 12px var(--mono);
+  }
+  .lc-search input::placeholder { color: var(--tm); }
+
+  /* Design 2 two-pane body */
+  .lc-split {
+    display: grid;
+    grid-template-columns: 175px 1fr;
+    min-height: 270px;
+    max-height: 310px;
+    overflow: hidden;
+  }
+  .lc-split.single { grid-template-columns: 1fr; }
+  .lc-rail {
+    border-right: 1px solid var(--border-dim);
+    background: var(--chrome);
+    padding: 6px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ts);
+    font: 11.5px var(--mono);
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+  }
+  .rail-item:hover { background: var(--raise); color: var(--tp); }
+  .rail-item.active {
+    background: var(--green-soft);
+    border-color: rgba(34, 197, 94, 0.45);
+    color: var(--green);
+    font-weight: 600;
+  }
+  .rail-item .cnt { font-size: 10px; color: var(--tm); }
+  .rail-item.active .cnt { color: var(--green); }
+  .rail-sep { height: 1px; background: var(--border-dim); margin: 5px 4px; }
+
+  .lc-pane {
+    padding: 8px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pane-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border-dim);
+    background: var(--bg);
+    color: var(--tp);
+    font: 11.5px var(--mono);
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    transition: border-color 100ms, background 100ms;
+  }
+  .pane-item:hover { border-color: rgba(34,197,94,0.55); background: var(--raise); }
+  .pane-item.selected {
+    border-color: var(--green);
+    background: var(--green-soft);
+    box-shadow: 0 0 0 1px var(--green-mid);
+  }
+  .pane-item .glyph { width: 18px; text-align: center; color: var(--green); flex-shrink: 0; }
+  .pane-item .meta { min-width: 0; flex: 1; }
+  .pane-item .name { display: block; font-weight: 600; color: var(--tp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pane-item .path { display: block; font-size: 10px; color: var(--ts); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pane-item .right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .pill {
+    font-size: 9.5px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    background: var(--inset);
+  }
+  .pill.open { color: var(--green); border-color: rgba(34,197,94,0.45); background: var(--green-soft); }
+  .pill.uncloned { color: var(--amber); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.1); }
+  .pill.grp { color: var(--blue); border-color: rgba(96,165,250,0.35); background: rgba(96,165,250,0.08); }
+
+  .lc-foot {
+    padding: 7px 12px;
+    border-top: 1px solid var(--border-dim);
+    background: var(--chrome);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--ts);
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 1-click scan box */
+  .scan-box {
+    border: 1px dashed var(--green);
+    background: var(--green-soft);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .scan-box .stitle { font-size: 12px; font-weight: 700; color: var(--tp); }
+  .scan-box .sdesc { font-size: 11px; color: var(--ts); }
+  .scan-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .scan-row input {
+    flex: 1;
+    min-width: 150px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--tp);
+    font: 11.5px var(--mono);
+  }
+  .btn-primary {
+    font: 11.5px var(--mono);
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 4px;
+    border: 1px solid var(--green);
+    background: var(--green);
+    color: #08120b;
+    cursor: pointer;
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost {
+    font: 11px var(--mono);
+    padding: 5px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .btn-ghost:hover { color: var(--tp); border-color: var(--green); }
+
+  /* 2×3 matrix (for Cmd+T / Cmd+D recap) */
+  .matrix-2x3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .m-col-hdr {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ts);
+    margin-bottom: 5px;
+    padding-left: 2px;
+  }
+  .m-col { display: flex; flex-direction: column; gap: 6px; }
+
+  /* NewSheet modal inside playground */
+  .sheet-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 365px; }
+  .sheet-levels { display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; align-self: flex-start; }
+  .sheet-levels button {
+    font: 11px var(--mono);
+    padding: 5px 10px;
+    border: 0;
+    background: var(--bg);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .sheet-levels button + button { border-left: 1px solid var(--border-dim); }
+  .sheet-levels button.on { background: var(--green-soft); color: var(--green); font-weight: 700; }
+  .sheet-input {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--green);
+    background: var(--inset);
+    color: var(--tp);
+    font: 12px var(--mono);
+    outline: none;
+  }
+  .sheet-sec-lbl {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tm);
+    margin: 4px 0 3px;
+  }
+  .sheet-list { display: flex; flex-direction: column; gap: 3px; max-height: 175px; overflow-y: auto; }
+
+  /* Toast */
+  .toast-rack {
+    position: absolute;
+    bottom: 32px;
+    right: 12px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .toast {
+    background: var(--card);
+    border: 1px solid var(--green);
+    color: var(--tp);
+    padding: 7px 11px;
+    border-radius: 5px;
+    font-size: 11px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    max-width: 340px;
+  }
+  .toast.amber { border-color: var(--amber); }
+
+  /* Filmstrip & tables */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+  @media (max-width: 960px) { .grid-3 { grid-template-columns: 1fr; } }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+  @media (max-width: 840px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 12px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-dim);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ts);
+    background: var(--chrome);
+  }
+  td { color: var(--ts); }
+  td b { color: var(--tp); }
+
+  .log-strip {
+    margin-top: 8px;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font: 11px/1.5 var(--mono);
+    color: var(--ts);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .log-strip b { color: var(--green); }
+
+  /* Host overview mini mock */
+  .host-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  @media (max-width: 720px) { .host-grid { grid-template-columns: 1fr; } }
+  .repo-tile {
+    background: var(--bg);
+    border: 1px solid var(--border-dim);
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-family: var(--mono);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .repo-tile .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .repo-tile .rn { font-size: 11.5px; font-weight: 700; color: var(--tp); }
+  .repo-tile .rp { font-size: 10px; color: var(--tm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>Superpowered ⌘N + <code>hop</code> Launcher Studies</h1>
+      <p class="sub">Completing HexoKit's gamified creation triad (<code>⌘T</code> Tab · <code>⌘D</code> Split · <code>⌘N</code> Workspace &amp; Containers) by wrapping <code>hop</code>'s personal repo registry (<code>~/.config/hop/hop.yaml</code>) with a 1-click scan onboarding flow.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="hop state">
+        <button type="button" data-hop="ready" aria-pressed="true">hop: Ready (23)</button>
+        <button type="button" data-hop="unconfigured" aria-pressed="false">hop: No hop.yaml</button>
+        <button type="button" data-hop="missing" aria-pressed="false">hop: Missing</button>
+      </div>
+      <div class="seg" role="group" aria-label="hold duration">
+        <button type="button" data-hold="500" aria-pressed="false">0.5s</button>
+        <button type="button" data-hold="700" aria-pressed="true">0.7s</button>
+        <button type="button" data-hold="1000" aria-pressed="false">1.0s</button>
+      </div>
+      <button type="button" class="tb" id="themeBtn">Theme: Dark</button>
+    </div>
+  </header>
+
+  <!-- SECTION 1: THE TRIAD -->
+  <h2><span class="num">01</span> The Creation Triad — <code>⌘T</code> · <code>⌘D</code> · <code>⌘N</code></h2>
+  <p><code>⌘T</code> and <code>⌘D</code> shipped in PR #1361 (<code>261212-2cx0</code>) with a shared <b>180 ms silent tap grace</b> → <b>700 ms rAF radial clock dial</b> → <b>latched picker</b>. <code>⌘N</code> completes the hierarchy at the Workspace &amp; Container level — and uses <code>hop</code> to supply the one ingredient Workspace creation was missing: <b>your personal repo directory</b>.</p>
+
+  <div class="triad">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title"><kbd>⌘T</kbd> / <kbd>⇧Ctrl+T</kbd> New Tab</span>
+        <span class="badge shipped">Shipped #1361</span>
+      </div>
+      <div class="kv">
+        <div class="k">Tap &lt;180ms</div><div class="v">Instant blank terminal in current group &amp; folder</div>
+        <div class="k">Hold preview</div><div class="v">Dashed inset over terminal stage + <code>&gt;_</code> radial dial</div>
+        <div class="k">Bloomed</div><div class="v">2×3 matrix: <code>Terminal / Agent / Fork</code> × <code>Here / Worktree</code></div>
+        <div class="k">Scope</div><div class="v">Terminal route (desktop)</div>
+      </div>
+      <div class="triad-actions">
+        <button type="button" class="hold-btn secondary" id="demoCmdT">Hold / Tap ⌘T in playground ↓</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title"><kbd>⌘D</kbd> / <kbd>⇧Ctrl+D</kbd> Split Tab</span>
+        <span class="badge shipped">Shipped #1361</span>
+      </div>
+      <div class="kv">
+        <div class="k">Tap &lt;180ms</div><div class="v">Instant detached tab tiled beside current via <code>@rk_win_layout</code></div>
+        <div class="k">Hold preview</div><div class="v">Exact auto-axis right/bottom rect (<code>computeSplitPreview</code>)</div>
+        <div class="k">Bloomed</div><div class="v">Same 2×3 matrix, pre-targeted to Split (<code>Tab</code> flips)</div>
+        <div class="k">Scope</div><div class="v">Terminal route (desktop, browser + shell)</div>
+      </div>
+      <div class="triad-actions">
+        <button type="button" class="hold-btn secondary" id="demoCmdD">Hold / Tap ⌘D in playground ↓</button>
+      </div>
+    </div>
+
+    <div class="card featured">
+      <div class="card-head">
+        <span class="card-title"><kbd>⌘N</kbd> / <kbd>⇧Ctrl+N</kbd> Workspace &amp; hop</span>
+        <span class="badge proposed">Proposed</span>
+      </div>
+      <div class="kv">
+        <div class="k">Tap &lt;180ms</div><div class="v"><b>hop-powered <code>NewSheet</code></b> (Workspace level, fuzzy repo list, 1-click scan if unconfigured)</div>
+        <div class="k">Hold preview</div><div class="v">Dashed highlight over <b>sidebar workspace rail</b> + <code>◫</code> radial dial</div>
+        <div class="k">Bloomed</div><div class="v"><b>Design 2:</b> Group-by-group <code>hop</code> repo picker + Containers + <code>Tab</code> boot mode (<code>Shell / Agent / Operator</code>)</div>
+        <div class="k">Scope</div><div class="v"><b>Global</b> (Host, Workspace, Terminal, Board) · unifies mac <code>⌘N</code> &amp; Win/Linux <code>⇧Ctrl+N</code></div>
+      </div>
+      <div class="triad-actions">
+        <button type="button" class="hold-btn" id="demoCmdN">Hold / Tap ⌘N in playground ↓</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 2: LIVE PLAYGROUND -->
+  <h2><span class="num">02</span> Live Interactive Playground — Feel Tap vs. Hold</h2>
+  <p><b>Try it directly:</b> click-and-hold (or quick-tap) the trigger buttons below, OR click inside the app frame and press/hold <kbd>n</kbd> (for <code>⌘N</code>), <kbd>t</kbd> (for <code>⌘T</code>), or <kbd>d</kbd> (for <code>⌘D</code>) — bare keys are mapped here so your browser never steals real <code>⌘N</code>/<code>⌘T</code>. Flip the top-right <b>hop state</b> switch to test <b>1-click scan</b> and <b>missing hop</b> fallback live.</p>
+
+  <div class="play-bar">
+    <div class="left">
+      <button type="button" class="hold-btn" id="btnHoldN">◫ Hold or Tap ⌘N</button>
+      <button type="button" class="hold-btn secondary" id="btnTapN">Quick Tap ⌘N (NewSheet)</button>
+      <button type="button" class="hold-btn secondary" id="btnBloomN">Jump to Bloomed ⌘N</button>
+      <span style="color:var(--border)">|</span>
+      <button type="button" class="hold-btn secondary" id="btnHoldT">&gt;_ Hold/Tap ⌘T</button>
+      <button type="button" class="hold-btn secondary" id="btnHoldD">◫ Hold/Tap ⌘D</button>
+    </div>
+    <div class="hint">Keys inside frame: <kbd>n</kbd> = ⌘N · <kbd>t</kbd> = ⌘T · <kbd>d</kbd> = ⌘D · <kbd>↓</kbd> fast-forward · <kbd>Esc</kbd> cancel</div>
+  </div>
+
+  <div class="app-shell" id="appShell" tabindex="0" aria-label="HexoKit interactive playground">
+    <!-- Row 1 -->
+    <div class="row1">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></span>
+        <span class="host-chip"><span class="host-sq"></span>loom2</span>
+        <span style="color:var(--tm)">/ hexokit / dev</span>
+      </div>
+      <div class="right-pills">
+        <span class="mini-chip green">+ Tab ▾</span>
+        <span class="mini-chip">&gt;_ {} ://</span>
+        <span class="mini-chip">Open ▾</span>
+        <span class="mini-chip">⋮</span>
+      </div>
+    </div>
+
+    <!-- Row 2 -->
+    <div class="row2">
+      <div class="row2-side">
+        <span style="color:var(--tp);font-weight:700;">⬡ HexoKit</span>
+        <span class="badge" id="hopPillStatus" style="font-size:9.5px;">hop: 23</span>
+      </div>
+      <div class="row2-main">
+        <span><b style="color:var(--tp)" id="activeTabTitle">sunny-merlin</b> <span style="color:var(--tm)">~/code/sahil87/hexokit.worktrees/sunny-merlin</span></span>
+        <span>claude · opus · 18%</span>
+      </div>
+    </div>
+
+    <!-- Body -->
+    <div class="app-body" id="appBody">
+      <aside class="sidebar" id="sidebarEl"></aside>
+      <main class="stage" id="stageEl">
+        <div class="term-tile focused">
+          <div class="term-hdr"><span>&gt;_ sunny-merlin · tty</span><span>zsh</span></div>
+          <div class="term-body" id="termBody">
+            <div><span class="prompt">sahil@loom2</span> <span class="cmd">~/code/sahil87/hexokit</span> <span class="dim">(main)</span></div>
+            <div><span class="prompt">$</span> <span class="cmd">hop ls --json | jq length</span></div>
+            <div class="dim">23</div>
+            <div style="margin-top:8px"><span class="prompt">$</span> <span class="cmd">_</span></div>
+            <div class="dim" style="margin-top:14px;">Tip: hold <b>◫ Hold or Tap ⌘N</b> above (or hold <kbd>n</kbd> with this frame focused) for 0.7s.</div>
+            <div class="dim">Watch the dashed spatial highlight on the sidebar morph as you arrow through groups, repos, and containers.</div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Status bar -->
+    <div class="statusbar">
+      <span>⚙ Settings · ⊞ ◫ ∿</span>
+      <span id="statusRight">⌘T tab · ⌘D split · ⌘N workspace/hop</span>
+    </div>
+
+    <!-- Toast rack -->
+    <div class="toast-rack" id="toastRack"></div>
+
+    <!-- Overlay Layer -->
+    <div class="overlay-root" id="overlayRoot">
+      <div class="overlay-scrim" id="overlayScrim"></div>
+      <div class="spatial-zone" id="spatialZone">
+        <span class="spatial-badge" id="spatialBadge">New Workspace</span>
+        <div class="dial-wrap" id="dialWrap">
+          <div class="dial-box">
+            <svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true">
+              <circle cx="38" cy="38" r="30" fill="var(--card)" stroke="var(--border)" stroke-width="2.5"></circle>
+              <path id="dialPie" d="" fill="var(--green-mid)"></path>
+              <circle id="dialRing" cx="38" cy="38" r="30" fill="none" stroke="var(--green)" stroke-width="3" stroke-linecap="round"
+                stroke-dasharray="188.496" stroke-dashoffset="188.496" transform="rotate(-90 38 38)"></circle>
+            </svg>
+            <span class="dial-glyph" id="dialGlyph">◫</span>
+          </div>
+          <div class="dial-cap">
+            <div class="l1" id="dialL1">Release → New Workspace sheet</div>
+            <div class="l2" id="dialL2">Hold · ↓ launcher · Esc cancel · 0%</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-center" id="modalCenter"></div>
+    </div>
+  </div>
+
+  <div class="log-strip">
+    <span>Last event: <b id="eventLog">Ready — tap or hold ⌘N to start</b></span>
+    <button type="button" class="btn-ghost" id="resetPlayground">Reset playground workspaces</button>
+  </div>
+
+  <!-- SECTION 3: THREE HOP STATES -->
+  <h2><span class="num">03</span> Graceful Degradation Across All 3 <code>hop</code> States</h2>
+  <p><code>hop</code> stays strictly optional (Constitution III &amp; IV). Every surface adapts deterministically from a single <code>GET /api/hop/repos</code> status enum (<code>missing | unconfigured | ready</code>).</p>
+
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">1. Ready (<code>hop.yaml</code> populated)</span>
+        <span class="badge proposed">ready</span>
+      </div>
+      <p><b>Tap ⌘N (NewSheet):</b> Adds a <code>Repos (hop)</code> section with group pills, <code>open</code> / <code>not cloned</code> badges, and live fuzzy filtering as you type.</p>
+      <p><b>Hold ⌘N (Launcher):</b> Two-pane Design 2 picker — left rail lists <code>★ Containers</code> + your <code>hop</code> groups (pre-selecting the current repo's group, e.g. <code>sahil87</code>); right pane lists repos with instant open/jump/clone actions and <code>Tab</code> boot-mode toggle (<code>Shell / Agent / Operator</code>).</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">2. Unconfigured (no <code>hop.yaml</code> or 0 repos)</span>
+        <span class="badge amber">unconfigured</span>
+      </div>
+      <p><b>Tap ⌘N (NewSheet):</b> Unobtrusive inline banner at the bottom of the folder list: editable path defaulting to <code>~/code</code> + direct 1-click <b>Scan with hop</b> button (<code>POST /api/hop/scan</code> → <code>hop add -r ~/code</code>).</p>
+      <p><b>Hold ⌘N (Launcher):</b> Left rail shows <code>★ Containers</code> + <code>⚡ Setup hop</code>; selecting Setup shows the 1-click scan card right inside the launcher and populates all groups immediately upon completion.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">3. Missing (<code>hop</code> not on <code>PATH</code>)</span>
+        <span class="badge">missing</span>
+      </div>
+      <p><b>Tap ⌘N (NewSheet):</b> Identical to today — zero mention of <code>hop</code>, zero broken banners.</p>
+      <p><b>Hold ⌘N (Launcher):</b> Collapses cleanly to a single-pane <b>Containers</b> launcher (New Group · Workspace here · Workspace + Operator · New App Window · New Workspace…), still giving full tap-vs-hold utility without requiring <code>hop</code>.</p>
+    </div>
+  </div>
+
+  <!-- SECTION 4: SPILLOVER SURFACES -->
+  <h2><span class="num">04</span> Spillover Surfaces Sharing the Same <code>internal/hop</code> Seam</h2>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Host Overview (<code>/</code>) — Project Launchpad</span>
+        <span class="badge proposed">Especially useful on remote boxes</span>
+      </div>
+      <p>On a fresh host or newly linked remote machine (<code>xk hosts bootstrap</code>), synced <code>hop.yaml</code> immediately gives you a clickable repo grid even before tmux servers exist — including <b>Clone &amp; open</b> for repos not yet cloned on that host.</p>
+      <div id="hostOverviewMock"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Command Palette (<code>Cmd+K</code>) Parity (Constitution V)</span>
+        <span class="badge">Browser &amp; keyboard fallback</span>
+      </div>
+      <p>Because macOS browsers reserve <code>⌘N</code>, every capability remains first-class in <code>Cmd+K</code>:</p>
+      <table>
+        <thead><tr><th>Palette Entry</th><th>Behavior</th></tr></thead>
+        <tbody>
+          <tr><td><b>Workspace: New Launcher</b></td><td>Opens the bloomed Design 2 <code>⌘N</code> launcher directly</td></tr>
+          <tr><td><b>Hop: Open Repo…</b></td><td>Sub-list of all <code>hop</code> repos — jump, create, or clone+create</td></tr>
+          <tr><td><b>Hop: Add Current Repo</b></td><td>Shown when current tab's git root is not in <code>hop.yaml</code> → <code>hop add &lt;root&gt;</code></td></tr>
+          <tr><td><b>Hop: Scan Repos…</b></td><td>Prompts for folder (default <code>~/code</code>) → <code>hop add -r &lt;dir&gt;</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- SECTION 5: ARCHITECTURE & DECISIONS -->
+  <h2><span class="num">05</span> Backend Contract, Performance &amp; Recorded Decisions</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Thin Go Wrapper (<code>app/backend/internal/hop</code>)</h3>
+      <table>
+        <thead><tr><th>Route</th><th>Wraps</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /api/hop/repos</code></td><td><code>hop ls --json</code> + Go <code>os.Stat(.git)</code></td><td><b>~4 ms</b> total; returns <code>{status, configPath?, repos:[{name,path,url,group,cloned}]}</code></td></tr>
+          <tr><td><code>POST /api/hop/scan</code></td><td><code>hop add -r --depth N &lt;dir&gt;</code></td><td>30 s timeout; validates existing dir &amp; depth 1–5; returns refreshed repo list + count added</td></tr>
+          <tr><td><code>POST /api/hop/add</code></td><td><code>hop add &lt;dir&gt;</code></td><td>10 s timeout; registers single repo (e.g. current tab's git root)</td></tr>
+          <tr><td><code>POST /api/hop/clone</code></td><td><code>hop clone &lt;name&gt;</code></td><td>Validates <code>&lt;name&gt;</code> exists in <code>hop ls --json</code> first (Constitution I); clones to canonical path</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Recorded Decisions &amp; Open Checks</h3>
+      <table>
+        <thead><tr><th>Topic</th><th>Decision</th></tr></thead>
+        <tbody>
+          <tr><td><b>Tap vs Hold on ⌘N</b></td><td>Tap (&lt;180 ms) = <code>hop</code>-powered <code>NewSheet</code> (Workspace); Hold (180→700 ms) = Design 2 launcher. Zero stray tmux servers on accidental tap.</td></tr>
+          <tr><td><b>Hold ⌘N layout</b></td><td><b>Design 2</b> — left rail (<code>★ Containers</code> + <code>hop</code> groups), right pane (repos/actions), instant `/` filter, <code>Tab</code> boot mode (<code>Shell / Agent / Operator</code>).</td></tr>
+          <tr><td><b>Onboarding scan</b></td><td><b>Direct 1-click scan</b> (editable folder defaulting to <code>~/code</code>, runs <code>hop add -r</code> directly, refreshes UI in place).</td></tr>
+          <tr><td><b>Win/Linux parity</b></td><td>Unify <code>⇧Ctrl+N</code> onto this same <code>⌘N</code> launcher (today Win/Linux has no Workspace chord and binds <code>⇧Ctrl+N</code> only to Group).</td></tr>
+          <tr><td><b>Never parse YAML</b></td><td>Wrap <code>hop</code> CLI via <code>exec.CommandContext</code> only (Constitution I &amp; III). Test isolation overrides <code>$HOME</code> or stubs <code>hop</code> on <code>PATH</code>.</td></tr>
+          <tr><td><b>Existing-repo policy</b></td><td><b><code>Enter</code> always creates a new workspace</b> at that location (auto-uniqued via <code>uniqueName</code>: <code>hexokit</code> → <code>hexokit-2</code>, matching <code>NewSheet</code>), because multiple workspaces often share one repo for parallel efforts/operators. Existing workspaces at that path show an informational <code>N open</code> badge with an optional <code>Jump ↗</code> / <code>⇧Enter</code> shortcut — <code>⌘N</code> never hijacks creation into navigation.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Real hop.yaml snapshot from this machine (with a few marked uncloned for realistic demo)
+  const HOP_REPOS_INITIAL = [
+    { name: "hexokit", path: "~/code/sahil87/hexokit", group: "sahil87", cloned: true },
+    { name: "fab-kit", path: "~/code/sahil87/fab-kit", group: "sahil87", cloned: true },
+    { name: "gig", path: "~/code/sahil87/gig", group: "sahil87", cloned: true },
+    { name: "shll", path: "~/code/sahil87/shll", group: "sahil87", cloned: true },
+    { name: "hop", path: "~/code/sahil87/hop", group: "sahil87", cloned: true },
+    { name: "wt", path: "~/code/sahil87/wt", group: "sahil87", cloned: true },
+    { name: "idea", path: "~/code/sahil87/idea", group: "sahil87", cloned: true },
+    { name: "tu", path: "~/code/sahil87/tu", group: "sahil87", cloned: true },
+    { name: "hexokit-telemetry", path: "~/code/sahil87/hexokit-telemetry", group: "sahil87", cloned: true },
+    { name: "homebrew-tap", path: "~/code/sahil87/homebrew-tap", group: "sahil87", cloned: true },
+    { name: "planner", path: "~/code/sahil87/planner", group: "sahil87", cloned: false },
+    { name: "outbox", path: "~/code/sahil87/outbox", group: "sahil87", cloned: false },
+    { name: "blog2020", path: "~/code/sahil87/blog2020", group: "sahil87", cloned: true },
+    { name: "sahil87", path: "~/code/sahil87/sahil87", group: "sahil87", cloned: true },
+
+    { name: "loom", path: "~/code/wvrdz/loom", group: "wvrdz", cloned: true },
+    { name: "dev-shell", path: "~/code/wvrdz/dev-shell", group: "wvrdz", cloned: true },
+    { name: "infra-tf", path: "~/code/wvrdz/infra-tf", group: "wvrdz", cloned: true },
+    { name: "kube-all", path: "~/code/wvrdz/kube-all", group: "wvrdz", cloned: false },
+
+    { name: "prompt-pantry", path: "~/code/sahil-noon/prompt-pantry", group: "default", cloned: true },
+    { name: "shll.ai", path: "~/code/sahil87/shll.ai", group: "default", cloned: true },
+    { name: "hexokit-site", path: "~/code/sahil87/hexokit-site", group: "default", cloned: true },
+
+    { name: "dotfiles", path: "~/code/bootstrap/dotfiles", group: "bootstrap", cloned: true },
+    { name: "lifetracker", path: "~/code/bootstrap/lifetracker", group: "bootstrap", cloned: true },
+  ];
+
+  const CONTAINERS = [
+    { id: "new-group", glyph: "▤", name: "New Group", sub: "Instant group in current workspace (hexokit)", key: "1", spatial: "group" },
+    { id: "ws-here", glyph: "◫", name: "Blank Workspace here", sub: "New workspace in ~/code/sahil87/hexokit", key: "2", spatial: "new-ws" },
+    { id: "ws-operator", glyph: "◎", name: "Workspace + Operator", sub: "Dedicated workspace with Operator pane booted", key: "3", spatial: "new-ws" },
+    { id: "new-app-win", glyph: "❐", name: "New App Window", sub: "Duplicate this desktop window (⇧⌘N)", key: "4", spatial: "app-window" },
+    { id: "open-sheet", glyph: "▱", name: "New Workspace at folder…", sub: "Open folder-first NewSheet", key: "5", spatial: "sidebar" },
+  ];
+
+  const BOOT_MODES = ["Shell", "Agent", "Operator"];
+  const TAP_GRACE_MS = 180;
+  const DIAL_CIRC = 2 * Math.PI * 30;
+
+  let state = {
+    hopStatus: "ready", // ready | unconfigured | missing
+    holdMs: 700,
+    repos: HOP_REPOS_INITIAL.map(r => ({ ...r })),
+    workspaces: [
+      {
+        name: "hexokit",
+        color: "#22c55e",
+        path: "~/code/sahil87/hexokit",
+        groups: [{ name: "dev", tabs: ["sunny-merlin", "pr-checks"] }],
+      },
+      {
+        name: "loom",
+        color: "#60a5fa",
+        path: "~/code/wvrdz/loom",
+        groups: [{ name: "main", tabs: ["api-server"] }],
+      },
+    ],
+    activeWs: "hexokit",
+    activeTab: "sunny-merlin",
+    splitOpen: false,
+
+    // Overlay state
+    mode: "idle", // idle | arming | holding | bloomed-n | sheet-n | bloomed-td
+    trigger: null, // "n" | "t" | "d"
+    holdStart: 0,
+    rafId: null,
+    bootIdx: 0, // 0=Shell, 1=Agent, 2=Operator
+    railKey: "sahil87", // "__containers" | "__setup" | groupName
+    itemIdx: 0,
+    filter: "",
+    scanDir: "~/code",
+    scanning: false,
+    sheetLevel: "workspace",
+    sheetQuery: "",
+    tdCol: 0,
+    tdRow: 0,
+    tdDest: "tab",
+  };
+
+  // DOM refs
+  const appShell = document.getElementById("appShell");
+  const sidebarEl = document.getElementById("sidebarEl");
+  const stageEl = document.getElementById("stageEl");
+  const overlayRoot = document.getElementById("overlayRoot");
+  const overlayScrim = document.getElementById("overlayScrim");
+  const spatialZone = document.getElementById("spatialZone");
+  const spatialBadge = document.getElementById("spatialBadge");
+  const dialWrap = document.getElementById("dialWrap");
+  const dialPie = document.getElementById("dialPie");
+  const dialRing = document.getElementById("dialRing");
+  const dialGlyph = document.getElementById("dialGlyph");
+  const dialL1 = document.getElementById("dialL1");
+  const dialL2 = document.getElementById("dialL2");
+  const modalCenter = document.getElementById("modalCenter");
+  const toastRack = document.getElementById("toastRack");
+  const eventLog = document.getElementById("eventLog");
+  const hopPillStatus = document.getElementById("hopPillStatus");
+  const activeTabTitle = document.getElementById("activeTabTitle");
+  const hostOverviewMock = document.getElementById("hostOverviewMock");
+
+  function logEvent(msg) { eventLog.textContent = msg; }
+
+  function toast(msg, kind = "green") {
+    const el = document.createElement("div");
+    el.className = "toast" + (kind === "amber" ? " amber" : "");
+    el.textContent = msg;
+    toastRack.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  function piePath(frac) {
+    const f = Math.max(0, Math.min(1, frac));
+    if (f <= 0) return "";
+    const cx = 38, cy = 38, r = 30;
+    if (f >= 1) return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx} ${cy + r} A ${r} ${r} 0 1 1 ${cx} ${cy - r} Z`;
+    const a = -Math.PI / 2 + f * Math.PI * 2;
+    const x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a);
+    return `M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${f > 0.5 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
+  }
+
+  function openWorkspacesByPath() {
+    const map = new Map();
+    for (const w of state.workspaces) {
+      const list = map.get(w.path) || [];
+      list.push(w.name);
+      map.set(w.path, list);
+    }
+    return map;
+  }
+
+  function uniqueWorkspaceName(base) {
+    const existing = new Set(state.workspaces.map(w => w.name));
+    if (!existing.has(base)) return base;
+    let n = 2;
+    while (existing.has(`${base}-${n}`)) n++;
+    return `${base}-${n}`;
+  }
+
+  function hopGroups() {
+    const order = ["sahil87", "wvrdz", "default", "bootstrap"];
+    const counts = new Map();
+    for (const r of state.repos) counts.set(r.group, (counts.get(r.group) || 0) + 1);
+    return order.filter(g => counts.has(g)).map(g => ({ key: g, label: g, count: counts.get(g) }));
+  }
+
+  function renderSidebar() {
+    let html = "";
+    for (const ws of state.workspaces) {
+      const isActiveWs = ws.name === state.activeWs;
+      html += `<div class="ws-block" data-ws="${ws.name}">
+        <div class="ws-hdr">
+          <span><span class="ws-dot" style="background:${ws.color}"></span>${ws.name}</span>
+          <span>${ws.groups.reduce((a, g) => a + g.tabs.length, 0)}</span>
+        </div>`;
+      for (const g of ws.groups) {
+        html += `<div class="grp-row"><span>▾ ${g.name}</span><span style="color:var(--tm)">${g.tabs.length}</span></div>`;
+        for (const t of g.tabs) {
+          const active = isActiveWs && t === state.activeTab;
+          html += `<div class="tab-row ${active ? "active" : ""}" data-pick-ws="${ws.name}" data-pick-tab="${t}">
+            <span class="pip" style="opacity:${active ? 1 : 0.35}"></span>
+            <span>${t}</span>
+          </div>`;
+        }
+      }
+      html += `</div>`;
+    }
+    html += `<div class="ws-new-slot" id="wsNewSlot">+ New Workspace</div>`;
+    sidebarEl.innerHTML = html;
+
+    sidebarEl.querySelectorAll("[data-pick-ws]").forEach(el => {
+      el.addEventListener("click", () => {
+        state.activeWs = el.dataset.pickWs;
+        state.activeTab = el.dataset.pickTab;
+        activeTabTitle.textContent = state.activeTab;
+        renderSidebar();
+      });
+    });
+
+    // Update top pill
+    if (state.hopStatus === "ready") {
+      hopPillStatus.textContent = `hop: ${state.repos.length}`;
+      hopPillStatus.className = "badge proposed";
+    } else if (state.hopStatus === "unconfigured") {
+      hopPillStatus.textContent = "hop: unconfigured";
+      hopPillStatus.className = "badge amber";
+    } else {
+      hopPillStatus.textContent = "hop: absent";
+      hopPillStatus.className = "badge";
+    }
+  }
+
+  function renderStage() {
+    if (state.splitOpen) {
+      stageEl.classList.add("split-h");
+      stageEl.innerHTML = `
+        <div class="term-tile">
+          <div class="term-hdr"><span>&gt;_ ${state.activeTab} · tty</span><span>zsh</span></div>
+          <div class="term-body"><span class="prompt">sahil@loom2</span> <span class="cmd">~/code/sahil87/${state.activeWs}</span><div class="dim">Host tab active</div></div>
+        </div>
+        <div class="term-tile focused">
+          <div class="term-hdr"><span>&gt;_ @9 · split tty</span><button type="button" class="btn-ghost" id="closeSplitBtn" style="padding:1px 5px;font-size:9.5px;">✕</button></div>
+          <div class="term-body"><span class="prompt">sahil@loom2</span> <span class="cmd">new split tab</span><div class="dim">Created detached via ⌘D → @rk_win_layout</div></div>
+        </div>`;
+      document.getElementById("closeSplitBtn").addEventListener("click", () => {
+        state.splitOpen = false;
+        renderStage();
+      });
+    } else {
+      stageEl.classList.remove("split-h");
+      stageEl.innerHTML = `
+        <div class="term-tile focused">
+          <div class="term-hdr"><span>&gt;_ ${state.activeTab} · tty</span><span>zsh</span></div>
+          <div class="term-body">
+            <div><span class="prompt">sahil@loom2</span> <span class="cmd">~/code/sahil87/${state.activeWs}</span> <span class="dim">(main)</span></div>
+            <div><span class="prompt">$</span> <span class="cmd">hop ls --json | jq length</span></div>
+            <div class="dim">${state.hopStatus === "ready" ? state.repos.length : state.hopStatus === "unconfigured" ? "hop: no hop.yaml found" : "zsh: command not found: hop"}</div>
+            <div style="margin-top:8px"><span class="prompt">$</span> <span class="cmd">_</span></div>
+            <div class="dim" style="margin-top:14px;">Hold <b>◫ Hold or Tap ⌘N</b> above (or press &amp; hold <kbd>n</kbd>) to watch the sidebar radial dial bloom into Design 2.</div>
+          </div>
+        </div>`;
+    }
+  }
+
+  function renderHostOverview() {
+    if (state.hopStatus === "missing") {
+      hostOverviewMock.innerHTML = `<div class="scan-box" style="border-color:var(--border);background:var(--inset);">
+        <div class="stitle">Standard Host Overview</div>
+        <div class="sdesc"><code>hop</code> is not installed on this host — shows running workspaces and the <code>+ New workspace</code> button with zero extra noise.</div>
+      </div>`;
+      return;
+    }
+    if (state.hopStatus === "unconfigured") {
+      hostOverviewMock.innerHTML = `<div class="scan-box">
+        <div class="stitle">Discover your repositories with <code>hop</code></div>
+        <div class="sdesc"><code>~/.config/hop/hop.yaml</code> isn't set up yet. Scan your code folder once to launch any repo as a workspace in 1 click.</div>
+        <div class="scan-row">
+          <input type="text" id="hostScanInput" value="${state.scanDir}" aria-label="Scan directory">
+          <button type="button" class="btn-primary" id="hostScanBtn">Scan with hop</button>
+        </div>
+      </div>`;
+      document.getElementById("hostScanBtn").addEventListener("click", () => {
+        const dir = document.getElementById("hostScanInput").value.trim() || "~/code";
+        runOneClickScan(dir);
+      });
+      return;
+    }
+    const openMap = openWorkspacesByPath();
+    const sample = state.repos.slice(0, 6);
+    hostOverviewMock.innerHTML = `<div class="host-grid">` + sample.map(r => {
+      const openList = openMap.get(r.path) || [];
+      const pill = openList.length > 0
+        ? `<span class="pill open">${openList.length} open · + new</span>`
+        : r.cloned
+          ? `<span class="pill">+ new ws</span>`
+          : `<span class="pill uncloned">clone &amp; new</span>`;
+      return `<div class="repo-tile">
+        <div class="top"><span class="rn">${r.name}</span>${pill}</div>
+        <div class="rp">${r.group} · ${r.path}</div>
+      </div>`;
+    }).join("") + `</div>`;
+  }
+
+  // Position spatial highlight zone inside appShell
+  function setSpatialZone(kind, badgeText, dimmed) {
+    // Clear sidebar dynamic highlights first
+    sidebarEl.querySelectorAll(".ws-block").forEach(b => b.classList.remove("spatial-lit"));
+    const newSlot = document.getElementById("wsNewSlot");
+    if (newSlot) newSlot.classList.remove("show");
+
+    spatialZone.classList.toggle("dimmed", !!dimmed);
+    spatialBadge.textContent = badgeText;
+
+    // App shell top bars = 66px, bottom statusbar = 24px, sidebar width = 230px
+    if (kind === "sidebar") {
+      Object.assign(spatialZone.style, { left: "6px", top: "70px", width: "218px", bottom: "30px", right: "auto", height: "auto" });
+    } else if (kind === "stage") {
+      Object.assign(spatialZone.style, { left: "238px", top: "74px", right: "10px", bottom: "32px", width: "auto", height: "auto" });
+    } else if (kind === "split-right") {
+      const stageW = stageEl.clientWidth || 700;
+      const halfW = Math.floor((stageW - 24) / 2);
+      Object.assign(spatialZone.style, { left: `${230 + stageW - halfW - 12}px`, top: "74px", width: `${halfW}px`, bottom: "32px", right: "auto", height: "auto" });
+    } else if (kind === "app-window") {
+      Object.assign(spatialZone.style, { left: "6px", top: "6px", right: "6px", bottom: "6px", width: "auto", height: "auto" });
+    } else if (kind === "group") {
+      Object.assign(spatialZone.style, { left: "6px", top: "70px", width: "218px", bottom: "30px", right: "auto", height: "auto" });
+      const cur = sidebarEl.querySelector(`[data-ws="${state.activeWs}"]`);
+      if (cur) cur.classList.add("spatial-lit");
+    } else if (kind === "new-ws") {
+      Object.assign(spatialZone.style, { left: "6px", top: "70px", width: "218px", bottom: "30px", right: "auto", height: "auto" });
+      if (newSlot) { newSlot.textContent = badgeText; newSlot.classList.add("show"); }
+    } else if (kind.startsWith("jump-ws:")) {
+      const targetWs = kind.slice(8);
+      Object.assign(spatialZone.style, { left: "6px", top: "70px", width: "218px", bottom: "30px", right: "auto", height: "auto" });
+      const blk = sidebarEl.querySelector(`[data-ws="${targetWs}"]`);
+      if (blk) blk.classList.add("spatial-lit");
+    }
+  }
+
+  function stopHoldRaf() {
+    if (state.rafId !== null) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = null;
+    }
+  }
+
+  function dismissOverlay() {
+    stopHoldRaf();
+    state.mode = "idle";
+    state.trigger = null;
+    overlayRoot.classList.remove("active");
+    modalCenter.innerHTML = "";
+    sidebarEl.querySelectorAll(".ws-block").forEach(b => b.classList.remove("spatial-lit"));
+    const newSlot = document.getElementById("wsNewSlot");
+    if (newSlot) newSlot.classList.remove("show");
+  }
+
+  function startHold(trigger) {
+    if (state.mode !== "idle") return;
+    state.trigger = trigger;
+    state.mode = "arming";
+    state.holdStart = performance.now();
+
+    const tick = () => {
+      if (state.mode !== "arming" && state.mode !== "holding") { state.rafId = null; return; }
+      const elapsed = performance.now() - state.holdStart;
+      if (elapsed >= state.holdMs) {
+        state.rafId = null;
+        if (trigger === "n") openBloomedN();
+        else openBloomedTD(trigger === "d" ? "split" : "tab");
+        return;
+      }
+      if (elapsed >= TAP_GRACE_MS) {
+        const frac = (elapsed - TAP_GRACE_MS) / (state.holdMs - TAP_GRACE_MS);
+        if (state.mode === "arming") {
+          state.mode = "holding";
+          overlayRoot.classList.add("active");
+          dialWrap.style.display = "flex";
+          modalCenter.innerHTML = "";
+          if (trigger === "n") {
+            dialGlyph.textContent = "◫";
+            dialL1.textContent = "Release → New Workspace sheet";
+            setSpatialZone("sidebar", "Workspace · hop", false);
+          } else if (trigger === "d") {
+            dialGlyph.textContent = ">_";
+            dialL1.textContent = "Release → start split terminal";
+            setSpatialZone("split-right", "Split · Right half", false);
+          } else {
+            dialGlyph.textContent = ">_";
+            dialL1.textContent = "Release → start new terminal";
+            setSpatialZone("stage", "New Tab · dev", false);
+          }
+        }
+        dialPie.setAttribute("d", piePath(frac));
+        dialRing.setAttribute("stroke-dashoffset", String(DIAL_CIRC * (1 - frac)));
+        dialL2.textContent = `Hold · ↓ ${trigger === "n" ? "launcher" : "options"} · Esc cancel · ${Math.round(frac * 100)}%`;
+      }
+      state.rafId = requestAnimationFrame(tick);
+    };
+    state.rafId = requestAnimationFrame(tick);
+  }
+
+  function releaseHold() {
+    if (state.mode !== "arming" && state.mode !== "holding") return;
+    const trig = state.trigger;
+    const wasHolding = state.mode === "holding";
+    stopHoldRaf();
+    if (trig === "n") {
+      logEvent(wasHolding ? "⌘N released mid-hold → opened hop-powered NewSheet (Workspace)" : "⌘N quick tap (<180ms) → opened hop-powered NewSheet (zero dial flash)");
+      openNewSheet("workspace");
+    } else if (trig === "d") {
+      dismissOverlay();
+      state.splitOpen = true;
+      renderStage();
+      toast("Created detached tab @9 → Split Right");
+      logEvent("⌘D tap/early release → created detached split tab @9");
+    } else if (trig === "t") {
+      dismissOverlay();
+      const ws = state.workspaces.find(w => w.name === state.activeWs);
+      const name = `tab-${ws.groups[0].tabs.length + 1}`;
+      ws.groups[0].tabs.push(name);
+      state.activeTab = name;
+      activeTabTitle.textContent = name;
+      renderSidebar();
+      renderStage();
+      toast(`Created new terminal tab "${name}"`);
+      logEvent(`⌘T tap/early release → instant new tab "${name}"`);
+    }
+  }
+
+  // ---- Tap ⌘N: hop-powered NewSheet ----
+  function openNewSheet(level = "workspace") {
+    stopHoldRaf();
+    state.mode = "sheet-n";
+    state.sheetLevel = level;
+    state.sheetQuery = "";
+    overlayRoot.classList.add("active");
+    dialWrap.style.display = "none";
+    setSpatialZone("sidebar", "New Workspace sheet", true);
+    renderNewSheet();
+  }
+
+  function renderNewSheet() {
+    const q = state.sheetQuery.trim().toLowerCase();
+    const openMap = openWorkspacesByPath();
+    const matchedRepos = state.hopStatus === "ready"
+      ? state.repos.filter(r => !q || r.name.toLowerCase().includes(q) || r.group.toLowerCase().includes(q) || r.path.toLowerCase().includes(q))
+      : [];
+
+    const scanBanner = state.hopStatus === "unconfigured" ? `
+      <div class="scan-box" style="margin-top:4px;">
+        <div class="stitle">No <code>hop.yaml</code> yet — scan to list all your repos here</div>
+        <div class="sdesc">Runs <code>hop add -r &lt;dir&gt;</code> once and populates this sheet immediately.</div>
+        <div class="scan-row">
+          <input type="text" id="sheetScanInput" value="${state.scanDir}" aria-label="Directory to scan">
+          <button type="button" class="btn-primary" id="sheetScanBtn">${state.scanning ? "Scanning…" : "Scan with hop"}</button>
+        </div>
+      </div>` : "";
+
+    const hopListHtml = state.hopStatus === "ready" ? `
+      <div class="sheet-sec-lbl">Repos via hop (${matchedRepos.length})</div>
+      <div class="sheet-list" id="sheetHopList">
+        ${matchedRepos.map((r, i) => {
+          const openList = openMap.get(r.path) || [];
+          const nextName = uniqueWorkspaceName(r.name);
+          return `<button type="button" class="pane-item ${i === 0 ? "selected" : ""}" data-sheet-repo="${r.name}">
+            <span class="glyph">◫</span>
+            <span class="meta">
+              <span class="name">${r.name}${openList.length ? ` <span style="color:var(--tm);font-weight:400;">→ ${nextName}</span>` : ""}</span>
+              <span class="path">${r.path}</span>
+            </span>
+            <span class="right">
+              <span class="pill grp">${r.group}</span>
+              ${openList.length ? `<span class="pill open">${openList.length} open</span>` : r.cloned ? "" : `<span class="pill uncloned">not cloned</span>`}
+            </span>
+          </button>`;
+        }).join("") || `<div style="font-size:11px;color:var(--tm);padding:6px;">No matching hop repos — press Enter to use raw path.</div>`}
+      </div>` : "";
+
+    modalCenter.innerHTML = `
+      <div class="launcher-card narrow" role="dialog" aria-modal="true" aria-label="New Workspace">
+        <div class="lc-head">
+          <div class="lc-title">New ${state.sheetLevel} <span class="badge">Tap ⌘N</span></div>
+          <div class="sheet-levels">
+            ${["tab","group","workspace"].map(l => `<button type="button" data-lvl="${l}" class="${state.sheetLevel===l?"on":""}">${l[0].toUpperCase()+l.slice(1)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="sheet-body">
+          <input type="text" class="sheet-input" id="sheetInput" value="${state.sheetQuery}" placeholder="${state.hopStatus === "ready" ? "Type a hop repo name (e.g. fab, gig, loom) or folder path…" : "Folder path (e.g. ~/code/my-project)…"}">
+          ${hopListHtml}
+          ${scanBanner}
+        </div>
+        <div class="lc-foot">
+          <span><kbd>Tab</kbd> level · <kbd>Enter</kbd> create (${state.sheetLevel}) · <kbd>Esc</kbd> close</span>
+          <button type="button" class="btn-ghost" id="switchToHoldBtn">Switch to Hold Launcher ◫</button>
+        </div>
+      </div>`;
+
+    const inp = document.getElementById("sheetInput");
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+    inp.addEventListener("input", () => {
+      state.sheetQuery = inp.value;
+      renderNewSheet();
+    });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const lvls = ["tab", "group", "workspace"];
+        state.sheetLevel = lvls[(lvls.indexOf(state.sheetLevel) + (e.shiftKey ? 2 : 1)) % 3];
+        renderNewSheet();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (matchedRepos.length > 0) launchHopRepo(matchedRepos[0], false);
+        else if (state.sheetQuery.trim()) {
+          createMockWorkspace(state.sheetQuery.trim().split("/").pop(), state.sheetQuery.trim());
+        }
+      }
+    });
+    modalCenter.querySelectorAll("[data-lvl]").forEach(b => b.addEventListener("click", () => {
+      state.sheetLevel = b.dataset.lvl;
+      renderNewSheet();
+    }));
+    modalCenter.querySelectorAll("[data-sheet-repo]").forEach(b => b.addEventListener("click", () => {
+      const repo = state.repos.find(r => r.name === b.dataset.sheetRepo);
+      if (repo) launchHopRepo(repo, false);
+    }));
+    const scanBtn = document.getElementById("sheetScanBtn");
+    if (scanBtn) {
+      scanBtn.addEventListener("click", () => {
+        const dir = document.getElementById("sheetScanInput").value.trim() || "~/code";
+        runOneClickScan(dir);
+      });
+    }
+    document.getElementById("switchToHoldBtn").addEventListener("click", () => openBloomedN());
+  }
+
+  // ---- Hold ⌘N (700ms): Design 2 Group-by-Group hop + Containers Launcher ----
+  function openBloomedN() {
+    stopHoldRaf();
+    state.mode = "bloomed-n";
+    state.filter = "";
+    state.itemIdx = 0;
+    if (state.hopStatus === "ready") state.railKey = "sahil87";
+    else if (state.hopStatus === "unconfigured") state.railKey = "__setup";
+    else state.railKey = "__containers";
+
+    overlayRoot.classList.add("active");
+    dialWrap.style.display = "none";
+    renderBloomedN(true);
+  }
+
+  function currentPaneItems() {
+    const q = state.filter.trim().toLowerCase();
+    if (q) {
+      const matches = [];
+      for (const c of CONTAINERS) {
+        if (c.name.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)) {
+          matches.push({ kind: "container", data: c });
+        }
+      }
+      if (state.hopStatus === "ready") {
+        for (const r of state.repos) {
+          if (r.name.toLowerCase().includes(q) || r.group.toLowerCase().includes(q) || r.path.toLowerCase().includes(q)) {
+            matches.push({ kind: "repo", data: r });
+          }
+        }
+      }
+      return matches;
+    }
+    if (state.railKey === "__containers") {
+      return CONTAINERS.map(c => ({ kind: "container", data: c }));
+    }
+    if (state.railKey === "__setup") {
+      return [];
+    }
+    return state.repos.filter(r => r.group === state.railKey).map(r => ({ kind: "repo", data: r }));
+  }
+
+  function updateSpatialForSelection(items) {
+    const sel = items[state.itemIdx];
+    if (!sel) {
+      setSpatialZone("sidebar", state.railKey === "__setup" ? "Setup hop.yaml" : "Workspace & Containers", true);
+      return;
+    }
+    if (sel.kind === "container") {
+      const c = sel.data;
+      if (c.spatial === "group") setSpatialZone("group", `New Group in ${state.activeWs}`, true);
+      else if (c.spatial === "app-window") setSpatialZone("app-window", "Duplicate App Window", true);
+      else if (c.spatial === "new-ws") setSpatialZone("new-ws", `+ ${c.name}`, true);
+      else setSpatialZone("sidebar", "Workspace · NewSheet", true);
+      return;
+    }
+    const r = sel.data;
+    const nextName = uniqueWorkspaceName(r.name);
+    if (!r.cloned) setSpatialZone("new-ws", `Clone & Create: ${nextName}`, true);
+    else setSpatialZone("new-ws", `+ Workspace: ${nextName} (${BOOT_MODES[state.bootIdx]})`, true);
+  }
+
+  function renderBloomedN(focusSearch = false) {
+    const items = currentPaneItems();
+    if (state.itemIdx >= items.length) state.itemIdx = Math.max(0, items.length - 1);
+    updateSpatialForSelection(items);
+
+    const openMap = openWorkspacesByPath();
+    const groups = hopGroups();
+    const singlePane = state.hopStatus === "missing";
+
+    const railHtml = singlePane ? "" : `
+      <div class="lc-rail" role="tablist" aria-label="Workspace categories">
+        <button type="button" class="rail-item ${state.railKey === "__containers" && !state.filter ? "active" : ""}" data-rail="__containers">
+          <span>★ Containers</span><span class="cnt">${CONTAINERS.length}</span>
+        </button>
+        <div class="rail-sep"></div>
+        ${state.hopStatus === "ready"
+          ? groups.map(g => `
+            <button type="button" class="rail-item ${state.railKey === g.key && !state.filter ? "active" : ""}" data-rail="${g.key}">
+              <span>◫ ${g.label}</span><span class="cnt">${g.count}</span>
+            </button>`).join("")
+          : `<button type="button" class="rail-item ${state.railKey === "__setup" ? "active" : ""}" data-rail="__setup">
+              <span>⚡ Setup hop</span><span class="cnt">scan</span>
+            </button>`}
+      </div>`;
+
+    let paneHtml = "";
+    if (state.railKey === "__setup" && !state.filter && state.hopStatus === "unconfigured") {
+      paneHtml = `
+        <div class="scan-box">
+          <div class="stitle">Set up <code>~/.config/hop/hop.yaml</code> in one click</div>
+          <div class="sdesc"><code>hop</code> is installed, but no repos are registered yet. Scanning runs <code>hop add -r &lt;dir&gt;</code> and fills this launcher with your repo groups immediately.</div>
+          <div class="scan-row">
+            <input type="text" id="bloomScanInput" value="${state.scanDir}" aria-label="Directory to scan">
+            <button type="button" class="btn-primary" id="bloomScanBtn">${state.scanning ? "Scanning…" : "Scan with hop"}</button>
+          </div>
+          <div class="sdesc" style="font-size:10px;color:var(--tm);">You can still use <b>★ Containers</b> on the left without configuring hop.</div>
+        </div>`;
+    } else if (items.length === 0) {
+      paneHtml = `<div style="padding:18px;text-align:center;color:var(--tm);font-size:11.5px;">No matches for "${state.filter}". Press <kbd>Esc</kbd> to clear.</div>`;
+    } else {
+      paneHtml = items.map((item, idx) => {
+        const sel = idx === state.itemIdx;
+        const quickKey = idx < 9 ? `<kbd>${idx + 1}</kbd>` : "";
+        if (item.kind === "container") {
+          const c = item.data;
+          return `<button type="button" class="pane-item ${sel ? "selected" : ""}" data-idx="${idx}">
+            <span class="glyph">${c.glyph}</span>
+            <span class="meta">
+              <span class="name">${c.name}</span>
+              <span class="path">${c.sub}</span>
+            </span>
+            <span class="right">${quickKey}</span>
+          </button>`;
+        }
+        const r = item.data;
+        const openList = openMap.get(r.path) || [];
+        const nextName = uniqueWorkspaceName(r.name);
+        const statusPill = !r.cloned
+          ? `<span class="pill uncloned">not cloned · clone</span>`
+          : openList.length > 0
+            ? `<span class="pill open">${openList.length} open</span><span class="pill">→ ${nextName}</span>`
+            : `<span class="pill">+ ${BOOT_MODES[state.bootIdx].toLowerCase()}</span>`;
+        return `<div class="pane-item ${sel ? "selected" : ""}" role="button" tabindex="-1" data-idx="${idx}">
+          <span class="glyph">${!r.cloned ? "⇣" : "◫"}</span>
+          <span class="meta">
+            <span class="name">${r.name}</span>
+            <span class="path">${r.path}</span>
+          </span>
+          <span class="right">
+            ${state.filter ? `<span class="pill grp">${r.group}</span>` : ""}
+            ${statusPill}
+            ${openList.length > 0 ? `<button type="button" class="btn-ghost" data-jump-ws="${openList[0]}" title="Jump to ${openList[0]} (⇧Enter)" style="padding:2px 6px;font-size:9.5px;">Jump ↗</button>` : ""}
+            ${quickKey}
+          </span>
+        </div>`;
+      }).join("");
+    }
+
+    modalCenter.innerHTML = `
+      <div class="launcher-card ${singlePane ? "narrow" : ""}" role="dialog" aria-modal="true" aria-label="New Workspace and Containers">
+        <div class="lc-head">
+          <div class="lc-title">
+            <span>◫ New Workspace &amp; Containers</span>
+            ${state.hopStatus === "ready" ? `<span class="badge proposed">hop · ${state.repos.length} repos</span>` : ""}
+          </div>
+          <button type="button" class="boot-pill" id="bootModeBtn" title="Cycle workspace boot mode (Tab)">
+            <kbd>Tab</kbd>
+            ${BOOT_MODES.map((m, i) => `<span class="${i === state.bootIdx ? "on" : ""}">${m}</span>`).join("<span>/</span>")}
+          </button>
+        </div>
+        ${state.hopStatus !== "missing" ? `
+        <div class="lc-search">
+          <span style="color:var(--tm)">/</span>
+          <input type="text" id="bloomFilterInput" value="${state.filter}" placeholder="Filter all hop repos or containers… (or use ↑↓←→)">
+          ${state.filter ? `<button type="button" class="btn-ghost" id="clearFilterBtn" style="padding:2px 6px;font-size:10px;">Clear</button>` : ""}
+        </div>` : ""}
+        <div class="lc-split ${singlePane ? "single" : ""}">
+          ${railHtml}
+          <div class="lc-pane" id="bloomPane">${paneHtml}</div>
+        </div>
+        <div class="lc-foot">
+          <span><kbd>↑↓</kbd> pick · <kbd>←→</kbd> groups · <kbd>Enter</kbd> create workspace · <kbd>⇧Enter</kbd> jump if open · <kbd>1–9</kbd> quick</span>
+          <span><kbd>Tab</kbd> boot mode · <kbd>Esc</kbd> dismiss</span>
+        </div>
+      </div>`;
+
+    document.getElementById("bootModeBtn").addEventListener("click", () => {
+      state.bootIdx = (state.bootIdx + 1) % BOOT_MODES.length;
+      renderBloomedN(false);
+    });
+
+    const filterInp = document.getElementById("bloomFilterInput");
+    if (filterInp) {
+      if (focusSearch) filterInp.focus();
+      filterInp.setSelectionRange(filterInp.value.length, filterInp.value.length);
+      filterInp.addEventListener("input", () => {
+        state.filter = filterInp.value;
+        state.itemIdx = 0;
+        renderBloomedN(true);
+      });
+    }
+    const clearBtn = document.getElementById("clearFilterBtn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => { state.filter = ""; state.itemIdx = 0; renderBloomedN(true); });
+    }
+
+    modalCenter.querySelectorAll("[data-rail]").forEach(b => {
+      b.addEventListener("click", () => {
+        state.filter = "";
+        state.railKey = b.dataset.rail;
+        state.itemIdx = 0;
+        renderBloomedN(false);
+      });
+    });
+
+    modalCenter.querySelectorAll("[data-idx]").forEach(b => {
+      const idx = Number(b.dataset.idx);
+      b.addEventListener("mouseenter", () => {
+        if (state.itemIdx !== idx) {
+          state.itemIdx = idx;
+          modalCenter.querySelectorAll("[data-idx]").forEach((el, i) => el.classList.toggle("selected", i === idx));
+          updateSpatialForSelection(items);
+        }
+      });
+      b.addEventListener("click", (e) => {
+        if (e.target.closest("[data-jump-ws]")) return;
+        executeBloomedNItem(items[idx], e.shiftKey);
+      });
+    });
+
+    modalCenter.querySelectorAll("[data-jump-ws]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToWorkspace(btn.dataset.jumpWs);
+      });
+    });
+
+    const scanBtn = document.getElementById("bloomScanBtn");
+    if (scanBtn) {
+      scanBtn.addEventListener("click", () => {
+        const dir = document.getElementById("bloomScanInput").value.trim() || "~/code";
+        runOneClickScan(dir);
+      });
+    }
+  }
+
+  function executeBloomedNItem(item, shiftKey) {
+    if (!item) return;
+    if (item.kind === "container") {
+      const id = item.data.id;
+      if (id === "open-sheet") { openNewSheet("workspace"); return; }
+      dismissOverlay();
+      if (id === "new-group") {
+        const ws = state.workspaces.find(w => w.name === state.activeWs);
+        const gname = `group-${ws.groups.length + 1}`;
+        ws.groups.push({ name: gname, tabs: ["shell"] });
+        state.activeTab = "shell";
+        activeTabTitle.textContent = "shell";
+        renderSidebar();
+        toast(`Created group "${gname}" in ${ws.name}`);
+        logEvent(`⌘N → New Group "${gname}" in ${ws.name}`);
+      } else if (id === "ws-here") {
+        createMockWorkspace(`${state.activeWs}-${state.workspaces.length + 1}`, `~/code/sahil87/${state.activeWs}`, "Shell");
+      } else if (id === "ws-operator") {
+        createMockWorkspace(`${state.activeWs}-ops`, `~/code/sahil87/${state.activeWs}`, "Operator");
+      } else if (id === "new-app-win") {
+        toast("Opened duplicate HexoKit desktop window (shell:new-window)");
+        logEvent("⌘N → New App Window (duplicate Electron view)");
+      }
+      return;
+    }
+    launchHopRepo(item.data, shiftKey);
+  }
+
+  function jumpToWorkspace(wsName) {
+    const ws = state.workspaces.find(w => w.name === wsName);
+    if (!ws) return;
+    dismissOverlay();
+    state.activeWs = ws.name;
+    state.activeTab = ws.groups[0].tabs[0];
+    activeTabTitle.textContent = state.activeTab;
+    renderSidebar();
+    renderStage();
+    toast(`Jumped to workspace "${ws.name}"`);
+    logEvent(`⌘N (Jump) → switched to existing workspace "${ws.name}"`);
+  }
+
+  function launchHopRepo(repo, shiftKey) {
+    const openList = openWorkspacesByPath().get(repo.path) || [];
+    const boot = BOOT_MODES[state.bootIdx];
+
+    if (shiftKey && openList.length > 0) {
+      jumpToWorkspace(openList[0]);
+      return;
+    }
+
+    dismissOverlay();
+    const targetName = uniqueWorkspaceName(repo.name);
+    if (!repo.cloned) {
+      toast(`Running hop clone ${repo.name} → ${repo.path}…`, "amber");
+      logEvent(`POST /api/hop/clone {"name":"${repo.name}"} → cloning…`);
+      setTimeout(() => {
+        repo.cloned = true;
+        createMockWorkspace(targetName, repo.path, boot);
+        renderHostOverview();
+      }, 650);
+      return;
+    }
+    createMockWorkspace(targetName, repo.path, boot);
+  }
+
+  function createMockWorkspace(name, path, boot = BOOT_MODES[state.bootIdx]) {
+    const colors = ["#c084fc", "#f59e0b", "#38bdf8", "#f472b6", "#22c55e"];
+    const firstTab = boot === "Operator" ? "operator" : boot === "Agent" ? "claude" : "shell";
+    state.workspaces.push({
+      name,
+      color: colors[state.workspaces.length % colors.length],
+      path,
+      groups: [{ name: "main", tabs: [firstTab] }],
+    });
+    state.activeWs = name;
+    state.activeTab = firstTab;
+    activeTabTitle.textContent = firstTab;
+    renderSidebar();
+    renderStage();
+    renderHostOverview();
+    toast(`Created workspace "${name}" (${boot}) at ${path}`);
+    logEvent(`Created workspace "${name}" at ${path} [boot=${boot}]`);
+  }
+
+  function runOneClickScan(dir) {
+    if (state.scanning) return;
+    state.scanDir = dir;
+    state.scanning = true;
+    toast(`Running hop add -r ${dir}…`, "amber");
+    logEvent(`POST /api/hop/scan {"dir":"${dir}"}…`);
+    if (state.mode === "sheet-n") renderNewSheet();
+    if (state.mode === "bloomed-n") renderBloomedN(false);
+
+    setTimeout(() => {
+      state.scanning = false;
+      setHopStatus("ready");
+      toast(`hop scan complete — registered 23 repos across 4 groups`);
+      logEvent(`hop add -r ${dir} → 23 repos ready in ~/.config/hop/hop.yaml`);
+      if (state.mode === "sheet-n") renderNewSheet();
+      else if (state.mode === "bloomed-n") {
+        state.railKey = "sahil87";
+        state.itemIdx = 0;
+        renderBloomedN(true);
+      }
+    }, 650);
+  }
+
+  // ---- Shipped ⌘T / ⌘D 2×3 recap modal ----
+  const TD_OPTS = [
+    { col: 0, row: 0, k: "1", g: ">_", t: "Start new terminal", s: "Blank shell in this folder" },
+    { col: 0, row: 1, k: "2", g: "✦", t: "Start new agent", s: "Default agent in this folder" },
+    { col: 0, row: 2, k: "3", g: "⑂", t: "Fork new agent", s: "Branch current conversation here" },
+    { col: 1, row: 0, k: "4", g: ">_", t: "Start new terminal", s: "Fresh worktree + shell" },
+    { col: 1, row: 1, k: "5", g: "✦", t: "Start new agent", s: "Fresh worktree + default agent" },
+    { col: 1, row: 2, k: "6", g: "⑂", t: "Fork new agent", s: "Fresh worktree + branched chat" },
+  ];
+
+  function openBloomedTD(dest) {
+    stopHoldRaf();
+    state.mode = "bloomed-td";
+    state.tdDest = dest;
+    state.tdCol = 0;
+    state.tdRow = 0;
+    overlayRoot.classList.add("active");
+    dialWrap.style.display = "none";
+    renderBloomedTD();
+  }
+
+  function renderBloomedTD() {
+    setSpatialZone(state.tdDest === "split" ? "split-right" : "stage", state.tdDest === "split" ? "Split · Right half" : "New Tab · dev", true);
+    modalCenter.innerHTML = `
+      <div class="launcher-card narrow" role="dialog" aria-modal="true" aria-label="Tab Launcher">
+        <div class="lc-head">
+          <div class="lc-title">${state.tdDest === "split" ? "Split View — New Tab" : "New Tab"} <span class="badge shipped">Shipped #1361</span></div>
+          <button type="button" class="boot-pill" id="tdDestBtn">
+            <kbd>Tab</kbd>
+            <span class="${state.tdDest === "tab" ? "on" : ""}">New Tab</span><span>/</span><span class="${state.tdDest === "split" ? "on" : ""}">Split (Right)</span>
+          </button>
+        </div>
+        <div class="matrix-2x3">
+          ${[0, 1].map(col => `
+            <div class="m-col">
+              <div class="m-col-hdr">${col === 0 ? "This directory" : "New worktree"}</div>
+              ${TD_OPTS.filter(o => o.col === col).map(o => `
+                <button type="button" class="pane-item ${state.tdCol === o.col && state.tdRow === o.row ? "selected" : ""}" data-td="${o.k}">
+                  <span class="glyph">${o.g}</span>
+                  <span class="meta"><span class="name">${o.t}</span><span class="path">${o.s}</span></span>
+                  <kbd>${o.k}</kbd>
+                </button>`).join("")}
+            </div>`).join("")}
+        </div>
+        <div class="lc-foot">
+          <span><kbd>↑↓←→</kbd> select · <kbd>Enter</kbd> launch · <kbd>1–6</kbd> quick</span>
+          <span><kbd>Tab</kbd> tab/split · <kbd>Esc</kbd> dismiss</span>
+        </div>
+      </div>`;
+
+    document.getElementById("tdDestBtn").addEventListener("click", () => {
+      state.tdDest = state.tdDest === "tab" ? "split" : "tab";
+      renderBloomedTD();
+    });
+    modalCenter.querySelectorAll("[data-td]").forEach(b => {
+      b.addEventListener("click", () => {
+        const opt = TD_OPTS.find(o => o.k === b.dataset.td);
+        dismissOverlay();
+        if (state.tdDest === "split") { state.splitOpen = true; renderStage(); }
+        toast(`${state.tdDest === "split" ? "Split" : "New tab"}: ${opt.t}${opt.col === 1 ? " (new worktree)" : ""}`);
+        logEvent(`⌘${state.tdDest === "split" ? "D" : "T"} → ${opt.t}${opt.col === 1 ? " in new worktree" : ""}`);
+      });
+    });
+  }
+
+  // ---- Global keyboard wiring inside playground & active overlays ----
+  window.addEventListener("keydown", (e) => {
+    const activeTag = document.activeElement?.tagName;
+    const inText = activeTag === "INPUT" || activeTag === "TEXTAREA";
+
+    if (state.mode === "holding") {
+      if (e.key === "Escape") { e.preventDefault(); dismissOverlay(); logEvent("Hold cancelled via Esc"); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        e.preventDefault();
+        if (state.trigger === "n") openBloomedN();
+        else openBloomedTD(state.trigger === "d" ? "split" : "tab");
+      }
+      return;
+    }
+
+    if (state.mode === "sheet-n") {
+      if (e.key === "Escape") { e.preventDefault(); dismissOverlay(); }
+      return;
+    }
+
+    if (state.mode === "bloomed-n") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (state.filter) { state.filter = ""; state.itemIdx = 0; renderBloomedN(true); }
+        else dismissOverlay();
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        state.bootIdx = (state.bootIdx + 1) % BOOT_MODES.length;
+        renderBloomedN(false);
+        return;
+      }
+      const items = currentPaneItems();
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (items.length) { state.itemIdx = (state.itemIdx + 1) % items.length; renderBloomedN(false); }
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (items.length) { state.itemIdx = (state.itemIdx - 1 + items.length) % items.length; renderBloomedN(false); }
+        return;
+      }
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !inText && state.hopStatus !== "missing") {
+        e.preventDefault();
+        const keys = state.hopStatus === "ready"
+          ? ["__containers", ...hopGroups().map(g => g.key)]
+          : ["__containers", "__setup"];
+        const cur = keys.indexOf(state.railKey);
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        state.railKey = keys[(cur + dir + keys.length) % keys.length];
+        state.itemIdx = 0;
+        renderBloomedN(false);
+        return;
+      }
+      if (e.key === "Enter" && items[state.itemIdx]) {
+        e.preventDefault();
+        executeBloomedNItem(items[state.itemIdx], e.shiftKey);
+        return;
+      }
+      if (!inText && e.key >= "1" && e.key <= "9") {
+        const idx = Number(e.key) - 1;
+        if (items[idx]) { e.preventDefault(); executeBloomedNItem(items[idx], e.shiftKey); }
+        return;
+      }
+      return;
+    }
+
+    if (state.mode === "bloomed-td") {
+      if (e.key === "Escape") { e.preventDefault(); dismissOverlay(); return; }
+      if (e.key === "Tab") { e.preventDefault(); state.tdDest = state.tdDest === "tab" ? "split" : "tab"; renderBloomedTD(); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); state.tdRow = (state.tdRow + 1) % 3; renderBloomedTD(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); state.tdRow = (state.tdRow + 2) % 3; renderBloomedTD(); return; }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); state.tdCol = state.tdCol === 0 ? 1 : 0; renderBloomedTD(); return; }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const opt = TD_OPTS.find(o => o.col === state.tdCol && o.row === state.tdRow);
+        dismissOverlay();
+        if (state.tdDest === "split") { state.splitOpen = true; renderStage(); }
+        toast(`${state.tdDest === "split" ? "Split" : "New tab"}: ${opt.t}`);
+        return;
+      }
+      if (e.key >= "1" && e.key <= "6") {
+        e.preventDefault();
+        const opt = TD_OPTS.find(o => o.k === e.key);
+        dismissOverlay();
+        if (state.tdDest === "split") { state.splitOpen = true; renderStage(); }
+        toast(`${state.tdDest === "split" ? "Split" : "New tab"}: ${opt.t}`);
+        return;
+      }
+      return;
+    }
+
+    // Idle state: listen for n / t / d when appShell has focus
+    if (document.activeElement === appShell && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "n" || k === "t" || k === "d") {
+        e.preventDefault();
+        startHold(k);
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (state.mode === "arming" || state.mode === "holding") {
+      const k = e.key.toLowerCase();
+      if (k === state.trigger || e.key === "Meta" || e.key === "Control") {
+        releaseHold();
+      }
+    }
+  });
+  window.addEventListener("blur", () => releaseHold());
+  overlayScrim.addEventListener("click", () => {
+    if (state.mode !== "holding") dismissOverlay();
+  });
+
+  // Pointer press-and-hold helper for buttons
+  function bindHoldButton(id, trigger, scrollIntoView = false) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (scrollIntoView) appShell.scrollIntoView({ behavior: "smooth", block: "center" });
+      startHold(trigger);
+    });
+    const end = () => releaseHold();
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("pointerleave", () => {
+      if (state.mode === "arming" || state.mode === "holding") releaseHold();
+    });
+  }
+
+  bindHoldButton("btnHoldN", "n");
+  bindHoldButton("btnHoldT", "t");
+  bindHoldButton("btnHoldD", "d");
+  bindHoldButton("demoCmdN", "n", true);
+  bindHoldButton("demoCmdT", "t", true);
+  bindHoldButton("demoCmdD", "d", true);
+
+  document.getElementById("btnTapN").addEventListener("click", () => openNewSheet("workspace"));
+  document.getElementById("btnBloomN").addEventListener("click", () => openBloomedN());
+  document.getElementById("resetPlayground").addEventListener("click", () => {
+    dismissOverlay();
+    state.repos = HOP_REPOS_INITIAL.map(r => ({ ...r }));
+    state.workspaces = [
+      { name: "hexokit", color: "#22c55e", path: "~/code/sahil87/hexokit", groups: [{ name: "dev", tabs: ["sunny-merlin", "pr-checks"] }] },
+      { name: "loom", color: "#60a5fa", path: "~/code/wvrdz/loom", groups: [{ name: "main", tabs: ["api-server"] }] },
+    ];
+    state.activeWs = "hexokit";
+    state.activeTab = "sunny-merlin";
+    state.splitOpen = false;
+    activeTabTitle.textContent = "sunny-merlin";
+    renderSidebar();
+    renderStage();
+    renderHostOverview();
+    logEvent("Playground reset");
+  });
+
+  // Top toolbar controls
+  function setHopStatus(status) {
+    state.hopStatus = status;
+    document.querySelectorAll("[data-hop]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hop === status)));
+    renderSidebar();
+    renderStage();
+    renderHostOverview();
+    if (state.mode === "sheet-n") renderNewSheet();
+    if (state.mode === "bloomed-n") {
+      state.railKey = status === "ready" ? "sahil87" : status === "unconfigured" ? "__setup" : "__containers";
+      state.itemIdx = 0;
+      renderBloomedN(false);
+    }
+  }
+
+  document.querySelectorAll("[data-hop]").forEach(b => b.addEventListener("click", () => setHopStatus(b.dataset.hop)));
+  document.querySelectorAll("[data-hold]").forEach(b => b.addEventListener("click", () => {
+    state.holdMs = Number(b.dataset.hold);
+    document.querySelectorAll("[data-hold]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    logEvent(`Hold duration set to ${(state.holdMs / 1000).toFixed(1)}s`);
+  }));
+
+  const themeBtn = document.getElementById("themeBtn");
+  themeBtn.addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    themeBtn.textContent = `Theme: ${next[0].toUpperCase() + next.slice(1)}`;
+  });
+
+  // Initial paint
+  renderSidebar();
+  renderStage();
+  renderHostOverview();
+})();
+</script>
+</body>
+</html>

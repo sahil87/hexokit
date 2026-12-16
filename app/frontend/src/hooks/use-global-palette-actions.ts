@@ -19,7 +19,7 @@ import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { buildStatusBarToggleAction } from "@/lib/palette/view";
 import { useToast } from "@/components/toast";
-import { deleteCron, getCron, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, type CronEntry } from "@/api/client";
+import { cloneHopRepo, createServer, deleteCron, getCron, getHopRepos, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, scanHopRepos, type CronEntry, type HopReposResponse } from "@/api/client";
 import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
@@ -45,6 +45,7 @@ import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { buildOpenAIMCPActions } from "@/lib/palette/openai-mcp";
 import { buildRemoteActions } from "@/lib/palette/remote";
 import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
+import { nextWorkspaceNameForRepo, requestWorkspaceLauncher } from "@/lib/workspace-launcher";
 
 /**
  * Layout-level global palette groups (260811-239r) — built ONCE for the single
@@ -102,7 +103,22 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   } = useSettingsDialog();
   const { addToast } = useToast();
   const { openNewSheet } = useNewSheet();
+  const { servers: sessionServers, refreshServers, markServerPending } = useSessionContext();
   const { byAction: bindingByAction, host: bindingHost } = useKeybindings();
+  const [hopData, setHopData] = useState<HopReposResponse>({ status: "missing", repos: [] });
+
+  useEffect(() => {
+    if (typeof getHopRepos !== "function") return;
+    let cancelled = false;
+    void getHopRepos()
+      .then((res) => {
+        if (!cancelled) setHopData(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [paletteOpen]);
 
   // Walk matches deepest-first for route params — the same walk
   // `useTopBarMode` does (param names are unique across the route tree, so
@@ -887,6 +903,97 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [openNewSheet],
   );
 
+  const workspaceLauncherEntry: PaletteAction = useMemo(
+    () => ({
+      id: "workspace-launcher-open",
+      label: "Workspace: New Launcher",
+      description: "hop repos & containers",
+      onSelect: () => requestWorkspaceLauncher(),
+    }),
+    [],
+  );
+
+  const hopActions: PaletteAction[] = useMemo(() => {
+    if (hopData.status === "missing") return [];
+    const actions: PaletteAction[] = [];
+    const existingServerNames = sessionServers.map((s) => s.name);
+
+    if (hopData.status === "ready") {
+      actions.push({
+        id: "hop-open-repo",
+        label: "Hop: Open Repo…",
+        subList: {
+          placeholder: "Pick a hop repo — Enter creates a new workspace",
+          rows: async () => {
+            const res = typeof getHopRepos === "function" ? await getHopRepos() : hopData;
+            return res.repos.map((repo) => ({
+              id: `hop-repo-${repo.name}`,
+              label: repo.name,
+              description: `${repo.group}${repo.cloned ? "" : " · not cloned"}`,
+              onSelect: () => {
+                const targetName = nextWorkspaceNameForRepo(repo, existingServerNames);
+                const launch = () => {
+                  markServerPending(targetName);
+                  void navigate({ to: "/$server", params: { server: targetName } });
+                  void createServer(targetName, repo.path)
+                    .then(() => {
+                      refreshServers();
+                    })
+                    .catch((err: unknown) => {
+                      markServerPending("");
+                      addToast(
+                        err instanceof Error ? err.message : "Failed to create workspace",
+                        "error",
+                      );
+                    });
+                };
+                if (!repo.cloned) {
+                  addToast(`Cloning ${repo.name} via hop…`);
+                  void cloneHopRepo(repo.name)
+                    .then(() => {
+                      launch();
+                    })
+                    .catch((err: unknown) => {
+                      addToast(
+                        err instanceof Error ? err.message : "Failed to clone repository",
+                        "error",
+                      );
+                    });
+                  return;
+                }
+                launch();
+              },
+            }));
+          },
+        },
+        onSelect: () => {},
+      });
+    }
+
+    actions.push({
+      id: "hop-scan-repos",
+      label: "Hop: Scan Repos…",
+      description: hopData.status === "unconfigured" ? "set up hop.yaml" : "re-scan ~/code",
+      onSelect: () => {
+        if (hopData.status === "unconfigured") {
+          requestWorkspaceLauncher("__setup");
+          return;
+        }
+        addToast("Scanning ~/code with hop…");
+        void scanHopRepos("~/code")
+          .then((res) => {
+            setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
+            addToast(`Registered ${res.repos.length} repos with hop`);
+          })
+          .catch((err: unknown) => {
+            addToast(err instanceof Error ? err.message : "Failed to run hop scan", "error");
+          });
+      },
+    });
+
+    return actions;
+  }, [hopData, sessionServers, markServerPending, navigate, refreshServers, addToast]);
+
   return useMemo(
     () =>
       // Every registered action with a palette entry renders its EFFECTIVE
@@ -894,10 +1001,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, ...noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...remoteActions, ...panelActions, ...(statusBarToggleEntry ? [statusBarToggleEntry] : []), ...cronActions, ...sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && openOperatorsBoardEntry ? [openOperatorsBoardEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, telemetryDetailsAction, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, ...noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...remoteActions, ...panelActions, ...(statusBarToggleEntry ? [statusBarToggleEntry] : []), ...cronActions, ...sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && openOperatorsBoardEntry ? [openOperatorsBoardEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, telemetryDetailsAction, ...workspaceHeaderActions, createServerEntry, workspaceLauncherEntry, ...hopActions, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, remoteActions, panelActions, statusBarToggleEntry, cronActions, sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, openOperatorsBoardEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, telemetryDetailsAction, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, remoteActions, panelActions, statusBarToggleEntry, cronActions, sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, openOperatorsBoardEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, telemetryDetailsAction, workspaceHeaderActions, createServerEntry, workspaceLauncherEntry, hopActions, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

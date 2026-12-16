@@ -1,3 +1,4 @@
+import type { HopRepo } from "@/api/client";
 import { abbreviateHomePath } from "@/lib/format";
 import { MAX_NAME_LENGTH, MAX_SERVER_NAME_LENGTH, deriveNameFromPath, toSafeServerName, uniqueName } from "@/lib/names";
 import type { ProjectSession, WindowInfo } from "@/types";
@@ -112,12 +113,16 @@ export type FolderRow = {
   /** `~`-abbreviated; becomes the field value when picked. */
   path: string;
   branch?: string;
-  /** Right-aligned secondary text (`active tab`, `2 tabs open`). */
+  /** Right-aligned secondary text (`active tab`, `2 tabs open`, `1 open`, `not cloned`). */
   meta?: string;
+  /** hop group pill when sourced from `hop`. */
+  group?: string;
+  /** True when the hop repo has no `.git` directory on disk yet. */
+  uncloned?: boolean;
 };
 
 export type FolderSection = {
-  key: "current" | "worktrees" | "elsewhere";
+  key: "current" | "worktrees" | "elsewhere" | "hop";
   title: string;
   rows: FolderRow[];
 };
@@ -138,6 +143,10 @@ export function buildFolderSections(input: {
   tabCounts: Map<string, number>;
   /** Branch lookup for "Open elsewhere" rows. */
   branchByFolder?: Map<string, string>;
+  /** Optional `hop` repos when `hop` is ready. */
+  hopRepos?: readonly HopRepo[];
+  /** Live workspace names keyed by normalized repo path. */
+  openWorkspacesByRepoPath?: ReadonlyMap<string, string[]>;
 }): FolderSection[] {
   const sections: FolderSection[] = [];
   const listed = new Set<string>();
@@ -173,7 +182,43 @@ export function buildFolderSections(input: {
   if (elsewhereRows.length > 0) {
     sections.push({ key: "elsewhere", title: "Open elsewhere", rows: elsewhereRows });
   }
+
+  if (input.hopRepos && input.hopRepos.length > 0) {
+    const hopRows: FolderRow[] = [];
+    for (const r of input.hopRepos) {
+      const path = normalizeFolder(r.path);
+      if (!path || listed.has(path)) continue;
+      listed.add(path);
+      const openList = input.openWorkspacesByRepoPath?.get(path) ?? [];
+      const meta = !r.cloned
+        ? "not cloned"
+        : openList.length > 0
+          ? `${openList.length} open`
+          : undefined;
+      hopRows.push({
+        path,
+        group: r.group,
+        uncloned: !r.cloned,
+        meta,
+      });
+    }
+    if (hopRows.length > 0) {
+      sections.push({ key: "hop", title: "Repos (hop)", rows: hopRows });
+    }
+  }
   return sections;
+}
+
+/** Fuzzy/substring match across hop repos by name, group, or normalized path. */
+export function matchHopRepos(query: string, repos: readonly HopRepo[]): HopRepo[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return repos.filter(
+    (r) =>
+      r.name.toLowerCase().includes(q) ||
+      r.group.toLowerCase().includes(q) ||
+      normalizeFolder(r.path).toLowerCase().includes(q),
+  );
 }
 
 /** True when `value` names exactly one of the rows (so the list stays a list

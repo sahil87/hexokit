@@ -222,12 +222,12 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // claim is registered for ⌥⌘T — reservation is unverified for Safari/Firefox;
   // a reserved result would only disable the chord, never the action.
   // Win/Linux keeps ⇧Ctrl+N/T/W untouched (plain Ctrl belongs to the pane).
-  { actionId: "create-session", code: "KeyN", tier: "shifted", macCode: "KeyT", macTier: "optcmd", scope: "global", kind: "builtin", label: "New group", description: "holds related tabs", mapLabel: "new group" },
+  { actionId: "create-session", code: "", tier: "shifted", macCode: "KeyT", macTier: "optcmd", scope: "global", kind: "builtin", label: "New group", description: "holds related tabs", mapLabel: "new group" },
   { actionId: "create-window", code: "KeyT", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "New tab", description: "in the current group (hold for options)", mapLabel: "new tab", ignoreInputs: true },
   { actionId: "split-new-tab", code: "KeyD", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split new tab", description: "new tab in split view (hold for options)", mapLabel: "split tab", ignoreInputs: true },
   { actionId: "kill-window", code: "KeyW", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Close tab", description: "confirm flow", mapLabel: "close tab" },
   { actionId: "reopen-window", code: "", tier: "shifted", macCode: "KeyT", scope: "global", kind: "builtin", label: "Reopen closed tab", description: "fresh shell — same group, name, folder, layout and web tabs", mapLabel: "reopen tab" },
-  { actionId: "create-server", code: "", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "open the new workspace sheet", mapLabel: "new ws" },
+  { actionId: "create-server", code: "KeyN", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "workspace & hop repo launcher (hold for options)", mapLabel: "new ws", ignoreInputs: true },
   { actionId: "new-app-window", code: "", tier: "shifted", macCode: "KeyN", scope: "global", kind: "builtin", label: "New app window", description: "duplicate this desktop window", mapLabel: "new app" },
   { actionId: "close-app-window", code: "", tier: "shifted", macCode: "KeyW", scope: "global", kind: "builtin", label: "Close app window", description: "close this desktop window", mapLabel: "close app" },
   { actionId: "compose-toggle", code: "KeyE", tier: "shifted", macCode: "KeyI", macTier: "cmd", scope: "global", kind: "builtin", label: "Compose", description: "toggle the compose strip", mapLabel: "compose", ignoreInputs: true },

@@ -1,0 +1,58 @@
+id: yuey
+name: 261215-yuey-cmd-n-hop-workspace-launcher
+created: 2026-12-15T18:54:00Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 93.1
+        reversibility: 94.4
+        competence: 95.6
+        disambiguation: 95.6
+stage_metrics:
+    intake: {started_at: "2026-12-15T18:54:00Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T18:55:53Z", first_started_at: "2026-12-15T18:54:00Z", active_s: 91}
+    apply: {started_at: "2026-12-15T18:55:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:33:31Z", first_started_at: "2026-12-15T18:55:53Z", active_s: 2258}
+    review: {started_at: "2026-12-15T19:33:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:46:04Z", first_started_at: "2026-12-15T19:33:31Z", active_s: 753}
+    hydrate: {started_at: "2026-12-15T19:46:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:49:34Z", first_started_at: "2026-12-15T19:46:04Z", active_s: 210}
+    ship: {started_at: "2026-12-15T19:49:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:51:59Z", first_started_at: "2026-12-15T19:49:34Z", active_s: 145}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1428
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 7972
+    deleted: 120
+    net: 7852
+    excluding:
+        added: 5141
+        deleted: 102
+        net: 5039
+    tests:
+        added: 1366
+        deleted: 24
+        net: 1342
+    computed_at: "2026-12-15T19:51:59Z"
+    computed_at_stage: ship
+summary: Superpowered ⌘N tap-vs-hold workspace launcher and hop repo integration
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:51:59Z

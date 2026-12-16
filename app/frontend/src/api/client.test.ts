@@ -21,6 +21,10 @@ import {
   sendOperatorRequest,
   sendServerOperatorRequest,
   startOperator,
+  getHopRepos,
+  scanHopRepos,
+  addHopRepo,
+  cloneHopRepo,
   ApiError,
   type GigPresetWrite,
   fetchWindowHistory,
@@ -2674,5 +2678,103 @@ describe("exportWindowChat", () => {
     await expect(exportWindowChat("rk", "@5", "md")).rejects.toThrow(
       "no agent session for this window",
     );
+  });
+});
+
+describe("startOperator with dir option", () => {
+  it("posts { dir } when given an options object with dir", async () => {
+    const bodies: unknown[] = [];
+    mswServer.use(
+      http.post("/api/operator/start", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ windowId: "@7", server: "fab-kit" }, { status: 202 });
+      }),
+    );
+    await expect(startOperator("fab-kit", { dir: "/home/u/code/fab-kit" })).resolves.toEqual({
+      windowId: "@7",
+      server: "fab-kit",
+    });
+    expect(bodies).toEqual([{ dir: "/home/u/code/fab-kit" }]);
+  });
+});
+
+describe("hop API client", () => {
+  it("getHopRepos returns parsed repos and degrades to missing on 404/network error", async () => {
+    mswServer.use(
+      http.get("/api/hop/repos", () =>
+        HttpResponse.json({
+          status: "ready",
+          configPath: "/home/u/.config/hop/hop.yaml",
+          repos: [
+            { name: "hexokit", path: "/home/u/code/sahil87/hexokit", url: "git@gh:u/h.git", group: "sahil87", cloned: true },
+          ],
+        }),
+      ),
+    );
+    await expect(getHopRepos()).resolves.toEqual({
+      status: "ready",
+      configPath: "/home/u/.config/hop/hop.yaml",
+      repos: [
+        { name: "hexokit", path: "/home/u/code/sahil87/hexokit", url: "git@gh:u/h.git", group: "sahil87", cloned: true },
+      ],
+    });
+
+    mswServer.use(http.get("/api/hop/repos", () => new HttpResponse(null, { status: 404 })));
+    await expect(getHopRepos()).resolves.toEqual({ status: "missing", repos: [] });
+
+    mswServer.use(http.get("/api/hop/repos", () => HttpResponse.error()));
+    await expect(getHopRepos()).resolves.toEqual({ status: "missing", repos: [] });
+  });
+
+  it("scanHopRepos, addHopRepo, and cloneHopRepo POST expected payloads and throw on error", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    mswServer.use(
+      http.post("/api/hop/scan", async ({ request }) => {
+        calls.push({ url: "/api/hop/scan", body: await request.json() });
+        return HttpResponse.json({
+          status: "ready",
+          repos: [{ name: "hexokit", path: "/u/code/hexokit", url: "", group: "default", cloned: true }],
+          output: "registered 1",
+        });
+      }),
+      http.post("/api/hop/add", async ({ request }) => {
+        calls.push({ url: "/api/hop/add", body: await request.json() });
+        return HttpResponse.json({
+          status: "ready",
+          repos: [{ name: "proj", path: "/u/code/proj", url: "", group: "tools", cloned: true }],
+          output: "added proj",
+        });
+      }),
+      http.post("/api/hop/clone", async ({ request }) => {
+        const body = (await request.json()) as { name?: string };
+        calls.push({ url: "/api/hop/clone", body });
+        if (body.name === "unknown") {
+          return HttpResponse.json({ error: "repo not found" }, { status: 400 });
+        }
+        return HttpResponse.json({
+          ok: true,
+          repo: { name: "planner", path: "/u/code/planner", url: "git@gh:u/p.git", group: "sahil87", cloned: true },
+        });
+      }),
+    );
+
+    const scanRes = await scanHopRepos("~/code", 3);
+    expect(scanRes.status).toBe("ready");
+    expect(scanRes.output).toBe("registered 1");
+
+    const addRes = await addHopRepo("/u/code/proj", "tools");
+    expect(addRes.repos[0]?.group).toBe("tools");
+
+    const cloneRes = await cloneHopRepo("planner");
+    expect(cloneRes.ok).toBe(true);
+    expect(cloneRes.repo.cloned).toBe(true);
+
+    await expect(cloneHopRepo("unknown")).rejects.toThrow("repo not found");
+    expect(calls).toEqual([
+      { url: "/api/hop/scan", body: { dir: "~/code", depth: 3 } },
+      { url: "/api/hop/add", body: { dir: "/u/code/proj", group: "tools" } },
+      { url: "/api/hop/clone", body: { name: "planner" } },
+      { url: "/api/hop/clone", body: { name: "unknown" } },
+    ]);
   });
 });

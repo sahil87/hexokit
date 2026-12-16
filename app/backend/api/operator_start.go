@@ -71,17 +71,19 @@ var operatorStartRunFn = runOperatorStartExec
 var operatorStartMainRootFn = gitinfo.MainWorktreeRoot
 
 // operatorStartBody is the optional request body: the id of the window the
-// user is viewing when they start the operator. The body carries ONLY the
-// window identity — the daemon derives the directory from tmux itself
-// (Constitution II), never from a client-supplied path.
+// user is viewing when they start the operator, or an explicit working dir
+// when no viewed window is supplied (e.g. launching a brand-new workspace with
+// an Operator pane). When window is non-empty, it retains precedence and the
+// daemon derives the directory from tmux itself.
 type operatorStartBody struct {
 	Window string `json:"window"`
+	Dir    string `json:"dir"`
 }
 
-// parseOperatorStartBody reads the optional {"window": "@N"} body. ok=false
-// means the response has already been written (400): malformed JSON or a
-// malformed window id. An empty body decodes as the zero value ("no viewed
-// window") — the pre-change shape.
+// parseOperatorStartBody reads the optional {"window": "@N", "dir": "..."} body.
+// ok=false means the response has already been written (400): malformed JSON,
+// a malformed window id, or (when window is empty) an invalid/missing dir. An
+// empty body decodes as the zero value ("no viewed window") — the pre-change shape.
 func parseOperatorStartBody(w http.ResponseWriter, r *http.Request) (operatorStartBody, bool) {
 	var body operatorStartBody
 	dec := json.NewDecoder(r.Body)
@@ -104,6 +106,17 @@ func parseOperatorStartBody(w http.ResponseWriter, r *http.Request) (operatorSta
 			writeError(w, http.StatusBadRequest, errMsg)
 			return body, false
 		}
+	} else if body.Dir != "" {
+		resolved, errMsg := resolveWorkingDir(body.Dir)
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return body, false
+		}
+		if !validOperatorStartDir(resolved) {
+			writeError(w, http.StatusBadRequest, "Working directory does not exist or is not a directory")
+			return body, false
+		}
+		body.Dir = resolved
 	}
 	return body, true
 }
@@ -186,6 +199,8 @@ func (s *Server) handleOperatorStart(w http.ResponseWriter, r *http.Request) {
 		if dir, ok := operatorStartDir(context.WithoutCancel(r.Context()), sess, body.Window); ok {
 			argv = []string{selfPath, "operator", "-L", server, "--dir", dir, "--json"}
 		}
+	} else if body.Dir != "" {
+		argv = []string{selfPath, "operator", "-L", server, "--dir", body.Dir, "--json"}
 	}
 	receipt, stderr, err := operatorStartRunFn(r.Context(), argv, s.operatorKickoffExit(server))
 	if err != nil {

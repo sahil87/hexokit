@@ -63,12 +63,12 @@ describe("DEFAULT_BINDINGS integrity", () => {
     );
     expect(shifted).toEqual({
       "command-palette-alt": "KeyK",
-      "create-session": "KeyN",
+      "create-session": "",
       "create-window": "KeyT",
       "split-new-tab": "KeyD",
       "kill-window": "KeyW",
       "reopen-window": "",
-      "create-server": "",
+      "create-server": "KeyN",
       "terminal-font-increase": "",
       "terminal-font-decrease": "",
       "terminal-font-reset": "",
@@ -1026,14 +1026,14 @@ describe("resolveBindings", () => {
 
   it("browser hosts disable the reserved shifted N/T/W defaults, shell hosts do not", () => {
     const browser = resolved(BROWSER_OTHER);
-    for (const id of ["create-session", "create-window", "kill-window"]) {
+    for (const id of ["create-server", "create-window", "kill-window"]) {
       expect(byId(browser, id)).toMatchObject({ enabled: false, disabledReason: "reserved" });
     }
     for (const id of ["window-prev", "window-next", "go-back", "go-forward", "agent-next-waiting", "shortcuts-overlay"]) {
       expect(byId(browser, id).enabled).toBe(true);
     }
     const shell = resolved(SHELL_OTHER);
-    for (const id of ["create-session", "create-window", "kill-window"]) {
+    for (const id of ["create-server", "create-window", "kill-window"]) {
       expect(byId(shell, id).enabled).toBe(true);
     }
   });
@@ -1996,12 +1996,12 @@ describe("per-platform default tiers — 260730-n789", () => {
         expect(byId(bindings, id).tier).toBe("shifted");
       }
     }
-    // Browser-host N/T/W reservation unchanged.
-    expect(byId(resolved(BROWSER_OTHER), "create-session").enabled).toBe(false);
-    expect(byId(resolved(SHELL_OTHER), "create-session").enabled).toBe(true);
-    // The keyless-base rows ship unbound on every win/linux host.
+    // Browser-host N/T/W reservation: KeyN shifted is create-server on Win/Linux.
+    expect(byId(resolved(BROWSER_OTHER), "create-server").enabled).toBe(false);
+    expect(byId(resolved(SHELL_OTHER), "create-server").enabled).toBe(true);
+    // The keyless-base rows ship unbound on every win/linux host (create-session moved to palette + launcher).
     for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
-      for (const id of ["create-server", "new-app-window", "close-app-window", "reopen-window", "fork-window-worktree", "window-fix-name-operator", "rename-window", "board-switch-operators"]) {
+      for (const id of ["create-session", "new-app-window", "close-app-window", "reopen-window", "fork-window-worktree", "window-fix-name-operator", "rename-window", "board-switch-operators"]) {
         expect(byId(resolved(host), id)).toMatchObject({
           enabled: false,
           disabledReason: "user",
@@ -2018,13 +2018,13 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(defaultComboFor(goBack, SHELL_OTHER)).toEqual({ code: "BracketLeft", tier: "shifted" });
     expect(defaultComboFor(createSession, SHELL_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
     expect(defaultComboFor(createSession, BROWSER_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
-    expect(defaultComboFor(createSession, BROWSER_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
+    expect(defaultComboFor(createSession, BROWSER_OTHER)).toEqual({ code: "", tier: "shifted" });
     const createServer = DEFAULT_BINDINGS.find((b) => b.actionId === "create-server")!;
     const newAppWindow = DEFAULT_BINDINGS.find((b) => b.actionId === "new-app-window")!;
     const closeAppWindow = DEFAULT_BINDINGS.find((b) => b.actionId === "close-app-window")!;
     expect(defaultComboFor(createServer, SHELL_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
     expect(defaultComboFor(createServer, BROWSER_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
-    expect(defaultComboFor(createServer, SHELL_OTHER)).toEqual({ code: "", tier: "shifted" });
+    expect(defaultComboFor(createServer, SHELL_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
     expect(defaultComboFor(newAppWindow, SHELL_MAC)).toEqual({ code: "KeyN", tier: "shifted" });
     expect(defaultComboFor(newAppWindow, BROWSER_MAC)).toEqual({ code: "KeyN", tier: "shifted" });
     expect(defaultComboFor(newAppWindow, SHELL_OTHER)).toEqual({ code: "", tier: "shifted" });

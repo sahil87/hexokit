@@ -1,6 +1,18 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { createSession, createWindow, getSessions, isExternalServer, isInfraServer, DAEMON_SERVER } from "@/api/client";
+import {
+  cloneHopRepo,
+  createSession,
+  createWindow,
+  getHopRepos,
+  getSessions,
+  isExternalServer,
+  isInfraServer,
+  scanHopRepos,
+  DAEMON_SERVER,
+  type HopRepo,
+  type HopReposResponse,
+} from "@/api/client";
 import { CreateWorkspaceDialog } from "@/components/create-workspace-dialog";
 import { projectRoots } from "@/components/folder-path-input";
 import { controlClass } from "@/components/control";
@@ -37,6 +49,13 @@ import {
   isInitialHomeRedirectConsumed,
   isSoleHomeWorkspace,
 } from "@/lib/initial-landing";
+import { abbreviateHomePath } from "@/lib/format";
+import {
+  getOpenWorkspacesForRepo,
+  nextWorkspaceNameForRepo,
+  openWorkspacesByPath,
+} from "@/lib/workspace-launcher";
+import type { ProjectSession } from "@/types";
 
 /** Well-known / system ports (< 1024, the reserved range) — sshd:22, smtp:25,
  *  etc. With the SERVICES zone now showing ALL listening ports (no HTTP probe
@@ -79,6 +98,21 @@ export function HostOverviewPage() {
   // rendered nowhere), so this stays local.
   const [ghostServers, setGhostServers] = useState<string[]>([]);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [hopData, setHopData] = useState<HopReposResponse>({ status: "missing", repos: [] });
+  const [hopScanDir, setHopScanDir] = useState("~/code");
+  const [hopScanning, setHopScanning] = useState(false);
+  const [hopFilter, setHopFilter] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    void getHopRepos()
+      .then((res) => {
+        if (!cancelled) setHopData(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const quickPicks = useMemo(
     () => projectRoots([...sessionsByServer.values()].flat()),
     [sessionsByServer],
@@ -243,6 +277,24 @@ export function HostOverviewPage() {
   // real server has appeared. Computed at render time (no effect/local fetch).
   const realNames = new Set(servers.map((s) => s.name));
   const visibleGhosts = ghostServers.filter((g) => !realNames.has(g));
+  const serverNames = useMemo(() => servers.map((s) => s.name), [servers]);
+  const hopOpenMap = useMemo(() => {
+    const rec: Record<string, ProjectSession[] | undefined> = {};
+    for (const [srv, list] of sessionsByServer.entries()) {
+      rec[srv] = list;
+    }
+    return openWorkspacesByPath(rec, serverNames);
+  }, [sessionsByServer, serverNames]);
+  const filteredHopRepos = useMemo(() => {
+    const q = hopFilter.trim().toLowerCase();
+    if (!q) return hopData.repos;
+    return hopData.repos.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.group.toLowerCase().includes(q) ||
+        r.path.toLowerCase().includes(q),
+    );
+  }, [hopData.repos, hopFilter]);
 
   const { execute: executeCreateServer } = useOptimisticAction<[string, string | undefined]>({
     action: (name, cwd) => createWorkspace(name, cwd),
@@ -303,6 +355,47 @@ export function HostOverviewPage() {
     },
     [navigate, executeCreateServer, markServerPending],
   );
+
+  const handleHopLaunch = useCallback(
+    (repo: HopRepo) => {
+      const targetName = nextWorkspaceNameForRepo(repo, serverNames);
+      if (!repo.cloned) {
+        addToast(`Cloning ${repo.name} via hop…`);
+        void cloneHopRepo(repo.name)
+          .then(() => {
+            handleCreate(targetName, repo.path);
+          })
+          .catch((err: unknown) => {
+            addToast(
+              err instanceof Error ? err.message : "Failed to clone repository",
+            );
+          });
+        return;
+      }
+      handleCreate(targetName, repo.path);
+    },
+    [serverNames, addToast, handleCreate],
+  );
+
+  const handleHopScan = useCallback(() => {
+    if (hopScanning) return;
+    const dir = hopScanDir.trim() || "~/code";
+    setHopScanning(true);
+    void scanHopRepos(dir)
+      .then((res) => {
+        setHopScanning(false);
+        setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
+        addToast(
+          res.repos.length > 0
+            ? `Registered ${res.repos.length} repos with hop`
+            : "hop scan complete — no repositories found",
+        );
+      })
+      .catch((err: unknown) => {
+        setHopScanning(false);
+        addToast(err instanceof Error ? err.message : "Failed to run hop scan");
+      });
+  }, [hopScanning, hopScanDir, addToast]);
 
   // "Open in tab" — open a listening service's UI in an iframe tmux window
   // (the `createWindow` web arm) via the existing /proxy/{port}/ reverse
@@ -573,6 +666,106 @@ export function HostOverviewPage() {
             </button>
           </div>
         </section>
+
+        {/* REPOS (HOP) zone — shown when `hop` is installed (`ready` or `unconfigured`).
+            Omitted completely when `hop` is missing on PATH. */}
+        {hopData.status === "unconfigured" && (
+          <section aria-label="Repos (hop)" data-testid="host-hop-section" className="mb-6 max-w-xl">
+            <SectionHeading label="Repos (hop)" className="mb-2" />
+            <div className="rounded border border-dashed border-accent-green/60 bg-accent-green/10 p-4">
+              <div className="text-sm font-medium text-text-primary">
+                Scan repos with hop
+              </div>
+              <p className="mt-1 text-xs text-text-secondary">
+                <code>~/.config/hop/hop.yaml</code> isn&apos;t set up yet. Scan your code
+                folder once to launch any repo as a workspace in 1 click.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={hopScanDir}
+                  onChange={(e) => setHopScanDir(e.target.value)}
+                  aria-label="Hop scan directory"
+                  className="min-w-[180px] flex-1 rounded border border-border bg-bg-primary px-2.5 py-1.5 font-mono text-xs text-text-primary outline-none focus:border-accent-green"
+                />
+                <button
+                  type="button"
+                  disabled={hopScanning}
+                  onClick={handleHopScan}
+                  className={controlClass({ variant: "wide" })}
+                >
+                  {hopScanning ? "Scanning…" : "Scan with hop"}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {hopData.status === "ready" && (
+          <section aria-label="Repos (hop)" data-testid="host-hop-section" className="mb-6">
+            <SectionHeading label="Repos (hop)" className="mb-2" />
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-mono text-text-secondary">
+                {hopData.repos.length} repo{hopData.repos.length !== 1 ? "s" : ""}
+              </div>
+              {hopData.repos.length > 6 && (
+                <input
+                  type="text"
+                  value={hopFilter}
+                  onChange={(e) => setHopFilter(e.target.value)}
+                  aria-label="Filter hop repos"
+                  placeholder="Filter repos…"
+                  className="rounded border border-border bg-bg-card px-2 py-1 font-mono text-xs text-text-primary outline-none focus:border-accent-green"
+                />
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredHopRepos.map((repo) => {
+                const openList = getOpenWorkspacesForRepo(repo, hopOpenMap);
+                return (
+                  <div
+                    key={`${repo.group}:${repo.name}:${repo.path}`}
+                    className="flex flex-col justify-between gap-2 rounded border border-border bg-bg-card p-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-sm font-medium text-text-primary">
+                          {repo.name}
+                        </span>
+                        <span className="shrink-0 rounded border border-border bg-bg-inset px-1.5 py-0.5 font-mono text-[10px] text-text-secondary">
+                          {repo.group}
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate font-mono text-[11px] text-text-secondary">
+                        {abbreviateHomePath(repo.path)}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      {openList.length > 0 ? (
+                        <span className="rounded border border-accent-green/40 bg-accent-green/10 px-1.5 py-0.5 font-mono text-[10px] text-accent-green">
+                          {openList.length} open
+                        </span>
+                      ) : !repo.cloned ? (
+                        <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-400">
+                          not cloned
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleHopLaunch(repo)}
+                        className="rounded border border-border bg-bg-inset px-2 py-1 font-mono text-xs text-text-secondary hover:border-accent-green hover:text-text-primary"
+                      >
+                        {repo.cloned ? "+ New" : "Clone & new"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* RECOVERY zone — reboot-orphaned servers with restorable snapshot
             offers. Slotted between TMUX SERVERS and SERVICES; renders ONLY

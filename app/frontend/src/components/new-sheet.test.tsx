@@ -7,11 +7,19 @@ import type { ProjectSession, WindowInfo } from "@/types";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
-  return { ...actual, getDirectories: vi.fn(), getWorktrees: vi.fn() };
+  return {
+    ...actual,
+    getDirectories: vi.fn(),
+    getWorktrees: vi.fn(),
+    getHopRepos: vi.fn(),
+    scanHopRepos: vi.fn(),
+  };
 });
 
 const getDirectories = client.getDirectories as unknown as ReturnType<typeof vi.fn>;
 const getWorktrees = client.getWorktrees as unknown as ReturnType<typeof vi.fn>;
+const getHopRepos = client.getHopRepos as unknown as ReturnType<typeof vi.fn>;
+const scanHopRepos = client.scanHopRepos as unknown as ReturnType<typeof vi.fn>;
 
 function win(id: string, path: string, active = false): WindowInfo {
   return {
@@ -64,6 +72,10 @@ describe("NewSheet", () => {
     getDirectories.mockResolvedValue([]);
     getWorktrees.mockReset();
     getWorktrees.mockResolvedValue({ repo: "", worktrees: [] });
+    getHopRepos.mockReset();
+    getHopRepos.mockResolvedValue({ status: "missing", repos: [] });
+    scanHopRepos.mockReset();
+    scanHopRepos.mockResolvedValue({ status: "ready", repos: [] });
   });
   afterEach(() => {
     cleanup();
@@ -348,5 +360,65 @@ describe("NewSheet", () => {
   ])("labels the primary button for the %s level", (level, label) => {
     setup({ initialLevel: level });
     expect(screen.getByRole("button", { name: new RegExp(label) })).toBeInTheDocument();
+  });
+
+  it("renders Repos (hop) when ready, fuzzy-matches repos while typing, and marks uncloned repos for clone", async () => {
+    getHopRepos.mockResolvedValue({
+      status: "ready",
+      repos: [
+        { name: "fab-kit", path: "/home/u/code/fab-kit", url: "", group: "sahil87", cloned: true },
+        { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: false },
+      ],
+    });
+    const { onSubmit, folder } = setup({
+      initialLevel: "workspace",
+      openWorkspacesByRepoPath: new Map([["~/code/fab-kit", ["fab-kit"]]]),
+    });
+    await act(async () => {});
+
+    expect(screen.getByRole("group", { name: "Repos (hop)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /~\/code\/fab-kit/ })).toHaveTextContent("1 open");
+    expect(screen.getByRole("option", { name: /~\/code\/planner/ })).toHaveTextContent("not cloned");
+
+    fireEvent.change(folder, { target: { value: "plan" } });
+    expect(screen.getByRole("group", { name: "Repos (hop)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: /~\/code\/planner/ }));
+    expect(folder.value).toBe("~/code/planner");
+
+    fireEvent.keyDown(folder, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith({
+      level: "workspace",
+      folder: "~/code/planner",
+      name: "planner",
+      hopRepoToClone: "planner",
+    });
+  });
+
+  it("renders inline 1-click Scan banner when unconfigured and populates Repos (hop) live", async () => {
+    getHopRepos.mockResolvedValue({ status: "unconfigured", repos: [] });
+    scanHopRepos.mockResolvedValue({
+      status: "ready",
+      repos: [{ name: "fab-kit", path: "/home/u/code/fab-kit", url: "", group: "sahil87", cloned: true }],
+    });
+    setup({ initialLevel: "workspace", contextFolder: "" });
+    await act(async () => {});
+
+    expect(screen.getByTestId("new-sheet-hop-scan-banner")).toBeInTheDocument();
+    const scanInput = screen.getByLabelText("Scan directory");
+    expect(scanInput).toHaveValue("~/code");
+    fireEvent.click(screen.getByRole("button", { name: "Scan with hop" }));
+    await act(async () => {});
+
+    expect(scanHopRepos).toHaveBeenCalledWith("~/code");
+    expect(screen.queryByTestId("new-sheet-hop-scan-banner")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Repos (hop)" })).toBeInTheDocument();
+  });
+
+  it("renders zero hop UI when hop is missing", async () => {
+    getHopRepos.mockResolvedValue({ status: "missing", repos: [] });
+    setup({ initialLevel: "workspace" });
+    await act(async () => {});
+    expect(screen.queryByTestId("new-sheet-hop-scan-banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Repos (hop)" })).not.toBeInTheDocument();
   });
 });
