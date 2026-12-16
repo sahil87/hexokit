@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 
 	"hexokit/internal/desktop"
@@ -16,6 +17,20 @@ import (
 // flows deterministically on any host — the innerServePIDFn/runBrewFn idiom.
 var desktopGOOS = runtime.GOOS
 
+// desktopHasDisplayFn reports whether a graphical display environment is
+// available. Package-level seam (mirrors desktopGOOS) so tests can exercise
+// headless and graphical Linux deterministically on any host.
+var desktopHasDisplayFn = defaultDesktopHasDisplay
+
+func defaultDesktopHasDisplay() bool {
+	if desktopGOOS != "linux" {
+		return true
+	}
+	return os.Getenv("DISPLAY") != "" ||
+		os.Getenv("WAYLAND_DISPLAY") != "" ||
+		os.Getenv("XDG_CURRENT_DESKTOP") != ""
+}
+
 // newDesktopInstallerFn constructs the installer for the desktop subcommands.
 // Package-level seam (mirrors runBrewFn/resolveExeFn in upgrade.go) so
 // desktop_test.go can substitute an installer wired to an httptest server and
@@ -27,6 +42,13 @@ var newDesktopInstallerFn = func() *desktop.Installer { return desktop.New() }
 // platform-stable (help-dump is a contract surface per the toolkit
 // standards); only running them is gated. Operational failure — exit 1.
 var errDesktopUnsupportedPlatform = fmt.Errorf("xk desktop supports macOS and Linux (the shell is packaged as a macOS .app and a Linux AppImage)")
+
+// errDesktopHeadlessLinux is the headless-Linux refusal returned when no
+// graphical display environment is detected. The substring
+// "requires a graphical display on Linux" is a cross-repo contract matched by
+// shll's refusal probe so headless installs skip cleanly. Operational failure
+// — exit 1.
+var errDesktopHeadlessLinux = fmt.Errorf("xk desktop requires a graphical display on Linux (no DISPLAY or WAYLAND_DISPLAY set; pass --force to install anyway)")
 
 // desktopRestartAnnouncement is the auto-restart outcome line — data (stdout,
 // survives --quiet): a caller must be able to tell "updated in place" from
@@ -92,9 +114,14 @@ A running HexoKit app is handled automatically: it is asked to quit gracefully
 just before the swap, then relaunched on the new version. If it does not quit
 within the wait bound, the install aborts with the existing app untouched.
 
+On Linux, install refuses when no graphical display is detected (DISPLAY,
+WAYLAND_DISPLAY, and XDG_CURRENT_DESKTOP are all unset); pass --force to
+install on a headless host anyway.
+
 When the resolved version is already installed, the command is a no-op;
---force reinstalls anyway. --force overrides version state ONLY — it does not
-change how a running app is handled (quit, swap, relaunch).
+--force reinstalls anyway. --force overrides version state and the headless
+Linux display check ONLY — it does not change how a running app is handled
+(quit, swap, relaunch).
 
 --path installs somewhere other than the default root (/Applications on macOS,
 ~/.local/state/hexokit/desktop on Linux) — e.g. ~/Applications on a managed
@@ -141,6 +168,11 @@ release, and whether an update is available. Read-only: nothing is downloaded
 or modified. The report is the requested result (data), so --quiet changes
 nothing.
 
+On headless Linux (DISPLAY, WAYLAND_DISPLAY, and XDG_CURRENT_DESKTOP all
+unset), status refuses with an operational error when no app is installed on
+disk so toolkit installers skip cleanly without network traffic; an existing
+install on disk still reports its version normally.
+
 --path points at an install outside the default root (/Applications on macOS,
 ~/.local/state/hexokit/desktop on Linux).`,
 	Args:         cobra.NoArgs,
@@ -168,7 +200,7 @@ registrations (~/.config/HexoKit) are user data and are NOT removed.
 
 func init() {
 	desktopInstallCmd.Flags().String("version", "", "install a specific release tag instead of the latest (e.g. v3.13.0)")
-	desktopInstallCmd.Flags().Bool("force", false, "reinstall even when the requested version is already installed")
+	desktopInstallCmd.Flags().Bool("force", false, "reinstall even when already installed, and bypass the headless Linux display check")
 	desktopInstallCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
 	desktopUpdateCmd.Flags().Bool("force", false, "reinstall even when already current")
 	desktopUpdateCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
@@ -226,6 +258,10 @@ func runDesktopInstall(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
 	tag, _ := cmd.Flags().GetString("version")
 	force, _ := cmd.Flags().GetBool("force")
+
+	if !force && desktopGOOS == "linux" && !desktopHasDisplayFn() {
+		return errDesktopHeadlessLinux
+	}
 
 	sink.Notef("Resolving release...\n")
 	rel, err := ins.ResolveRelease(ctx, tag)
@@ -339,6 +375,9 @@ func runDesktopStatus(cmd *cobra.Command, _ []string) error {
 	installed, err := ins.InstalledVersion(ctx)
 	if err != nil {
 		return err
+	}
+	if installed == "" && desktopGOOS == "linux" && !desktopHasDisplayFn() {
+		return errDesktopHeadlessLinux
 	}
 	rel, err := ins.ResolveRelease(ctx, "")
 	if err != nil {
