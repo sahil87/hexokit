@@ -6,14 +6,17 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"hexokit/internal/riff"
 	"hexokit/internal/sessions"
 	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Fork endpoint coverage (260806-s4av) — POST /api/windows/{windowId}/fork.
@@ -626,5 +629,207 @@ func TestHandleWindowFork_DaemonRefusedWith403(t *testing.T) {
 	}
 	if engine.called {
 		t.Error("engine.Spawn called for rk-daemon")
+	}
+}
+
+func postForkQuery(t *testing.T, sf SessionFetcher, engine RiffEngine, windowID, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
+	req := httptest.NewRequest(http.MethodPost, "/api/windows/"+strings.Replace(windowID, "@", "%40", 1)+"/fork?server=work&"+query, nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestForkAgentPreset_InvalidCharsetReturns400BeforeFetchSessions(t *testing.T) {
+	for _, bad := range []string{"../bad", "--evil", "has space", strings.Repeat("a", 65)} {
+		sf := &mockSessionFetcher{err: errors.New("should not call FetchSessions")}
+		engine := &mockRiffEngine{}
+		rec := postForkQuery(t, sf, engine, "@7", "agent_preset="+url.QueryEscape(bad))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("bad preset %q: status = %d, want 400; body=%s", bad, rec.Code, rec.Body.String())
+		}
+		if sf.calls != 0 {
+			t.Errorf("bad preset %q: FetchSessions called %d times, want 0", bad, sf.calls)
+		}
+		if engine.called {
+			t.Errorf("bad preset %q: engine.Spawn called", bad)
+		}
+	}
+}
+
+func TestForkAgentPreset_UnknownPresetReturns400BeforeSpawn(t *testing.T) {
+	repo := gitRepoDir(t)
+	stubAgentPresets(t, []riff.GigPreset{{Name: "claude"}, {Name: "codex"}}, nil)
+	sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+	engine := &mockRiffEngine{}
+
+	rec := postForkQuery(t, sf, engine, "@7", "agent_preset=no-such-preset")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if engine.called {
+		t.Error("engine.Spawn called for unknown preset")
+	}
+}
+
+func TestForkAgentPreset_NonExportableSourceReturns404(t *testing.T) {
+	repo := gitRepoDir(t)
+	sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "gemini", testForkRef, repo)}
+	engine := &mockRiffEngine{}
+
+	rec := postForkQuery(t, sf, engine, "@7", "agent_preset=codex")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "gemini") || !strings.Contains(rec.Body.String(), "export") {
+		t.Errorf("body = %q, want provider-specific export refusal", rec.Body.String())
+	}
+	if engine.called {
+		t.Error("engine.Spawn called for non-exportable source")
+	}
+}
+
+func TestForkAuto_WidensToCanExportCLIs(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		ref      string
+	}{
+		{"agy", testForkRef},
+		{"opencode", "ses_0123456789abABCDEFGHIJKLMN"},
+		{"kimi", "session_" + testForkRef},
+		{"copilot", testForkRef},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			repo := gitRepoDir(t)
+			sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "tab", tc.provider, tc.ref, repo)}
+			engine := &mockRiffEngine{result: riff.Result{
+				Server:       "work",
+				Session:      "dev",
+				WindowName:   "tab-fork",
+				WindowID:     "@9",
+				TransferMode: riff.TransferModePrompt,
+				TargetCLI:    tc.provider,
+			}}
+
+			rec := postFork(t, sf, engine, "@7")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			if engine.gotOpts.ChatMode != riff.ChatSwitch || engine.gotOpts.AgentPreset != "" || engine.gotOpts.WindowNameBase != "tab-fork" {
+				t.Errorf("gotOpts = %+v, want ChatSwitch + empty AgentPreset + tab-fork", engine.gotOpts)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if body["mode"] != "prompt" || body["targetCli"] != tc.provider {
+				t.Errorf("body = %v, want mode=prompt and targetCli=%s", body, tc.provider)
+			}
+		})
+	}
+}
+
+func TestForkAgentPreset_CrossPresetCheckoutAndWorktree(t *testing.T) {
+	stubAgentPresets(t, []riff.GigPreset{{Name: "codex"}, {Name: "opencode-muse"}}, nil)
+
+	t.Run("checkout claude to codex", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "feature-work", "claude", testForkRef, repo)}
+		engine := &mockRiffEngine{result: riff.Result{
+			Server:       "work",
+			Session:      "dev",
+			WindowName:   "feature-work-codex",
+			WindowID:     "@10",
+			TransferMode: riff.TransferModeCanonical,
+			TargetCLI:    "codex",
+		}}
+
+		rec := postForkQuery(t, sf, engine, "@7", "agent_preset=codex")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.gotOpts.ChatMode != riff.ChatSwitch || engine.gotOpts.AgentPreset != "codex" ||
+			engine.gotOpts.WindowNameBase != "feature-work-codex" || engine.gotOpts.Where != "checkout" {
+			t.Errorf("gotOpts = %+v", engine.gotOpts)
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if body["mode"] != "canonical" || body["targetCli"] != "codex" || body["window"] != "feature-work-codex" {
+			t.Errorf("body = %v", body)
+		}
+	})
+
+	t.Run("worktree claude to opencode-muse", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		deep := filepath.Join(repo, "app", "backend")
+		stubForkHead(t, testForkHead, nil)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "feature-work", "claude", testForkRef, deep)}
+		engine := &mockRiffEngine{result: riff.Result{
+			Server:       "work",
+			Session:      "dev",
+			WindowName:   "feature-work-opencode-muse",
+			WindowID:     "@11",
+			WorktreePath: "/tmp/repo.worktrees/muse",
+			TransferMode: riff.TransferModePrompt,
+			TargetCLI:    "opencode",
+		}}
+
+		rec := postForkQuery(t, sf, engine, "@7", "where=worktree&agent_preset=opencode-muse")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		got := engine.gotOpts
+		if got.Where != "worktree" || got.RepoRoot != repo || got.WorktreeSubdir != filepath.Join("app", "backend") ||
+			got.ChatMode != riff.ChatSwitch || got.AgentPreset != "opencode-muse" || got.WindowNameBase != "feature-work-opencode-muse" {
+			t.Errorf("gotOpts = %+v", got)
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if body["mode"] != "prompt" || body["targetCli"] != "opencode" || body["worktreePath"] != "/tmp/repo.worktrees/muse" {
+			t.Errorf("body = %v", body)
+		}
+	})
+
+	t.Run("native fork includes mode=fork and targetCli", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+		engine := &mockRiffEngine{result: riff.Result{
+			Server:       "work",
+			Session:      "dev",
+			WindowName:   "w-fork",
+			WindowID:     "@12",
+			TransferMode: riff.TransferModeFork,
+			TargetCLI:    "claude",
+		}}
+		rec := postFork(t, sf, engine, "@7")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if body["mode"] != "fork" || body["targetCli"] != "claude" {
+			t.Errorf("body = %v", body)
+		}
+	})
+}
+
+func TestForkWindowNameBase(t *testing.T) {
+	if got := forkWindowNameBase("feature", ""); got != "feature-fork" {
+		t.Errorf("fork base = %q, want feature-fork", got)
+	}
+	if got := forkWindowNameBase("feature", "codex"); got != "feature-codex" {
+		t.Errorf("switch base = %q, want feature-codex", got)
+	}
+	longUTF8 := strings.Repeat("é", 70) // 140 bytes
+	got := forkWindowNameBase(longUTF8, "codex")
+	if len(got) > validate.MaxNameLength || !utf8.ValidString(got) {
+		t.Errorf("capped base len=%d validUTF8=%v, want <=%d and valid UTF-8", len(got), utf8.ValidString(got), validate.MaxNameLength)
 	}
 }

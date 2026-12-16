@@ -44,7 +44,7 @@ export type GigStub = {
   refuseNextWrite: (message: string, field?: string) => void;
 };
 
-type CliDef = { name: string; can: { run: boolean; effort?: string[]; resume: boolean; native: boolean }; roles: Record<string, { model: string; effort?: string }> };
+type CliDef = { name: string; can: { run: boolean; effort?: string[]; resume: boolean; fork: boolean; export: boolean; import: boolean; native: boolean }; roles: Record<string, { model: string; effort?: string }> };
 
 const OFFERED = {
   claude: ["low", "medium", "high"],
@@ -54,7 +54,7 @@ const OFFERED = {
 const CLIS: CliDef[] = [
   {
     name: "claude",
-    can: { run: true, effort: OFFERED.claude, resume: true, native: true },
+    can: { run: true, effort: OFFERED.claude, resume: true, fork: true, export: true, import: true, native: true },
     roles: {
       session: { model: "opus", effort: "high" },
       worker: { model: "sonnet", effort: "high" },
@@ -64,7 +64,7 @@ const CLIS: CliDef[] = [
   },
   {
     name: "codex",
-    can: { run: true, effort: OFFERED.codex, resume: false, native: false },
+    can: { run: true, effort: OFFERED.codex, resume: false, fork: true, export: true, import: true, native: false },
     roles: {
       session: { model: "gpt-6-astra", effort: "high" },
       worker: { model: "gpt-6-astra", effort: "high" },
@@ -74,7 +74,7 @@ const CLIS: CliDef[] = [
   },
   {
     name: "agy",
-    can: { run: true, resume: false, native: false },
+    can: { run: true, resume: false, fork: false, export: true, import: false, native: false },
     roles: {
       session: { model: "gemini-3.1-pro-high" },
       worker: { model: "gemini-3.1-pro-high" },
@@ -84,7 +84,7 @@ const CLIS: CliDef[] = [
   },
   {
     name: "kimi",
-    can: { run: true, resume: false, native: false },
+    can: { run: true, resume: false, fork: false, export: true, import: false, native: false },
     roles: {
       session: { model: "kimi-3.1-pro" },
       worker: { model: "kimi-3.1-pro" },
@@ -231,9 +231,9 @@ export async function stubGig(
   };
 
   const rows = () => [
-    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", builtin: name === "claude", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
-    ...[...user].map(([name, p]) => ({ name, source: "user", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
-    ...[...repo].map(([name, p]) => ({ name, source: "repo", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name })),
+    ...SHIPPED.map(([name, p]) => ({ name, source: "shipped", builtin: name === "claude", description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name, session: resolve("session", p) })),
+    ...[...user].map(([name, p]) => ({ name, source: "user", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name, session: resolve("session", p) })),
+    ...[...repo].map(([name, p]) => ({ name, source: "repo", builtin: false, description: p.description ?? "", ...(p.extends ? { extends: p.extends } : {}), default: machineDefault === name, session: resolve("session", p) })),
   ];
 
   const listDocument = (warnings: string[] = []) => ({

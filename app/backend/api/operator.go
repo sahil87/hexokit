@@ -861,13 +861,6 @@ func (s *Server) locatesChats(provider string) bool {
 	return reader || export
 }
 
-// agentCanFork reads the fork capability from the facts the daemon holds
-// (gig's can.fork). An unwired facts seam (the test router) makes nothing
-// forkable.
-func (s *Server) agentCanFork(provider string) bool {
-	return s.factsSnapshot().Facts.CanFork(provider)
-}
-
 // buildServerOperatorFacts pre-derives the server-scoped fact tables from the
 // handler's ONE FetchSessions pass (Constitution X): every non-operator window
 // goes into the routing table; a non-operator window with a reconciled chat

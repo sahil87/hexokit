@@ -4,12 +4,13 @@ import "encoding/json"
 
 // Preset is one `gig preset ls --json` row.
 type Preset struct {
-	Name        string `json:"name"`
-	Source      string `json:"source"`
-	Description string `json:"description,omitempty"`
-	Extends     string `json:"extends,omitempty"`
-	Default     bool   `json:"default"`
-	Builtin     bool   `json:"builtin"`
+	Name        string   `json:"name"`
+	Source      string   `json:"source"`
+	Description string   `json:"description,omitempty"`
+	Extends     string   `json:"extends,omitempty"`
+	Default     bool     `json:"default"`
+	Builtin     bool     `json:"builtin"`
+	Session     *Applied `json:"session,omitempty"`
 }
 
 // Role is one `gig role ls --json` row.
@@ -26,6 +27,9 @@ type CLICan struct {
 	Run    bool     `json:"run"`
 	Effort []string `json:"effort,omitempty"`
 	Resume bool     `json:"resume"`
+	Fork   bool     `json:"fork"`
+	Export bool     `json:"export"`
+	Import bool     `json:"import"`
 	Native bool     `json:"native"`
 }
 

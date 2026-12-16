@@ -15,8 +15,8 @@ import (
 
 const (
 	lsJSON = `{"schema":1,"result":[` +
-		`{"name":"claude","source":"shipped","description":"All on Claude","default":false},` +
-		`{"name":"claude-codex","source":"shipped","description":"Claude session, Codex workers","extends":"claude","default":false},` +
+		`{"name":"claude","source":"shipped","description":"All on Claude","default":false,"session":{"cli":"claude","model":"opus","effort":"high"}},` +
+		`{"name":"claude-codex","source":"shipped","description":"Claude session, Codex workers","extends":"claude","default":false,"session":null},` +
 		`{"name":"mine","source":"user","description":"My preset","extends":"claude","default":true}],"warnings":[]}`
 	roleLsJSON = `{"schema":1,"result":[` +
 		`{"name":"session","source":"shipped","by":[],"about":"who you talk to"},` +
@@ -25,8 +25,8 @@ const (
 		`{"name":"fast","source":"shipped","by":[],"about":"who does the small stuff"},` +
 		`{"name":"triage","source":"registered","by":["hexokit"],"about":"sorts incoming work"}]}`
 	clisJSON = `{"schema":1,"result":[` +
-		`{"name":"claude","source":"shipped","can":{"run":true,"effort":["low","medium","high"],"resume":true,"native":true}},` +
-		`{"name":"kimi","source":"shipped","can":{"run":true,"resume":false,"native":false}}]}`
+		`{"name":"claude","source":"shipped","can":{"run":true,"effort":["low","medium","high"],"resume":true,"fork":true,"export":true,"import":true,"native":true}},` +
+		`{"name":"kimi","source":"shipped","can":{"run":true,"resume":true,"fork":false,"export":true,"import":false,"native":false}}]}`
 	showMineJSON = `{"schema":1,"result":{"name":"mine","source":"user","default":true,"editable":true,"description":"My preset",` +
 		`"extends":"claude","roles":{"review":{"cli":"claude","effort":"high"}},` +
 		`"applies":{"session":{"cli":"claude","model":"opus","effort":"high"},"worker":{"cli":"claude","model":"sonnet","effort":"high"},` +
@@ -84,6 +84,21 @@ func TestList_readsPresetsRolesAndClisFromHomeWithoutTmuxEnv(t *testing.T) {
 	}
 	if doc.Presets[2].Name != "mine" || doc.Presets[2].Source != "user" || !doc.Presets[2].Default || doc.Presets[2].Extends != "claude" {
 		t.Errorf("presets[2] = %+v", doc.Presets[2])
+	}
+	if doc.Presets[0].Session == nil || *doc.Presets[0].Session != (gigsettings.Applied{CLI: "claude", Model: "opus", Effort: "high"}) {
+		t.Errorf("presets[0].Session = %+v, want claude/opus/high", doc.Presets[0].Session)
+	}
+	if doc.Presets[1].Session != nil || doc.Presets[2].Session != nil {
+		t.Errorf("null/omitted session decoded non-nil: %+v, %+v", doc.Presets[1].Session, doc.Presets[2].Session)
+	}
+	if !doc.CLIs[0].Can.Fork || !doc.CLIs[0].Can.Export || !doc.CLIs[0].Can.Import {
+		t.Errorf("claude can = %+v, want fork/export/import true", doc.CLIs[0].Can)
+	}
+	if doc.CLIs[1].Can.Fork || !doc.CLIs[1].Can.Export || doc.CLIs[1].Can.Import {
+		t.Errorf("kimi can = %+v, want fork=false export=true import=false", doc.CLIs[1].Can)
+	}
+	if rawPreset, err := json.Marshal(doc.Presets[2]); err != nil || strings.Contains(string(rawPreset), `"session"`) {
+		t.Errorf("nil Session must be omitted on marshal: %s, err=%v", rawPreset, err)
 	}
 	if len(doc.Roles) != 5 || doc.Roles[4].Name != "triage" || doc.Roles[4].Source != "registered" {
 		t.Errorf("roles = %+v, want gig's order with the registered role last", doc.Roles)

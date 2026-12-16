@@ -227,6 +227,123 @@ func (r GigChatExportRender) JSON(exportID string) string {
 	})
 }
 
+// GigSwitch is one scripted `gig switch <source> ... --prepare --json` answer.
+type GigSwitch struct {
+	Mode        string
+	ExportID    string
+	CLI         string
+	Model       string
+	Effort      string
+	Chat        string
+	Path        string
+	Cwd         string
+	Argv        []string
+	Env         map[string]string
+	StartPrompt string
+	Prompt      string
+	Exit        int
+	Message     string
+	// Raw replaces stdout verbatim when non-empty.
+	Raw string
+}
+
+// JSON renders the schema-1 envelope `gig switch --prepare --json` prints.
+// When Cwd is empty, cwdToken is placed in result.cwd for runtime --cwd
+// substitution by writeGig.
+func (s GigSwitch) JSON(src string) string {
+	if s.Raw != "" {
+		return s.Raw
+	}
+	mode := s.Mode
+	if mode == "" {
+		mode = "canonical"
+	}
+	exportID := s.ExportID
+	if exportID == "" {
+		exportID = "261216-stub01"
+	}
+	cli := s.CLI
+	if cli == "" && len(s.Argv) > 0 {
+		cli = filepath.Base(s.Argv[0])
+	}
+	if cli == "" {
+		cli = "codex"
+	}
+	argv := s.Argv
+	if argv == nil {
+		argv = []string{cli}
+	}
+	env := s.Env
+	if env == nil {
+		env = map[string]string{}
+	}
+	cwd := s.Cwd
+	if cwd == "" {
+		cwd = cwdToken
+	}
+	originCLI, originID, _ := strings.Cut(src, ":")
+	var chatVal any
+	if s.Chat != "" {
+		chatVal = s.Chat
+	}
+	var promptVal any
+	if s.Prompt != "" {
+		promptVal = s.Prompt
+	}
+	return GigResult(map[string]any{
+		"mode":            mode,
+		"export_id":       exportID,
+		"origin":          map[string]any{"cli": originCLI, "id": originID, "cwd": cwd},
+		"cli":             cli,
+		"model":           s.Model,
+		"effort":          s.Effort,
+		"chat":            chatVal,
+		"path":            s.Path,
+		"cwd":             cwd,
+		"argv":            argv,
+		"env":             env,
+		"start_prompt":    s.StartPrompt,
+		"prompt":          promptVal,
+		"transcript_path": "",
+		"summary_path":    nil,
+	})
+}
+
+const cwdToken = "⟦cwd⟧"
+
+func writeSwitchArm(b *strings.Builder, key, src string, s GigSwitch) {
+	b.WriteString("        " + shQuote(key) + ")\n")
+	if s.Exit != 0 {
+		if s.Raw != "" {
+			b.WriteString("          printf '%s\\n' " + shQuote(s.Raw) + "\n")
+			if s.Message != "" {
+				b.WriteString("          echo " + shQuote(s.Message) + " >&2\n")
+			}
+			b.WriteString("          exit " + itoa(s.Exit) + " ;;\n")
+			return
+		}
+		code := "operational"
+		if s.Exit == 2 {
+			code = "usage"
+		}
+		msg := s.Message
+		if msg == "" {
+			msg = "gig: switch refused"
+		}
+		b.WriteString("          printf '%s\\n' " + shQuote(GigRefusal(code, msg)) + "\n")
+		b.WriteString("          echo " + shQuote(msg) + " >&2; exit " + itoa(s.Exit) + " ;;\n")
+		return
+	}
+	doc := s.JSON(src)
+	if count := strings.Count(doc, cwdToken); count > 0 {
+		format := strings.ReplaceAll(doc, "%", "%%")
+		format = strings.ReplaceAll(format, cwdToken, "%s")
+		b.WriteString("          printf " + shQuote(format+`\n`) + strings.Repeat(" \"$sw_cwd\"", count) + "; exit 0 ;;\n")
+		return
+	}
+	b.WriteString("          printf '%s\\n' " + shQuote(doc) + "; exit 0 ;;\n")
+}
+
 // GigWhoChat is one scripted `gig who <role> --resume|--fork <ref> --json`
 // answer. Zero values derive from the fixture row of the ref's provider: the
 // start argv plus its chat.resume/chat.fork arguments ({id} substituted, the
@@ -572,6 +689,9 @@ type GigStub struct {
 	// provider exits 2.
 	WhoResume map[string]GigWhoChat
 	WhoFork   map[string]GigWhoChat
+	// Switch scripts `gig switch <source> [--preset <p> | --cli <c>] --cwd <dir> --prepare --json`.
+	// Keys may be "<source>|<preset>", "<source>|--cli:<cli>", or "<source>" (fallback).
+	Switch map[string]GigSwitch
 }
 
 // GigCall is one recorded invocation of the fake gig.
@@ -649,6 +769,50 @@ func writeGig(dir string, g GigStub) (string, error) {
 	}
 	b.WriteString("              *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"chat %s not found\"}}\\n' \"$3\"; echo \"chat $3 not found\" >&2; exit 1 ;;\n")
 	b.WriteString("            esac ;;\n        esac ;;\n    esac ;;\n")
+	b.WriteString("  switch)\n")
+	b.WriteString("    sw_src=\"$2\"; sw_preset=''; sw_cli=''; sw_cwd=''\n")
+	b.WriteString("    shift 2\n")
+	b.WriteString("    while [ $# -gt 0 ]; do\n")
+	b.WriteString("      case \"$1\" in\n")
+	b.WriteString("        --preset) sw_preset=\"$2\"; shift 2 ;;\n")
+	b.WriteString("        --cli) sw_cli=\"$2\"; shift 2 ;;\n")
+	b.WriteString("        --cwd) sw_cwd=\"$2\"; shift 2 ;;\n")
+	b.WriteString("        *) shift ;;\n")
+	b.WriteString("      esac\n")
+	b.WriteString("    done\n")
+	var presetKeys, cliKeys, bareKeys []string
+	for _, k := range sortedKeys(g.Switch) {
+		switch {
+		case strings.Contains(k, "|--cli:"):
+			cliKeys = append(cliKeys, k)
+		case strings.Contains(k, "|"):
+			presetKeys = append(presetKeys, k)
+		default:
+			bareKeys = append(bareKeys, k)
+		}
+	}
+	if len(presetKeys) > 0 {
+		b.WriteString("    if [ -n \"$sw_preset\" ]; then\n      case \"$sw_src|$sw_preset\" in\n")
+		for _, k := range presetKeys {
+			src, _, _ := strings.Cut(k, "|")
+			writeSwitchArm(&b, k, src, g.Switch[k])
+		}
+		b.WriteString("      esac\n    fi\n")
+	}
+	if len(cliKeys) > 0 {
+		b.WriteString("    if [ -n \"$sw_cli\" ]; then\n      case \"$sw_src|--cli:$sw_cli\" in\n")
+		for _, k := range cliKeys {
+			src, _, _ := strings.Cut(k, "|")
+			writeSwitchArm(&b, k, src, g.Switch[k])
+		}
+		b.WriteString("      esac\n    fi\n")
+	}
+	b.WriteString("    case \"$sw_src\" in\n")
+	for _, k := range bareKeys {
+		writeSwitchArm(&b, k, k, g.Switch[k])
+	}
+	b.WriteString("      *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"switch source %s not found\"}}\\n' \"$sw_src\"; echo \"gig: switch source $sw_src not found\" >&2; exit 1 ;;\n")
+	b.WriteString("    esac ;;\n")
 	b.WriteString("  who)\n")
 	writeWhoChatScan(&b, g)
 	if g.FailPreset != "" {

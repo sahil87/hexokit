@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -438,10 +439,10 @@ func TestSpawn_PrepareWorktreeFailureRollsBack(t *testing.T) {
 	}
 }
 
-// TestParseChatMode covers the closed set: the two known modes parse, every
+// TestParseChatMode covers the closed set: the three known modes parse, every
 // other value is an error naming them.
 func TestParseChatMode(t *testing.T) {
-	for _, m := range []ChatMode{ChatResume, ChatFork} {
+	for _, m := range []ChatMode{ChatResume, ChatFork, ChatSwitch} {
 		got, err := ParseChatMode(string(m))
 		if err != nil || got != m {
 			t.Errorf("ParseChatMode(%q) = %q, %v", m, got, err)
@@ -1909,4 +1910,280 @@ func TestSpawnShellKindSkipsGig(t *testing.T) {
 	if !strings.Contains(logged, `exec "${SHELL:-/bin/sh}"`) {
 		t.Errorf("new-window args %q missing bare shell command", logged)
 	}
+}
+
+func TestSpawn_ChatSwitchCheckout(t *testing.T) {
+	chat := "claude:" + testRef
+	dir := t.TempDir()
+	repoRoot := t.TempDir()
+	newWindowLog := filepath.Join(dir, "new-window.log")
+	wtCalled := filepath.Join(dir, "wt-called")
+	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+	testutil.WriteGig(t, dir, testutil.GigStub{
+		Switch: map[string]testutil.GigSwitch{
+			chat + "|codex": {
+				Mode:        "canonical",
+				CLI:         "codex",
+				Argv:        []string{"codex", "resume", "9a12b3c4-0000-4000-8000-000000000002", "-m", "gpt-6.3-astra"},
+				Env:         map[string]string{"FOO": "bar"},
+				StartPrompt: "argument",
+			},
+		},
+	})
+	t.Setenv("PATH", dir)
+	async := stubAsyncDelivery(t)
+
+	res, err := Spawn(context.Background(), Options{
+		Server:         "work",
+		Session:        "dev",
+		RepoRoot:       repoRoot,
+		Where:          "checkout",
+		Chat:           chat,
+		ChatMode:       ChatSwitch,
+		AgentPreset:    "codex",
+		WindowNameBase: "feature-codex",
+	})
+	if err != nil {
+		t.Fatalf("Spawn(switch checkout) error: %v", err)
+	}
+	if _, statErr := os.Stat(wtCalled); statErr == nil {
+		t.Error("checkout switch invoked wt")
+	}
+	if res.TransferMode != TransferModeCanonical || res.TargetCLI != "codex" || res.WindowName != "feature-codex" {
+		t.Errorf("Result = %+v", res)
+	}
+	if len(*async) != 0 {
+		t.Errorf("canonical switch triggered typed delivery: %+v", *async)
+	}
+	raw, _ := os.ReadFile(newWindowLog)
+	if !strings.Contains(string(raw), "env") || !strings.Contains(string(raw), "FOO=bar") || !strings.Contains(string(raw), "codex") {
+		t.Errorf("new-window args missing prepared env/argv: %s", raw)
+	}
+}
+
+func TestSpawn_ChatSwitchCheckoutFailureMakesZeroTmuxCalls(t *testing.T) {
+	dir := t.TempDir()
+	tmuxCalled := filepath.Join(dir, "tmux-called")
+	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n: > "+tmuxCalled+"\nexit 1\n")
+	testutil.WriteGig(t, dir, testutil.GigStub{
+		Switch: map[string]testutil.GigSwitch{
+			"claude:" + testRef: {Exit: 1, Message: "preset missing"},
+		},
+	})
+	t.Setenv("PATH", dir)
+
+	_, err := Spawn(context.Background(), Options{
+		Server:      "work",
+		Session:     "dev",
+		RepoRoot:    t.TempDir(),
+		Where:       "checkout",
+		Chat:        "claude:" + testRef,
+		ChatMode:    ChatSwitch,
+		AgentPreset: "codex",
+	})
+	var ece *ExitCodeError
+	if !errors.As(err, &ece) || ece.Code != ExitValidation {
+		t.Fatalf("err = %v, want ExitValidation", err)
+	}
+	if _, statErr := os.Stat(tmuxCalled); statErr == nil {
+		t.Error("tmux was called despite PrepareChatSwitch failure")
+	}
+}
+
+func TestSpawn_ChatSwitchWorktreeWithSubdirAndRollback(t *testing.T) {
+	chat := "claude:" + testRef
+
+	t.Run("worktree mode passes windowRoot (with subdir) as --cwd", func(t *testing.T) {
+		dir := t.TempDir()
+		worktree := filepath.Join(t.TempDir(), "wt-switch")
+		subdir := filepath.Join("app", "backend")
+		if err := os.MkdirAll(filepath.Join(worktree, subdir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		newWindowLog := filepath.Join(dir, "new-window.log")
+		testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", ""))
+		testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+		gigLog := testutil.WriteGig(t, dir, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				chat + "|codex": {
+					Mode: "canonical",
+					CLI:  "codex",
+					Argv: []string{"codex", "resume", "9a12b3c4-0000-4000-8000-000000000002"},
+				},
+			},
+		})
+		t.Setenv("PATH", dir)
+
+		res, err := Spawn(context.Background(), Options{
+			Server:         "work",
+			Session:        "dev",
+			RepoRoot:       t.TempDir(),
+			Where:          "worktree",
+			WorktreeSubdir: subdir,
+			Chat:           chat,
+			ChatMode:       ChatSwitch,
+			AgentPreset:    "codex",
+		})
+		if err != nil {
+			t.Fatalf("Spawn(switch worktree): %v", err)
+		}
+		if res.WorktreePath != worktree || res.TransferMode != TransferModeCanonical || res.TargetCLI != "codex" {
+			t.Errorf("Result = %+v", res)
+		}
+		cs := testutil.ReadGigCalls(t, gigLog)
+		wantCwd := filepath.Join(worktree, subdir)
+		if len(cs) != 1 || !slices.Contains(cs[0].Argv, wantCwd) {
+			t.Errorf("gig switch calls = %+v, want --cwd %q", cs, wantCwd)
+		}
+	})
+
+	t.Run("worktree prepare failure rolls back worktree and preserves ExitCodeError", func(t *testing.T) {
+		dir := t.TempDir()
+		worktree := filepath.Join(t.TempDir(), "wt-rollback")
+		if err := os.MkdirAll(worktree, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wtDeleteLog := filepath.Join(dir, "wt-delete.log")
+		tmuxCalled := filepath.Join(dir, "tmux-called")
+		testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", "printf '%s\\n' \"$*\" >> "+wtDeleteLog))
+		testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n: > "+tmuxCalled+"\nexit 1\n")
+		testutil.WriteGig(t, dir, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				chat + "|codex": {Exit: 1, Message: "switch refused"},
+			},
+		})
+		t.Setenv("PATH", dir)
+
+		res, err := Spawn(context.Background(), Options{
+			Server:      "work",
+			Session:     "dev",
+			RepoRoot:    t.TempDir(),
+			Where:       "worktree",
+			Chat:        chat,
+			ChatMode:    ChatSwitch,
+			AgentPreset: "codex",
+		})
+		var ece *ExitCodeError
+		if !errors.As(err, &ece) || ece.Code != ExitValidation {
+			t.Fatalf("err = %v, want ExitValidation preserved across errors.Join", err)
+		}
+		if res.WorktreePath != worktree {
+			t.Errorf("res.WorktreePath = %q, want %q", res.WorktreePath, worktree)
+		}
+		if _, statErr := os.Stat(tmuxCalled); statErr == nil {
+			t.Error("tmux was called despite worktree switch failure")
+		}
+		delRaw, readErr := os.ReadFile(wtDeleteLog)
+		if readErr != nil || !strings.Contains(string(delRaw), "delete --non-interactive wt-rollback") {
+			t.Errorf("wt delete log = %q (err=%v), want rollback delete", string(delRaw), readErr)
+		}
+	})
+}
+
+func TestSpawn_ChatSwitchPromptDelivery(t *testing.T) {
+	chat := "claude:" + testRef
+
+	t.Run("kimi prompt mode with empty start_prompt triggers typed delivery", func(t *testing.T) {
+		dir := t.TempDir()
+		newWindowLog := filepath.Join(dir, "new-window.log")
+		testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+		testutil.WriteGig(t, dir, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				chat + "|kimi": {
+					Mode:        "prompt",
+					CLI:         "kimi",
+					Argv:        []string{"kimi", "--auto"},
+					StartPrompt: "",
+					Prompt:      "Read /tmp/transcript.md and continue.",
+				},
+			},
+		})
+		t.Setenv("PATH", dir)
+		async := stubAsyncDelivery(t)
+
+		res, err := Spawn(context.Background(), Options{
+			Server:      "work",
+			Session:     "dev",
+			RepoRoot:    t.TempDir(),
+			Where:       "checkout",
+			Chat:        chat,
+			ChatMode:    ChatSwitch,
+			AgentPreset: "kimi",
+		})
+		if err != nil {
+			t.Fatalf("Spawn(kimi switch): %v", err)
+		}
+		if res.TransferMode != TransferModePrompt || res.TargetCLI != "kimi" {
+			t.Errorf("Result = %+v", res)
+		}
+		if len(*async) != 1 || (*async)[0].paneID != "%9" || (*async)[0].task != "Read /tmp/transcript.md and continue." {
+			t.Fatalf("async deliveries = %+v, want one typed delivery with prompt", *async)
+		}
+		raw, _ := os.ReadFile(newWindowLog)
+		if strings.Contains(string(raw), "Read /tmp/transcript.md") {
+			t.Errorf("kimi pane 0 must launch bare, not embed prompt in argv: %s", raw)
+		}
+	})
+
+	t.Run("opencode prompt mode with flag start_prompt skips typed delivery", func(t *testing.T) {
+		dir := t.TempDir()
+		newWindowLog := filepath.Join(dir, "new-window.log")
+		testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+		testutil.WriteGig(t, dir, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				chat + "|opencode": {
+					Mode:        "prompt",
+					CLI:         "opencode",
+					Argv:        []string{"opencode", "--auto", "--prompt", "Read /tmp/transcript.md"},
+					StartPrompt: "flag:--prompt",
+					Prompt:      "Read /tmp/transcript.md",
+				},
+			},
+		})
+		t.Setenv("PATH", dir)
+		async := stubAsyncDelivery(t)
+
+		res, err := Spawn(context.Background(), Options{
+			Server:      "work",
+			Session:     "dev",
+			RepoRoot:    t.TempDir(),
+			Where:       "checkout",
+			Chat:        chat,
+			ChatMode:    ChatSwitch,
+			AgentPreset: "opencode",
+		})
+		if err != nil {
+			t.Fatalf("Spawn(opencode switch): %v", err)
+		}
+		if res.TransferMode != TransferModePrompt || res.TargetCLI != "opencode" {
+			t.Errorf("Result = %+v", res)
+		}
+		if len(*async) != 0 {
+			t.Errorf("opencode must not trigger typed delivery (argv already carries --prompt): %+v", *async)
+		}
+	})
+
+	t.Run("native ChatFork sets TransferModeFork and TargetCLI", func(t *testing.T) {
+		dir := t.TempDir()
+		newWindowLog := filepath.Join(dir, "new-window.log")
+		testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+		testutil.WriteGig(t, dir, testutil.GigStub{})
+		t.Setenv("PATH", dir)
+
+		res, err := Spawn(context.Background(), Options{
+			Server:   "work",
+			Session:  "dev",
+			RepoRoot: t.TempDir(),
+			Where:    "checkout",
+			Chat:     chat,
+			ChatMode: ChatFork,
+		})
+		if err != nil {
+			t.Fatalf("Spawn(fork): %v", err)
+		}
+		if res.TransferMode != TransferModeFork || res.TargetCLI != "claude" {
+			t.Errorf("Result = %+v, want TransferMode=fork TargetCLI=claude", res)
+		}
+	})
 }

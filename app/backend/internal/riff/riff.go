@@ -38,6 +38,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -238,6 +239,12 @@ type Result struct {
 	BaseRef string
 	BaseSHA string
 	Init    string
+	// TransferMode is the conversation transfer mode for fork/switch spawns
+	// ("fork", "native", "canonical", "prompt"); "" for fresh agent/shell/resume.
+	TransferMode TransferMode
+	// TargetCLI is gig's resolved target CLI name for the spawned agent ("" for
+	// shell spawns).
+	TargetCLI string
 }
 
 // OpenedWindow is delivered to the SpawnObserved hook once the window exists:
@@ -303,8 +310,9 @@ type Options struct {
 	// required with it.
 	Chat string
 	// ChatMode selects what Chat reopens: continue the same conversation id
-	// (ChatResume) or branch it into a fresh one (ChatFork). Required when
-	// Chat is set.
+	// (ChatResume), branch it into a fresh one (ChatFork), or switch/transfer
+	// it to a target preset/CLI via `gig switch --prepare --json` (ChatSwitch).
+	// Required when Chat is set.
 	ChatMode ChatMode
 	// WindowNameBase, when non-empty, replaces the derived `riff-<basename>`
 	// window-name base — the fork endpoint passes `<sourceWindowName>-fork`. The
@@ -397,17 +405,24 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		if opts.Chat == "" {
 			return Result{}, ValidationErr("xk riff: a chat mode needs a chat reference")
 		}
-		if opts.ChatMode != ChatResume && opts.ChatMode != ChatFork {
-			return Result{}, ValidationErr("xk riff: a chat spawn needs a chat mode (resume or fork)")
+		if _, merr := ParseChatMode(string(opts.ChatMode)); merr != nil {
+			return Result{}, ValidationErr("xk riff: a chat spawn needs a chat mode (resume, fork, or switch)")
 		}
 		if !gigfacts.ValidChatRef(opts.Chat) {
 			return Result{}, ValidationErr("xk riff: malformed chat reference %q", opts.Chat)
+		}
+		if opts.ChatMode == ChatSwitch && opts.AgentPreset != "" {
+			if msg := validate.ValidateAgentPresetName(opts.AgentPreset); msg != "" {
+				return Result{}, ValidationErr("xk riff: %s", msg)
+			}
 		}
 	}
 
 	var agent ResolvedAgent
 	var cliPanes []PaneSpec
 	var preset *RiffPreset
+	var transferMode TransferMode
+	var targetCLI string
 	//exhaustive:enforce
 	switch kind {
 	case SpawnKindShell:
@@ -415,31 +430,33 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		// succeeds even when gig is absent.
 		cliPanes = []PaneSpec{{Kind: PaneKindCmd, Value: ""}}
 	case SpawnKindAgent:
-		presetName, err := spawnAgentPreset(ctx, opts)
-		if err != nil {
-			return Result{}, err
-		}
-
-		// The launcher: a chat spawn asks gig for the conversation itself (the
-		// chat's CLI selects the agent, so the preset ladder is skipped); anything
-		// else resolves the role under the resolved preset.
 		if opts.Chat != "" {
-			agent, err = resolveChatAgent(ctx, opts.RepoRoot, opts.Chat, opts.ChatMode)
+			//exhaustive:enforce
+			switch opts.ChatMode {
+			case ChatResume, ChatFork:
+				agent, err = resolveChatAgent(ctx, opts.RepoRoot, opts.Chat, opts.ChatMode)
+				if err != nil {
+					return Result{}, classifyResolveError(err)
+				}
+				if opts.ChatMode == ChatFork {
+					transferMode = TransferModeFork
+				}
+				targetCLI = agent.CLIName()
+			case ChatSwitch:
+				// Prepared below: checkout mode prepares before any tmux window
+				// opens; worktree mode prepares after wt create + prepare hook
+				// with rollback on failure.
+			}
 		} else {
+			presetName, perr := spawnAgentPreset(ctx, opts)
+			if perr != nil {
+				return Result{}, perr
+			}
 			agent, err = ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
-		}
-		if err != nil {
-			// A resolution failure never reaches a creation subprocess: gig
-			// missing is a precondition (CLI exit 1, API 500), anything else the
-			// subprocess class (CLI exit 3, API 500 through riffStatusForError).
-			if errors.Is(err, ErrGigMissing) {
-				return Result{}, err
+			if err != nil {
+				return Result{}, classifyResolveError(err)
 			}
-			var ece *ExitCodeError
-			if errors.As(err, &ece) {
-				return Result{}, ece
-			}
-			return Result{}, &ExitCodeError{Code: ExitSubprocess, Msg: err.Error()}
+			targetCLI = agent.CLIName()
 		}
 
 		if opts.RiffPreset != "" {
@@ -466,7 +483,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 	}
 	spec.Launcher = launcher
 	spec.Provider = agent.Provider
-	if opts.Chat == "" && kind == SpawnKindAgent {
+	if kind == SpawnKindAgent && (opts.Chat == "" || opts.ChatMode == ChatSwitch) {
 		spec.AgentPreset = opts.AgentPreset
 	}
 	spec.Detached = opts.Detached
@@ -533,6 +550,40 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 			}
 		}
 	}
+
+	if kind == SpawnKindAgent && opts.ChatMode == ChatSwitch {
+		fallbackCLI, _, _ := strings.Cut(opts.Chat, ":")
+		prepared, serr := PrepareChatSwitch(ctx, opts.RepoRoot, opts.Chat, opts.AgentPreset, fallbackCLI, windowRoot)
+		if serr != nil {
+			if !opts.isCheckout() && created.Path != "" {
+				rollbackErr := rollbackWorktree(spec, created.Path)
+				return Result{WorktreePath: created.Path}, errors.Join(serr, rollbackErr)
+			}
+			return Result{}, serr
+		}
+		switchCmd, lerr := switchLauncher(prepared.Argv, prepared.Env)
+		if lerr != nil {
+			if !opts.isCheckout() && created.Path != "" {
+				rollbackErr := rollbackWorktree(spec, created.Path)
+				return Result{WorktreePath: created.Path}, errors.Join(lerr, rollbackErr)
+			}
+			return Result{}, lerr
+		}
+		spec.Launcher = switchCmd
+		spec.Provider = path.Base(prepared.Argv[0])
+		spec.StartPrompt = prepared.StartPrompt
+		if prepared.Mode == TransferModePrompt && prepared.StartPrompt == StartPromptNone && prepared.Prompt != "" {
+			// Prompt-mode CLIs with empty start_prompt (kimi) launch bare and
+			// receive the generated handoff prompt via typed delivery; skip
+			// ApplySkillPrefix since Prompt is prose, not a slash skill.
+			spec.Panes = []PaneSpec{{Kind: PaneKindSkill, Value: prepared.Prompt}}
+		} else {
+			spec.Panes = []PaneSpec{{Kind: PaneKindSkill, Value: ""}}
+		}
+		transferMode = prepared.Mode
+		targetCLI = prepared.CLI
+	}
+
 	name, windowID, paneID, err := spawnRiffReturningName(ctx, windowRoot, spec, created)
 	if err != nil {
 		return Result{}, err
@@ -551,7 +602,22 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		BaseRef:      created.BaseRef,
 		BaseSHA:      created.BaseSHA,
 		Init:         created.Init,
+		TransferMode: transferMode,
+		TargetCLI:    targetCLI,
 	}, nil
+}
+
+// classifyResolveError maps agent/chat resolution errors to the engine's
+// error taxonomy (preserving ErrGigMissing and *ExitCodeError).
+func classifyResolveError(err error) error {
+	if errors.Is(err, ErrGigMissing) {
+		return err
+	}
+	var ece *ExitCodeError
+	if errors.As(err, &ece) {
+		return ece
+	}
+	return &ExitCodeError{Code: ExitSubprocess, Msg: err.Error()}
 }
 
 // spawnAgentPreset resolves the one agent-preset name a fresh spawn carries.
