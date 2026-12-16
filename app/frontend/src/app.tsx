@@ -637,7 +637,6 @@ function AppLayoutContent() {
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const isMobileLayout = useIsMobile();
   const { mode: layoutTopBarMode } = useTopBarMode();
-  const { sidebarOpen: layoutSidebarOpen } = useChromeState();
   const { openNewSheet: openLayoutNewSheet, newSheetOpen: layoutNewSheetOpen } = useNewSheet();
   const createWorkspaceLayout = useCreateWorkspace();
   const { createGroup: createGroupLayout } = useCreateGroup();
@@ -983,7 +982,7 @@ function AppLayoutContent() {
         controllerRef={workspaceLauncherRef}
         activeServer={layoutActiveServer}
         currentPath={layoutCurrentPath}
-        sidebarOpen={layoutSidebarOpen}
+        sidebarOpen={topBarSlot?.sidebarOpen ?? false}
         hasActiveWorkspace={Boolean(layoutActiveServer && layoutActiveServer !== DAEMON_SERVER)}
         servers={layoutServerNames}
         sessionsByServer={layoutSessionsRecord}
