@@ -18,7 +18,6 @@ import (
 	"hexokit/internal/codebridge"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 // --- seams + fixtures ---
@@ -174,46 +173,16 @@ func withCodeEmbedded(t *testing.T, version string, ok bool) {
 // bleeds.
 func runCodeCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetCodeFlagState(t)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"code"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	executed, err := rootCmd.ExecuteC()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"code"}, args...))
+	executed, err := root.ExecuteC()
 	if err != nil && stdout.Len() == 0 {
 		jsonErrorEnvelope(executed, err)
 	}
 	return stdout.String(), stderr.String(), err
-}
-
-func resetCodeFlagState(t *testing.T) {
-	t.Helper()
-	reset := func() {
-		for _, c := range []*cobra.Command{codeExecCmd, codeEditorsCmd, codeEditorsAliasCmd, codeCommandsCmd} {
-			c.Flags().VisitAll(func(f *pflag.Flag) {
-				_ = f.Value.Set(f.DefValue)
-				f.Changed = false
-			})
-			c.SilenceErrors = false
-		}
-		codeExecFolderFlag, codeExecEditorFlag, codeExecTabFlag = "", "", ""
-		codeExecAllFlag, codeExecJSONFlag = false, false
-		codeExecTimeoutFlag = codeDefaultTimeout
-		codeCmdsFolderFlag, codeCmdsEditorFlag, codeCmdsTabFlag = "", "", ""
-		if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-			_ = f.Value.Set("false")
-			f.Changed = false
-		}
-		quiet = false
-	}
-	reset()
-	t.Cleanup(reset)
 }
 
 func codeStartedAgo(d time.Duration) string {
@@ -365,8 +334,9 @@ func TestCodeExecUsageErrorsExitTwo(t *testing.T) {
 }
 
 func TestCodeUsesRootHostFlag(t *testing.T) {
-	rootHost := rootCmd.PersistentFlags().Lookup(hostFlagName)
-	for _, cmd := range []*cobra.Command{codeExecCmd, codeCommandsCmd} {
+	root := newRootCmd()
+	rootHost := root.PersistentFlags().Lookup(hostFlagName)
+	for _, cmd := range []*cobra.Command{findSubcmd(t, root, "code", "exec"), findSubcmd(t, root, "code", "commands")} {
 		if cmd.LocalFlags().Lookup("editor") == nil || cmd.LocalFlags().Lookup(hostFlagName) != nil ||
 			cmd.InheritedFlags().Lookup(hostFlagName) != rootHost {
 			t.Errorf("%s must keep --editor local and inherit --host from the root", cmd.CommandPath())

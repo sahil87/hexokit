@@ -33,19 +33,21 @@ const (
 	browseReceiptMax = 128 << 10
 )
 
-var browseCmd = &cobra.Command{
-	Use:   "browse <url>",
-	Short: "Open a URL in the calling tab's web strip",
-	Long: "Open an HTTP, HTTPS or file URL, or a :PORT target, in the calling tab's web strip. " +
-		"Outside a covered pane or if the daemon is unreachable, use the platform opener. " +
-		"Other opener arguments pass through. JavaScript and data URLs are refused. " +
-		"On macOS, direct /usr/bin/open calls open on the Mac host. " +
-		"See 'rk help browse' for this help.",
-	Example:            "  xk browse https://example.com\n  xk browse :4321",
-	DisableFlagParsing: true,
-	Args:               cobra.ArbitraryArgs,
-	SilenceUsage:       true,
-	RunE:               runBrowse,
+func newBrowseCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "browse <url>",
+		Short: "Open a URL in the calling tab's web strip",
+		Long: "Open an HTTP, HTTPS or file URL, or a :PORT target, in the calling tab's web strip. " +
+			"Outside a covered pane or if the daemon is unreachable, use the platform opener. " +
+			"Other opener arguments pass through. JavaScript and data URLs are refused. " +
+			"On macOS, direct /usr/bin/open calls open on the Mac host. " +
+			"See 'rk help browse' for this help.",
+		Example:            "  xk browse https://example.com\n  xk browse :4321",
+		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
+		SilenceUsage:       true,
+		RunE:               runBrowse,
+	}
 }
 
 var (

@@ -17,7 +17,7 @@ import (
 // those too. `rk agent teardown && rk agent setup` is the one-time move from
 // the old hooks to gig's.
 
-var agentTeardownCmd = func() *cobra.Command {
+func newAgentTeardownCmd() *cobra.Command {
 	var yes, dryRun bool
 	c := &cobra.Command{
 		Use:   "teardown",
@@ -41,7 +41,7 @@ var agentTeardownCmd = func() *cobra.Command {
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "Remove without prompting (non-interactive consent)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be removed and write nothing (wins over --yes)")
 	return c
-}()
+}
 
 // runAgentTeardown runs the teardown step; split from RunE so it is testable
 // without a TTY.
@@ -52,8 +52,4 @@ func runAgentTeardown(sink outputSink, in io.Reader, cons consent) error {
 	}
 	_, err = agentTeardownStep(sink, bufio.NewReader(in), home, cons)
 	return err
-}
-
-func init() {
-	agentCmd.AddCommand(agentTeardownCmd)
 }

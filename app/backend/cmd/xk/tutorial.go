@@ -60,12 +60,12 @@ const (
 // it; the default tolerates a slow agent boot.
 var tutorialDeliverDeadline = 25 * time.Second
 
-var tutorialRoleFlag string
-
-var tutorialCmd = &cobra.Command{
-	Use:   "tutorial [--role <role>]",
-	Short: "Open the guided tour — an agent-run tutorial tab in this session",
-	Long: `Open the HexoKit guided tour: a window named 'tutorial' in the current
+func newTutorialCmd() *cobra.Command {
+	var role string
+	cmd := &cobra.Command{
+		Use:   "tutorial [--role <role>]",
+		Short: "Open the guided tour — an agent-run tutorial tab in this session",
+		Long: `Open the HexoKit guided tour: a window named 'tutorial' in the current
 tmux session, running an agent that walks you through HexoKit chapter by chapter.
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
@@ -93,12 +93,13 @@ Exit codes:
   0  success (including a window opened with an undeliverable kickoff)
   1  precondition failure ($TMUX unset)
   3  subprocess failure (tmux non-zero exit, timeout)`,
-	Args: cobra.NoArgs,
-	RunE: runTutorialWithExitCode,
-}
-
-func init() {
-	tutorialCmd.Flags().StringVar(&tutorialRoleFlag, "role", riff.RoleFast, "gig role the tour agent's launcher resolves from")
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runTutorialWithExitCode(cmd, role)
+		},
+	}
+	cmd.Flags().StringVar(&role, "role", riff.RoleFast, "gig role the tour agent's launcher resolves from")
+	return cmd
 }
 
 // tutorial*Fn are package-level seams so runTutorial can be tested without a
@@ -125,24 +126,15 @@ var (
 // applies (same as runRiffWithExitCode): the message prints bare to stderr and
 // the process exits with the carried code; any other error returns to
 // main.execute() as a generic exit-1 error.
-func runTutorialWithExitCode(cmd *cobra.Command, _ []string) error {
-	err := runTutorial(cmd)
-	if err == nil {
-		return nil
-	}
-	var ece *riff.ExitCodeError
-	if errors.As(err, &ece) {
-		fmt.Fprintln(cmd.ErrOrStderr(), ece.Msg)
-		exitRecorded(err, ece.Code)
-	}
-	return err
+func runTutorialWithExitCode(cmd *cobra.Command, role string) error {
+	return reportRiffExitCode(cmd, runTutorial(cmd, role), false)
 }
 
 // runTutorial is the testable core: precondition ($TMUX) → session-scoped
 // singleton probe → resolve the agent → open the launcher window (the kickoff
 // on the argv when the start command takes an opening prompt) → typed kickoff
 // delivery otherwise. No tmux subprocess runs before the precondition passes.
-func runTutorial(cmd *cobra.Command) error {
+func runTutorial(cmd *cobra.Command, role string) error {
 	if tutorialOriginalTMUXFn() == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk tutorial: not inside a tmux session ($TMUX unset) — open the HexoKit dashboard, create a session/window for this directory, then run `xk tutorial` inside it"}
 	}
@@ -183,7 +175,7 @@ func runTutorial(cmd *cobra.Command) error {
 	// gig is required: a missing gig or a failed resolution stops the command
 	// with its message (the install hint when gig is absent) before any
 	// window is created.
-	agent, err := tutorialResolveAgentFn(ctx, config.FindGitRoot(cwd), tutorialRoleFlag)
+	agent, err := tutorialResolveAgentFn(ctx, config.FindGitRoot(cwd), role)
 	if err != nil {
 		return err
 	}
@@ -202,7 +194,7 @@ func runTutorial(cmd *cobra.Command) error {
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk tutorial: tmux new-window failed: %v", err)}
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, role %q).\n", tutorialWindowName, tutorialRoleFlag)
+	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, role %q).\n", tutorialWindowName, role)
 
 	// Typed-kickoff delivery runs only when the kickoff did not ride the
 	// launch argv. Best-effort: the window and its agent exist either way, so

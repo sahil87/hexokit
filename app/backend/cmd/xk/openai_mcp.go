@@ -20,10 +20,11 @@ var (
 	openAIMCPRestartCLIFn   = daemon.RestartOpenAIMCP
 )
 
-var openAIMCPCmd = &cobra.Command{
-	Use:   "openai-mcp",
-	Short: "Manage the ChatGPT connector's tunnel-client (OpenAI Secure MCP Tunnel)",
-	Long: `Manage the ChatGPT connector: OpenAI's tunnel-client, run by the daemon in
+func newOpenAIMCPCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "openai-mcp",
+		Short: "Manage the ChatGPT connector's tunnel-client (OpenAI Secure MCP Tunnel)",
+		Long: `Manage the ChatGPT connector: OpenAI's tunnel-client, run by the daemon in
 the rk-openai-mcp session so ChatGPT can call this host's MCP tools (/mcp)
 through an outbound-only tunnel. No inbound port opens.
 
@@ -43,12 +44,12 @@ Subcommands:
   restart  Kill and restart the session (applies a new tunnel ID or key)
 
 Spec: docs/specs/openai-mcp.md.`,
-}
+	}
 
-var openAIMCPInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Download the latest tunnel-client release and activate it",
-	Long: `Download the latest tunnel-client release for this host (linux/darwin,
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Download the latest tunnel-client release and activate it",
+		Long: `Download the latest tunnel-client release for this host (linux/darwin,
 amd64/arm64) from github.com/openai/tunnel-client, verify its SHA256 against
 the release digest, extract the tunnel-client binary, and activate it under
 ~/.local/state/hexokit/openai-mcp/bin/<version>/ via an atomic 'current'
@@ -58,15 +59,15 @@ Idempotent: when the managed install already matches the latest release,
 nothing is downloaded. A missing or mismatched digest fails closed and leaves
 the previous install untouched. There is no version-pin flag: install means
 "go to latest".`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runOpenAIMCPInstall,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runOpenAIMCPInstall,
+	}
 
-var openAIMCPStartCmd = &cobra.Command{
-	Use:   "start",
-	Short: "Start the connector's tunnel-client session now",
-	Long: `Start the rk-openai-mcp session (a sibling of rk-daemon on the same tmux
+	startCmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the connector's tunnel-client session now",
+		Long: `Start the rk-openai-mcp session (a sibling of rk-daemon on the same tmux
 socket): the same ensure path the daemon runs at start, exposed so the
 rk-jobs install chain and manual recovery share one implementation. The
 tunnel-client profile is regenerated from settings first.
@@ -74,15 +75,15 @@ tunnel-client profile is regenerated from settings first.
 Errors when the connector is unconfigured (no tunnel ID or API key) or
 tunnel-client is not installed. Gated on the daemon running: start it with
 'xk serve -d' first. A connector that is off is a skip, never a start.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runOpenAIMCPStart,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runOpenAIMCPStart,
+	}
 
-var openAIMCPRestartCmd = &cobra.Command{
-	Use:   "restart",
-	Short: "Kill and restart the connector's tunnel-client session",
-	Long: `Kill the rk-openai-mcp session (if any) and start it again from a freshly
+	restartCmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Kill and restart the connector's tunnel-client session",
+		Long: `Kill the rk-openai-mcp session (if any) and start it again from a freshly
 derived profile, so a new tunnel ID or API key takes effect and a stuck
 tunnel-client recovers. A missing tunnel-client starts the install job in
 rk-jobs instead. Refuses while the connector is off: a restart never turns it
@@ -90,22 +91,20 @@ on. The same action as the palette's "ChatGPT connector: Restart".
 
 The profile's /mcp address comes from RK_HOST and RK_PORT (else config.yaml's
 port), so run it where the daemon's values apply.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runOpenAIMCPRestart,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runOpenAIMCPRestart,
+	}
 
-func init() {
-	openAIMCPCmd.AddCommand(openAIMCPInstallCmd)
-	openAIMCPCmd.AddCommand(openAIMCPStartCmd)
-	openAIMCPCmd.AddCommand(openAIMCPRestartCmd)
+	cmd.AddCommand(installCmd, startCmd, restartCmd)
 	// Nested subcommands wrap their own arg validators as usage-class (exit
-	// 2); root.go's wrap loop covers only rootCmd's direct children.
-	for _, c := range openAIMCPCmd.Commands() {
+	// 2); root.go's wrap loop covers only root's direct children.
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 func runOpenAIMCPInstall(cmd *cobra.Command, _ []string) error {

@@ -12,7 +12,6 @@ import (
 	"hexokit/internal/daemon/autostart"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 // fakeAutostart records the verb it served and returns canned outcomes, so
@@ -38,33 +37,22 @@ func withFakeAutostart(t *testing.T, f *fakeAutostart) {
 	t.Cleanup(func() { autostartBackendFn = orig })
 }
 
-// runAutostartRoot executes rootCmd with args, resetting the given commands'
-// flags before the run and at cleanup, because cobra keeps parsed flag values
-// on the shared command tree between Execute calls.
-func runAutostartRoot(t *testing.T, reset []*cobra.Command, args ...string) (string, error) {
+func runAutostartRoot(t *testing.T, _ []*cobra.Command, args ...string) (string, error) {
 	t.Helper()
-	resetFlags := func() {
-		for _, c := range reset {
-			c.Flags().VisitAll(func(f *pflag.Flag) { _ = f.Value.Set(f.DefValue); f.Changed = false })
-		}
-	}
-	resetFlags()
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(new(bytes.Buffer))
-	rootCmd.SetArgs(args)
-	t.Cleanup(func() {
-		rootCmd.SetArgs(nil)
-		resetFlags()
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(new(bytes.Buffer))
+	root.SetArgs(args)
+	err := root.Execute()
 	return buf.String(), err
 }
 
-var autostartVerbCmds = []*cobra.Command{daemonAutostartOnCmd, daemonAutostartOffCmd, daemonAutostartStatusCmd}
+var autostartVerbCmds []*cobra.Command
 
 func TestDaemonAutostartRegistered(t *testing.T) {
-	dCmd := findChildCmd(rootCmd, "daemon")
+	root := newRootCmd()
+	dCmd := findChildCmd(root, "daemon")
 	a := findChildCmd(dCmd, "autostart")
 	if a == nil {
 		t.Fatal("daemon has no 'autostart' subcommand")
@@ -79,13 +67,16 @@ func TestDaemonAutostartRegistered(t *testing.T) {
 			t.Errorf("autostart %s has no --json flag", want)
 		}
 	}
-	now := daemonAutostartOnCmd.Flags().Lookup("now")
+	now := findChildCmd(a, "on").Flags().Lookup("now")
 	if now == nil || now.DefValue != "false" {
 		t.Errorf("autostart on --now flag = %+v, want default false", now)
 	}
 }
 
 func TestDaemonAutostartHelpDescribesBootContract(t *testing.T) {
+	daemonAutostartCmd := newDaemonAutostartCmd()
+	daemonAutostartOnCmd := findSubcmd(t, daemonAutostartCmd, "on")
+	daemonAutostartOffCmd := findSubcmd(t, daemonAutostartCmd, "off")
 	for _, want := range []string{"login shell can find tmux", "enables lingering", "login only (not boot)", "nothing is left installed"} {
 		if !strings.Contains(daemonAutostartCmd.Long, want) {
 			t.Errorf("autostart help lacks %q", want)
@@ -224,7 +215,7 @@ func TestDaemonAutostart_UnsupportedPlatformErrors(t *testing.T) {
 }
 
 func TestDaemonStart_IfNotRunning(t *testing.T) {
-	reset := []*cobra.Command{daemonStartCmd}
+	var reset []*cobra.Command
 	tests := []struct {
 		name    string
 		args    []string

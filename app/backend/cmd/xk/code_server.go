@@ -51,10 +51,11 @@ var codeBridgeEmbeddedFn = codebridge.Embedded
 // extension step so tests capture calls without a managed code-server binary.
 var installBridgeExtensionFn = codeserver.InstallBridgeExtension
 
-var codeServerCmd = &cobra.Command{
-	Use:   "code-server",
-	Short: "Manage the rk-owned code-server install (the /code lens editor)",
-	Long: `Manage the rk-owned code-server install — the editor behind the dashboard's
+func newCodeServerCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "code-server",
+		Short: "Manage the rk-owned code-server install (the /code lens editor)",
+		Long: `Manage the rk-owned code-server install — the editor behind the dashboard's
 /code lens.
 
 run-kit installs code-server itself: the official standalone release tarball
@@ -76,12 +77,12 @@ Subcommands:
   update   Install the latest release and respawn the session to apply it
 
 See 'xk code-server <subcommand> --help' for details.`,
-}
+	}
 
-var codeServerInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Download the latest code-server release and activate it",
-	Long: `Download the latest standalone code-server release tarball for this host
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Download the latest code-server release and activate it",
+		Long: `Download the latest standalone code-server release tarball for this host
 (linux/macos, amd64/arm64) from the official GitHub releases, verify its
 SHA256 against the release digest, and activate it under
 ~/.local/state/hexokit/code-server/bin/<version>/ via an atomic 'current'
@@ -100,15 +101,15 @@ session is never restarted by install (that is update's job, on a version
 change).
 
 There is deliberately no version-pin flag: install means "go to latest".`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeServerInstall,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runCodeServerInstall,
+	}
 
-var codeServerStartCmd = &cobra.Command{
-	Use:   "start",
-	Short: "Start the daemon-managed code-server session now",
-	Long: `Start the daemon-managed code-server session (rk-code-server, a sibling of
+	startCmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the daemon-managed code-server session now",
+		Long: `Start the daemon-managed code-server session (rk-code-server, a sibling of
 rk-daemon on the same tmux socket) — the same ensure path 'xk daemon start'
 runs, exposed as a subcommand so the rk-jobs install chain and manual recovery
 share one implementation.
@@ -121,15 +122,15 @@ Idempotent: an existing session or an already-serving port (an externally
 managed instance) is a skip, not an error. A missing binary IS an error here
 (unlike the daemon's warn-and-continue posture): install it first with
 'xk code-server install'.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeServerStart,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runCodeServerStart,
+	}
 
-var codeServerRestartCmd = &cobra.Command{
-	Use:   "restart",
-	Short: "Kill and respawn the daemon-managed code-server session",
-	Long: `Kill the rk-code-server session (if any) and re-run the start path from
+	restartCmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Kill and respawn the daemon-managed code-server session",
+		Long: `Kill the rk-code-server session (if any) and re-run the start path from
 scratch: the binary (managed install, then PATH) and RK_BIN are re-resolved,
 so a hung instance or one spawned from a since-removed binary path (e.g. after
 'brew upgrade') recovers. Waits up to 15s for the port to serve and errors if
@@ -137,15 +138,15 @@ it never does. A missing binary spawns the install-then-start job in rk-jobs.
 The same action as the /code lens's "Restart code-server" button.
 
 Gated on the daemon running — start it with 'xk serve -d' first.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeServerRestart,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runCodeServerRestart,
+	}
 
-var codeServerUpdateCmd = &cobra.Command{
-	Use:   "update",
-	Short: "Update the managed code-server to the latest release",
-	Long: `Update the rk-managed code-server install to the latest release and make it
+	updateCmd := &cobra.Command{
+		Use:   "update",
+		Short: "Update the managed code-server to the latest release",
+		Long: `Update the rk-managed code-server install to the latest release and make it
 take effect: the rk-code-server session is killed and respawned on the new
 binary (code-server's hot exit preserves unsaved buffers; the /code lens
 reconnects briefly). The respawn requires the daemon to be running — with it
@@ -158,26 +159,22 @@ downloaded
 and the session is NOT restarted.
 
 'xk update' runs this leg automatically (best-effort) after upgrading the CLI.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeServerUpdate,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runCodeServerUpdate,
+	}
 
-func init() {
-	codeServerCmd.AddCommand(codeServerInstallCmd)
-	codeServerCmd.AddCommand(codeServerStartCmd)
-	codeServerCmd.AddCommand(codeServerRestartCmd)
-	codeServerCmd.AddCommand(codeServerUpdateCmd)
-
+	cmd.AddCommand(installCmd, startCmd, restartCmd, updateCmd)
 	// Arg-count violations on the children are usage-class (exit 2). root.go's
-	// central wrap loop covers only rootCmd's direct children, so nested
+	// central wrap loop covers only root's direct children, so nested
 	// subcommands wrap their own validators here (same one-place idiom as
 	// desktop.go).
-	for _, c := range codeServerCmd.Commands() {
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 // codeServerHome resolves the home directory for the managed-install paths.

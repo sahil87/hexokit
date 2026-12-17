@@ -84,7 +84,7 @@ func TestInitConfAliasRunsWithDeprecationPointer(t *testing.T) {
 	if got := stdout + stderr; !strings.Contains(got, `Command "init-conf" is deprecated, use `+"`xk mux init-conf`") {
 		t.Errorf("alias must print the deprecation pointer naming `xk mux init-conf`, got stdout: %q stderr: %q", stdout, stderr)
 	}
-	if !initConfAliasCmd.Hidden {
+	if !newInitConfAliasCmd().Hidden {
 		t.Error("the init-conf alias must be hidden from help and the help-dump")
 	}
 

@@ -117,13 +117,9 @@ still reap every match) — pass --all to print the full list.`, tmux.EphemeralO
 	return c
 }
 
-var (
-	// reapFamilyCmd is the `rk mux reap` family member.
-	reapFamilyCmd = newReapCmd("reap", false)
-	// reapAliasCmd is the hidden deprecation alias kept at the root so the old
-	// human-typed form keeps working while pointing at the new one.
-	reapAliasCmd = newReapCmd("reaper", true)
-)
+func newReapAliasCmd() *cobra.Command {
+	return newReapCmd("reaper", true)
+}
 
 // renderDryRun lists each candidate annotated with its would-be action and
 // states that nothing was touched. The list caps at reaperListCap entries

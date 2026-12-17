@@ -17,10 +17,11 @@ import (
 // the context with gui.XrandrTimeout.
 var guiXrandrRunFn gui.DisplayRunner = gui.RunOnDisplay
 
-var guiResizeCmd = &cobra.Command{
-	Use:   "resize <WxH|auto>",
-	Short: "Resize the GUI desktop (gui.geometry)",
-	Long: `Resize the GUI desktop's pixel size (the gui.geometry setting).
+func newGuiResizeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "resize <WxH|auto>",
+		Short: "Resize the GUI desktop (gui.geometry)",
+		Long: `Resize the GUI desktop's pixel size (the gui.geometry setting).
 
 A fixed size — 'xk gui resize 1600x900' — applies live through xrandr and
 persists: windows keep their positions and viewer tiles letterbox instead of
@@ -36,9 +37,10 @@ Refuses (exit 1) when the GUI is off or enabled but not running ('xk gui
 status' has the reason), or when xrandr is not installed; on macOS the
 surface mirrors your live session view-only, so there is no display to
 resize.`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiResize,
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiResize,
+	}
 }
 
 func runGuiResize(cmd *cobra.Command, args []string) error {

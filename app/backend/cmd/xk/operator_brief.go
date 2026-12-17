@@ -29,10 +29,11 @@ var (
 	operatorBriefPaneWindowsFn = bestEffortPaneWindows
 )
 
-var operatorBriefCmd = &cobra.Command{
-	Use:   "brief [-L <server>] [--changed <id>[=<reason>]]... [--state <path>]",
-	Short: "Print the run brief for the operator's tracked items",
-	Long: `Print the brief a one-shot operator run is handed: the changed items with their
+func newOperatorBriefCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "brief [-L <server>] [--changed <id>[=<reason>]]... [--state <path>]",
+		Short: "Print the run brief for the operator's tracked items",
+		Long: `Print the brief a one-shot operator run is handed: the changed items with their
 dependency neighbours and notes, one line for every other tracked item, the run
 rules, and the exit contract. Only the brief is printed on stdout. The state
 file is only read; a missing file renders an empty ledger.
@@ -55,17 +56,15 @@ Exit codes:
   0  printed
   1  operational failure (state file unreadable or malformed)
   2  usage error (invalid server name, empty --changed id)`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorBrief,
-}
-
-func init() {
-	f := operatorBriefCmd.Flags()
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorBrief,
+	}
+	f := cmd.Flags()
 	f.StringArray("changed", nil, "item id that changed, as id or id=reason (repeatable)")
 	f.String("state", "", "read this state file instead of the server's own")
 	f.StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
-	operatorCmd.AddCommand(operatorBriefCmd)
+	return cmd
 }
 
 // parseChangedFlags turns repeated id[=reason] values into one ChangedItem per

@@ -1,19 +1,45 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 )
 
-// quiet is bound to the persistent --quiet flag registered on rootCmd (see
-// root.go init). It is the fallback signal for newSink when a command's own
-// flag set does not resolve --quiet (e.g. a directly-constructed command in a
-// unit test). Production reads the flag off the invoked command; the var keeps
-// the two in sync because cobra's BoolVar writes it during flag parsing.
-var quiet bool
+type quietCtxKey struct{}
+
+// withQuietCtx attaches the --quiet boolean to ctx for helpers whose test-seam
+// signatures accept a context rather than *cobra.Command (e.g. upgrade.go).
+func withQuietCtx(ctx context.Context, q bool) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, quietCtxKey{}, q)
+}
+
+func isQuietCtx(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(quietCtxKey{}).(bool)
+	return v
+}
+
+func isQuiet(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	if f := cmd.Flags().Lookup("quiet"); f != nil {
+		if v, err := cmd.Flags().GetBool("quiet"); err == nil {
+			return v
+		}
+	}
+	return isQuietCtx(cmd.Context())
+}
 
 // outputSink is the single output convention for CLI commands, decided once
 // (Toolkit Principle 9): stdout carries data (machine-consumable results —
@@ -32,18 +58,13 @@ type outputSink struct {
 // newSink builds the sink for a cobra command. Data goes to the command's
 // stdout; chatter goes to the command's stderr unless --quiet is set, in which
 // case it is discarded. It resolves --quiet from the command's own flag set
-// (persistent flags are visible through cmd.Flags()); if the flag is not
-// registered on that command (e.g. a test that constructs a bare command), it
-// falls back to the package-level `quiet` var.
+// (persistent flags are visible through cmd.Flags()) or from cmd.Context().
 func newSink(cmd *cobra.Command) outputSink {
-	q := quiet
-	if f := cmd.Flags().Lookup("quiet"); f != nil {
-		if v, err := cmd.Flags().GetBool("quiet"); err == nil {
-			q = v
-		}
+	if cmd == nil {
+		return outputSink{data: os.Stdout, chatter: os.Stderr}
 	}
 	chatter := cmd.ErrOrStderr()
-	if q {
+	if isQuiet(cmd) {
 		chatter = io.Discard
 	}
 	return outputSink{data: cmd.OutOrStdout(), chatter: chatter}

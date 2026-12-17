@@ -27,11 +27,10 @@ import (
 // §I: 5-10s for short-lived tmux helpers; the present.go precedent).
 const tabCmdTimeout = 5 * time.Second
 
-var (
-	tabWebAddShowFlag bool
-	tabWebLsJSONFlag  bool
-	tabWebJSONFlag    bool
-)
+type tabWebOpts struct {
+	show   bool
+	asJSON bool
+}
 
 // tabWebReceipt is the --json success document of the four web mutations:
 // the window, the affected slot (mv: the destination), add's resolved URL,
@@ -86,125 +85,127 @@ func tabWebRejectShow(cmd *cobra.Command) error {
 	return nil
 }
 
-var tabWebCmd = &cobra.Command{
-	Use:   "web",
-	Short: "Add, remove, move, select, or list a tab's web tabs",
-	Long: "Manage a tab's web-tab family (@rk_win_web_<n>): 'add' attaches a file,\n" +
-		"directory, port, or URL target (the xk present resolution) to the next\n" +
-		"slot; 'rm', 'select', and 'mv' address slots as @N/web/<n>, web/<n>, or\n" +
-		"a bare <n> on the caller's own tab; 'ls' lists the slots.\n\n" +
-		"See 'xk tab web <subcommand> --help' for details.",
-}
+func newTabWebCmd() *cobra.Command {
+	var opts tabWebOpts
+	var lsJSON bool
 
-var tabWebAddCmd = &cobra.Command{
-	Use:   "add [@N] <target> [--show]",
-	Short: "Attach a file, directory, port, or URL to a tab's web-tab strip",
-	Long: "Attach web content to a tab's web-tab family. The target resolves exactly\n" +
-		"like 'xk present' (see 'xk present --help'): a file or directory is served\n" +
-		"live, :PORT and localhost URLs attach via the relative /proxy/<port>/ form,\n" +
-		"and any other URL attaches verbatim. Port targets get a best-effort\n" +
-		"reachability probe first.\n\n" +
-		"Stdout carries the attached slot's address (@N/web/<n>; an idempotent\n" +
-		"re-add prints the existing slot); the resolved URL echoes to stderr.\n" +
-		"--show additionally ensures the web surface is in the tab's layout\n" +
-		"(growing it through the ordinary growth table; a full 3-tile layout\n" +
-		"without web yields its last slot) and selects the added tab. A full strip\n" +
-		"(8 tabs) is an operational failure — rm one first.",
-	Args:         cobra.RangeArgs(1, 2),
-	SilenceUsage: true,
-	RunE:         runTabWebAdd,
-}
+	cmd := &cobra.Command{
+		Use:   "web",
+		Short: "Add, remove, move, select, or list a tab's web tabs",
+		Long: "Manage a tab's web-tab family (@rk_win_web_<n>): 'add' attaches a file,\n" +
+			"directory, port, or URL target (the xk present resolution) to the next\n" +
+			"slot; 'rm', 'select', and 'mv' address slots as @N/web/<n>, web/<n>, or\n" +
+			"a bare <n> on the caller's own tab; 'ls' lists the slots.\n\n" +
+			"See 'xk tab web <subcommand> --help' for details.",
+	}
 
-var tabWebRmCmd = &cobra.Command{
-	Use:   "rm [@N/]web/<n>",
-	Short: "Remove a web tab from a tab's strip",
-	Long: "Remove web tab <n> from the addressed tab's family: the slots above it\n" +
-		"shift down (URL and serve root move together) and the active pointer\n" +
-		"repoints. The address is @N/web/<n>, web/<n>, or a bare <n> on the\n" +
-		"caller's own tab. Prints nothing on success; an out-of-range <n> is an\n" +
-		"operational failure naming the family's length.",
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := tabWebRejectShow(cmd); err != nil {
-			return err
-		}
-		return runTabWebRm(cmd, args)
-	},
-}
+	addCmd := &cobra.Command{
+		Use:   "add [@N] <target> [--show]",
+		Short: "Attach a file, directory, port, or URL to a tab's web-tab strip",
+		Long: "Attach web content to a tab's web-tab family. The target resolves exactly\n" +
+			"like 'xk present' (see 'xk present --help'): a file or directory is served\n" +
+			"live, :PORT and localhost URLs attach via the relative /proxy/<port>/ form,\n" +
+			"and any other URL attaches verbatim. Port targets get a best-effort\n" +
+			"reachability probe first.\n\n" +
+			"Stdout carries the attached slot's address (@N/web/<n>; an idempotent\n" +
+			"re-add prints the existing slot); the resolved URL echoes to stderr.\n" +
+			"--show additionally ensures the web surface is in the tab's layout\n" +
+			"(growing it through the ordinary growth table; a full 3-tile layout\n" +
+			"without web yields its last slot) and selects the added tab. A full strip\n" +
+			"(8 tabs) is an operational failure — rm one first.",
+		Args:         cobra.RangeArgs(1, 2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTabWebAdd(cmd, args, opts)
+		},
+	}
 
-var tabWebSelectCmd = &cobra.Command{
-	Use:   "select [@N/]web/<n>",
-	Short: "Select the active web tab of a tab's strip",
-	Long: "Select web tab <n> as the tab's active web tab (the tile the web surface\n" +
-		"shows). The address is @N/web/<n>, web/<n>, or a bare <n> on the caller's\n" +
-		"own tab. Prints nothing on success; an out-of-range <n> is an operational\n" +
-		"failure naming the family's length.",
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := tabWebRejectShow(cmd); err != nil {
-			return err
-		}
-		return runTabWebSelect(cmd, args)
-	},
-}
+	rmCmd := &cobra.Command{
+		Use:   "rm [@N/]web/<n>",
+		Short: "Remove a web tab from a tab's strip",
+		Long: "Remove web tab <n> from the addressed tab's family: the slots above it\n" +
+			"shift down (URL and serve root move together) and the active pointer\n" +
+			"repoints. The address is @N/web/<n>, web/<n>, or a bare <n> on the\n" +
+			"caller's own tab. Prints nothing on success; an out-of-range <n> is an\n" +
+			"operational failure naming the family's length.",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := tabWebRejectShow(cmd); err != nil {
+				return err
+			}
+			return runTabWebRm(cmd, args, opts)
+		},
+	}
 
-var tabWebMvCmd = &cobra.Command{
-	Use:   "mv [@N/]web/<n> <m>",
-	Short: "Move a web tab to a new slot position",
-	Long: "Move web tab <n> to slot position <m> in the addressed tab's family: the\n" +
-		"tab leaves slot <n> and inserts at <m>, URL and serve root moving as a\n" +
-		"pair, and the active pointer repoints to follow tab identity. The address\n" +
-		"is @N/web/<n>, web/<n>, or a bare <n> on the caller's own tab; <m> is a\n" +
-		"bare 1-based slot. Prints the resulting address on stdout; an\n" +
-		"out-of-range <n> or <m> is an operational failure naming the family's\n" +
-		"length.",
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := tabWebRejectShow(cmd); err != nil {
-			return err
-		}
-		return runTabWebMv(cmd, args)
-	},
-}
+	selectCmd := &cobra.Command{
+		Use:   "select [@N/]web/<n>",
+		Short: "Select the active web tab of a tab's strip",
+		Long: "Select web tab <n> as the tab's active web tab (the tile the web surface\n" +
+			"shows). The address is @N/web/<n>, web/<n>, or a bare <n> on the caller's\n" +
+			"own tab. Prints nothing on success; an out-of-range <n> is an operational\n" +
+			"failure naming the family's length.",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := tabWebRejectShow(cmd); err != nil {
+				return err
+			}
+			return runTabWebSelect(cmd, args, opts)
+		},
+	}
 
-var tabWebLsCmd = &cobra.Command{
-	Use:   "ls [@N] [--json]",
-	Short: "List a tab's web tabs",
-	Long: "List a tab's web-tab slots, one row per slot: index, an '*' on the active\n" +
-		"slot, and the URL. Zero tabs prints nothing and exits 0. --json prints\n" +
-		"{\"windowId\":\"@N\",\"active\":<n>,\"tabs\":[{\"index\":1,\"url\":\"…\",\"root\":\"…\"}]}\n" +
-		"inside the standard {\"ok\":true,\"result\":…} envelope (root omitted when\n" +
-		"empty; tabs is [] never null).",
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runTabWebLs,
-}
+	mvCmd := &cobra.Command{
+		Use:   "mv [@N/]web/<n> <m>",
+		Short: "Move a web tab to a new slot position",
+		Long: "Move web tab <n> to slot position <m> in the addressed tab's family: the\n" +
+			"tab leaves slot <n> and inserts at <m>, URL and serve root moving as a\n" +
+			"pair, and the active pointer repoints to follow tab identity. The address\n" +
+			"is @N/web/<n>, web/<n>, or a bare <n> on the caller's own tab; <m> is a\n" +
+			"bare 1-based slot. Prints the resulting address on stdout; an\n" +
+			"out-of-range <n> or <m> is an operational failure naming the family's\n" +
+			"length.",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := tabWebRejectShow(cmd); err != nil {
+				return err
+			}
+			return runTabWebMv(cmd, args, opts)
+		},
+	}
 
-func init() {
+	lsCmd := &cobra.Command{
+		Use:   "ls [@N] [--json]",
+		Short: "List a tab's web tabs",
+		Long: "List a tab's web-tab slots, one row per slot: index, an '*' on the active\n" +
+			"slot, and the URL. Zero tabs prints nothing and exits 0. --json prints\n" +
+			"{\"windowId\":\"@N\",\"active\":<n>,\"tabs\":[{\"index\":1,\"url\":\"…\",\"root\":\"…\"}]}\n" +
+			"inside the standard {\"ok\":true,\"result\":…} envelope (root omitted when\n" +
+			"empty; tabs is [] never null).",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTabWebLs(cmd, args, lsJSON)
+		},
+	}
+
 	// --show and --json are persistent on the family: the MCP policy row's
 	// drift guard resolves flags on the row's path (the parent), and the verbs
 	// that do not take --show (rm/select/mv) reject it as usage at run time.
-	tabWebCmd.PersistentFlags().BoolVar(&tabWebAddShowFlag, "show", false,
+	cmd.PersistentFlags().BoolVar(&opts.show, "show", false,
 		"Ensure web is in the tab's layout after adding, then select the tab (add only)")
-	tabWebCmd.PersistentFlags().BoolVar(&tabWebJSONFlag, "json", false,
+	cmd.PersistentFlags().BoolVar(&opts.asJSON, "json", false,
 		"Emit the machine-readable envelope (exactly one JSON document on stdout)")
-	tabWebLsCmd.Flags().BoolVar(&tabWebLsJSONFlag, "json", false,
+	lsCmd.Flags().BoolVar(&lsJSON, "json", false,
 		"Print the family as a JSON object inside the {\"ok\",\"result\"} envelope")
-	tabWebCmd.AddCommand(tabWebAddCmd)
-	tabWebCmd.AddCommand(tabWebRmCmd)
-	tabWebCmd.AddCommand(tabWebSelectCmd)
-	tabWebCmd.AddCommand(tabWebMvCmd)
-	tabWebCmd.AddCommand(tabWebLsCmd)
-	// Arg-count violations are usage-class (exit 2) — wrapped at the add site
-	// (tab.go's init runs before this file's).
-	for _, c := range tabWebCmd.Commands() {
+	cmd.AddCommand(addCmd, rmCmd, selectCmd, mvCmd, lsCmd)
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 // tabContext returns the command's context; direct RunE invocations (the
@@ -283,14 +284,14 @@ func webAddShow(ctx context.Context, windowID, server string, target present.Tar
 	return index, url, nil
 }
 
-func runTabWebAdd(cmd *cobra.Command, args []string) error {
+func runTabWebAdd(cmd *cobra.Command, args []string, opts tabWebOpts) error {
 	addrArg := ""
 	targetArg := args[0]
 	if len(args) == 2 {
 		addrArg, targetArg = args[0], args[1]
 	}
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlagValue(cmd))
 	if err != nil {
 		return err
 	}
@@ -316,13 +317,13 @@ func runTabWebAdd(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	index, url, err := webAddShow(ctx, windowID, server, target, tabWebAddShowFlag)
+	index, url, err := webAddShow(ctx, windowID, server, target, opts.show)
 	if err != nil {
 		return err
 	}
 	sink := newSink(cmd)
 	sink.Notef("url: %s\n", url)
-	if tabWebJSONFlag {
+	if opts.asJSON {
 		tabWebEmitReceipt(cmd, ctx, windowID, server, index, url)
 	} else {
 		sink.Dataf("%s/web/%d\n", windowID, index)
@@ -334,7 +335,7 @@ func runTabWebAdd(cmd *cobra.Command, args []string) error {
 // resolveWebSlot parses the rm/select address, requiring an <n> segment, and
 // resolves the tab. A slot-less address is a usage error.
 func resolveWebSlot(ctx context.Context, cmd *cobra.Command, arg string) (resolvedCLITarget, string, string, int, error) {
-	res, addr, windowID, server, err := resolveTabTarget(ctx, cmd, arg, tabServerFlag)
+	res, addr, windowID, server, err := resolveTabTarget(ctx, cmd, arg, tabServerFlagValue(cmd))
 	if err != nil {
 		return resolvedCLITarget{}, "", "", 0, err
 	}
@@ -356,7 +357,7 @@ func webRangeError(ctx context.Context, windowID, server string, n int, err erro
 	return fmt.Errorf("no web tab %d on %s (family has %d)", n, windowID, len(fam.Tabs))
 }
 
-func runTabWebRm(cmd *cobra.Command, args []string) error {
+func runTabWebRm(cmd *cobra.Command, args []string, opts tabWebOpts) error {
 	ctx := tabContext(cmd)
 	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
@@ -370,14 +371,14 @@ func runTabWebRm(cmd *cobra.Command, args []string) error {
 	if err := tmux.WebRemove(ctx, windowID, server, n); err != nil {
 		return webRangeError(ctx, windowID, server, n, err)
 	}
-	if tabWebJSONFlag {
+	if opts.asJSON {
 		tabWebEmitReceipt(cmd, ctx, windowID, server, n, "")
 	}
 	tabWakeFn(ctx, server)
 	return nil
 }
 
-func runTabWebSelect(cmd *cobra.Command, args []string) error {
+func runTabWebSelect(cmd *cobra.Command, args []string, opts tabWebOpts) error {
 	ctx := tabContext(cmd)
 	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
@@ -391,14 +392,14 @@ func runTabWebSelect(cmd *cobra.Command, args []string) error {
 	if err := tmux.WebSelect(ctx, windowID, server, n); err != nil {
 		return webRangeError(ctx, windowID, server, n, err)
 	}
-	if tabWebJSONFlag {
+	if opts.asJSON {
 		tabWebEmitReceipt(cmd, ctx, windowID, server, n, "")
 	}
 	tabWakeFn(ctx, server)
 	return nil
 }
 
-func runTabWebMv(cmd *cobra.Command, args []string) error {
+func runTabWebMv(cmd *cobra.Command, args []string, opts tabWebOpts) error {
 	ctx := tabContext(cmd)
 	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
@@ -417,7 +418,7 @@ func runTabWebMv(cmd *cobra.Command, args []string) error {
 		return webMoveRangeError(ctx, windowID, server, n, to, err)
 	}
 	sink := newSink(cmd)
-	if tabWebJSONFlag {
+	if opts.asJSON {
 		tabWebEmitReceipt(cmd, ctx, windowID, server, to, "")
 	} else {
 		sink.Dataf("%s/web/%d\n", windowID, to)
@@ -452,13 +453,13 @@ type tabWebLsJSONEntry struct {
 	Root  string `json:"root,omitempty"`
 }
 
-func runTabWebLs(cmd *cobra.Command, args []string) error {
+func runTabWebLs(cmd *cobra.Command, args []string, lsJSON bool) error {
 	addrArg := ""
 	if len(args) == 1 {
 		addrArg = args[0]
 	}
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlagValue(cmd))
 	if err != nil {
 		return err
 	}
@@ -473,7 +474,7 @@ func runTabWebLs(cmd *cobra.Command, args []string) error {
 	}
 
 	sink := newSink(cmd)
-	if tabWebLsJSONFlag {
+	if lsJSON {
 		doc := struct {
 			WindowID string              `json:"windowId"`
 			Active   int                 `json:"active"`

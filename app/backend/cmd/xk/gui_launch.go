@@ -56,10 +56,11 @@ var guiCDPFamily = map[string]bool{
 	"google-chrome-stable": true,
 }
 
-var guiLaunchCmd = &cobra.Command{
-	Use:   "launch <terminal|browser>",
-	Short: "Open a terminal or browser on the GUI display",
-	Long: `Open a terminal or browser on the GUI display — the allowlisted
+func newGuiLaunchCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "launch <terminal|browser>",
+		Short: "Open a terminal or browser on the GUI display",
+		Long: `Open a terminal or browser on the GUI display — the allowlisted
 launcher: the argument is a role, never an arbitrary command (use 'xk gui
 exec' for that). The role resolves server-side through a fixed ladder of
 known binaries (the first one on PATH wins); the app starts detached on the
@@ -76,14 +77,13 @@ even when another instance of the browser is already running), waits for the
 port, and prints 'cdp http://127.0.0.1:<N>' as a second line: the Playwright
 connectOverCDP endpoint. Chromium-family only — a Firefox resolution refuses
 (exit 1); --cdp on the terminal role is a usage error (exit 2).`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiLaunch,
-}
-
-func init() {
-	guiLaunchCmd.Flags().Bool("cdp", false, "Browser only: open a CDP endpoint (Chromium-family) and print its URL")
-	guiLaunchCmd.Flags().Int("port", guiCDPDefaultPort, "CDP port for --cdp")
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiLaunch,
+	}
+	cmd.Flags().Bool("cdp", false, "Browser only: open a CDP endpoint (Chromium-family) and print its URL")
+	cmd.Flags().Int("port", guiCDPDefaultPort, "CDP port for --cdp")
+	return cmd
 }
 
 func runGuiLaunch(cmd *cobra.Command, args []string) error {

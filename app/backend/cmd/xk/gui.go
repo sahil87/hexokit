@@ -205,10 +205,11 @@ var guiStampWaitTimeout = 10 * time.Second
 // guiProbePollTick is the stamp-poll cadence. A var so tests shrink it.
 var guiStampPollTick = 250 * time.Millisecond
 
-var guiCmd = &cobra.Command{
-	Use:   "gui",
-	Short: "Manage the host GUI surface (the rk-gui desktop session)",
-	Long: `Manage the host GUI surface — the host's desktop, run by the rk-gui
+func newGuiCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "gui",
+		Short: "Manage the host GUI surface (the rk-gui desktop session)",
+		Long: `Manage the host GUI surface — the host's desktop, run by the rk-gui
 session (a sibling of rk-daemon on the same tmux socket) and relayed to the
 dashboard over /ws/gui/host.
 
@@ -233,12 +234,12 @@ Guide (desktops, resolution, phone controls, troubleshooting):
   https://shll.ai/run-kit/gui/
 
 See 'xk gui <subcommand> --help' for details.`,
-}
+	}
 
-var guiOnCmd = &cobra.Command{
-	Use:   "on",
-	Short: "Turn the GUI on and start the rk-gui session",
-	Long: `Turn the GUI on: persists gui.enabled=true, then — when the daemon is
+	onCmd := &cobra.Command{
+		Use:   "on",
+		Short: "Turn the GUI on and start the rk-gui session",
+		Long: `Turn the GUI on: persists gui.enabled=true, then — when the daemon is
 running — starts the rk-gui session immediately (idempotent: an existing
 session is a skip, not an error).
 
@@ -248,30 +249,31 @@ GUI on 'xk serve -d' — no tmux command is ever issued on a dead socket.
 Linux needs a VNC backend and a window manager installed; their absence is
 reported with the install hint but the setting stays on (enabling is the
 user's intent — the stream and 'xk gui status' carry the not-running state).`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiOn,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiOn,
+	}
 
-var guiOffCmd = &cobra.Command{
-	Use:   "off",
-	Short: "Turn the GUI off and kill the rk-gui session",
-	Long: `Turn the GUI off: kills the rk-gui session (and with it every app
+	offCmd := &cobra.Command{
+		Use:   "off",
+		Short: "Turn the GUI off and kill the rk-gui session",
+		Long: `Turn the GUI off: kills the rk-gui session (and with it every app
 running on its display), persists gui.enabled=false, and waits for the RFB
 socket to be released so an immediate 'xk gui on' never sees the dying socket.
 
 When apps are running on the display the command lists them and asks for
 confirmation first; --yes skips the prompt (required on a non-tty stdin). On
 macOS nothing runs under rk's control, so no confirmation is needed.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiOff,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiOff,
+	}
+	offCmd.Flags().Bool("yes", false, "Skip the running-apps confirmation")
 
-var guiStatusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show the GUI state",
-	Long: `Show the GUI state: 'gui: off', 'gui: on (<backend>, :N, WxH
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show the GUI state",
+		Long: `Show the GUI state: 'gui: off', 'gui: on (<backend>, :N, WxH
 fixed|auto, k viewers, <wm>)' when the desktop is reachable (the fixed/auto
 marker reads the gui.geometry setting), or 'gui: on — not running
 (<reason>)' with the reason (session absent, no VNC backend, backend exited,
@@ -281,15 +283,16 @@ are listed indented below.
 --json emits the machine-readable status document (the same document GET
 /api/gui/host serves) wrapped in the standard {"ok":true,"result":…} envelope.
 Always exits 0 — this is state, not a verdict.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiStatus,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiStatus,
+	}
+	statusCmd.Flags().Bool("json", false, "Emit the status document as JSON")
 
-var guiEnvCmd = &cobra.Command{
-	Use:   "env",
-	Short: "Print DISPLAY/RK_GUI_SOCKET exports for eval",
-	Long: `Print 'export DISPLAY=:N' and 'export RK_GUI_SOCKET=<path>' for
+	envCmd := &cobra.Command{
+		Use:   "env",
+		Short: "Print DISPLAY/RK_GUI_SOCKET exports for eval",
+		Long: `Print 'export DISPLAY=:N' and 'export RK_GUI_SOCKET=<path>' for
 'eval "$(xk gui env)"' — the shell-side door to the GUI display.
 
 'xk agent setup' installs this eval into your shell startup files (inside tmux
@@ -298,29 +301,29 @@ per-shell eval.
 
 Exits 1 when the GUI is off or enabled but not running; 'xk gui status' has
 the reason.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiEnv,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiEnv,
+	}
 
-var guiRestartCmd = &cobra.Command{
-	Use:   "restart",
-	Short: "Kill and respawn the rk-gui session",
-	Long: `Kill and respawn the rk-gui session — the recovery verb when the
+	restartCmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Kill and respawn the rk-gui session",
+		Long: `Kill and respawn the rk-gui session — the recovery verb when the
 backend exited (the supervisor stays idle with the exit line in its pane; the
 session still exists, so 'xk gui on' would skip it).
 
 Refuses when the GUI is off (a restart must never flip the switch on) or the
 daemon is down (a tmux command on a dead socket would birth a server).`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiRestart,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiRestart,
+	}
 
-var guiLockCmd = &cobra.Command{
-	Use:   "lock",
-	Short: "Pin the display resolution against viewer resizes",
-	Long: `Pin the display resolution host-side: sets @rk_gui_lock on the rk-gui
+	lockCmd := &cobra.Command{
+		Use:   "lock",
+		Short: "Pin the display resolution against viewer resizes",
+		Long: `Pin the display resolution host-side: sets @rk_gui_lock on the rk-gui
 session, and every viewer's tile stops driving SetDesktopSize while it is set
 — the loop-safe answer when an agent's coordinates must not move mid-loop (a
 viewer's window resize otherwise follows the last fine-pointer viewer's size).
@@ -330,67 +333,54 @@ it. 'xk gui status' shows 'locked' while pinned. Idempotent.
 
 Refuses (exit 1) when the GUI is off or enabled but not running — a lock on a
 dead display is meaningless.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiLock,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiLock,
+	}
 
-var guiUnlockCmd = &cobra.Command{
-	Use:   "unlock",
-	Short: "Clear the host display-resolution pin",
-	Long: `Clear the host display-resolution pin ('xk gui lock'): unsets
+	unlockCmd := &cobra.Command{
+		Use:   "unlock",
+		Short: "Clear the host display-resolution pin",
+		Long: `Clear the host display-resolution pin ('xk gui lock'): unsets
 @rk_gui_lock on the rk-gui session, so the focused fine-pointer viewer's tile
 drives SetDesktopSize again. Idempotent.
 
 Refuses (exit 1) when the GUI is off or enabled but not running.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiUnlock,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiUnlock,
+	}
 
-func init() {
-	guiOffCmd.Flags().Bool("yes", false, "Skip the running-apps confirmation")
-	guiStatusCmd.Flags().Bool("json", false, "Emit the status document as JSON")
-	guiExecCmd.Flags().BoolP("detach", "d", false, "Start the command as its own session and return immediately")
-	guiExecCmd.Flags().Bool("json", false, "Emit the machine-readable envelope (requires --detach; exactly one JSON document on stdout)")
-	guiShotCmd.Flags().StringP("out", "o", "", "Write the PNG to this path (parent created, existing file overwritten)")
-	guiWmCmd.Flags().Bool("restart", false, "Restart the rk-gui session after pinning (kills apps on the display)")
-	guiWmCmd.Flags().Bool("force", false, "Pin even when the binary is not on PATH")
-	guiWmCmd.Flags().Bool("list", false, "Print the desktop candidate table (installed first, then known-but-missing with install hints)")
-	guiWmCmd.Flags().Bool("json", false, "With --list, emit the wm_candidates array as JSON")
+	execCmd := newGuiExecCmd()
+	shotCmd := newGuiShotCmd()
+	launchCmd := newGuiLaunchCmd()
+	openCmd := newGuiOpenCmd()
+	windowsCmd := newGuiWindowsCmd()
+	focusCmd := newGuiFocusCmd()
+	waitCmd := newGuiWaitCmd()
+	clickCmd, moveCmd, scrollCmd, typeCmd, keyCmd := newGuiInputCmds()
+	clipCmd := newGuiClipCmd()
+	wmCmd := newGuiWmCmd()
+	resizeCmd := newGuiResizeCmd()
 
-	guiCmd.AddCommand(guiOnCmd)
-	guiCmd.AddCommand(guiOffCmd)
-	guiCmd.AddCommand(guiStatusCmd)
-	guiCmd.AddCommand(guiEnvCmd)
-	guiCmd.AddCommand(guiRestartCmd)
-	guiCmd.AddCommand(guiExecCmd)
-	guiCmd.AddCommand(guiShotCmd)
-	guiCmd.AddCommand(guiLaunchCmd)
-	guiCmd.AddCommand(guiOpenCmd)
-	guiCmd.AddCommand(guiWindowsCmd)
-	guiCmd.AddCommand(guiFocusCmd)
-	guiCmd.AddCommand(guiWaitCmd)
-	guiCmd.AddCommand(guiClickCmd)
-	guiCmd.AddCommand(guiMoveCmd)
-	guiCmd.AddCommand(guiScrollCmd)
-	guiCmd.AddCommand(guiTypeCmd)
-	guiCmd.AddCommand(guiKeyCmd)
-	guiCmd.AddCommand(guiClipCmd)
-	guiCmd.AddCommand(guiLockCmd)
-	guiCmd.AddCommand(guiUnlockCmd)
-	guiCmd.AddCommand(guiWmCmd)
-	guiCmd.AddCommand(guiResizeCmd)
+	cmd.AddCommand(
+		onCmd, offCmd, statusCmd, envCmd, restartCmd,
+		execCmd, shotCmd, launchCmd, openCmd,
+		windowsCmd, focusCmd, waitCmd,
+		clickCmd, moveCmd, scrollCmd, typeCmd, keyCmd,
+		clipCmd, lockCmd, unlockCmd, wmCmd, resizeCmd,
+	)
 
 	// Arg-count violations on the children are usage-class (exit 2) — root.go's
-	// central wrap loop covers only rootCmd's direct children (the code-server
-	// family idiom). supervise self-wraps and is attached after the loop.
-	for _, c := range guiCmd.Commands() {
+	// central wrap loop covers only root's direct children. supervise self-wraps
+	// and is attached after the loop.
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
-	guiCmd.AddCommand(newGuiSuperviseCmd())
+	cmd.AddCommand(newGuiSuperviseCmd())
+	return cmd
 }
 
 // guiCmdCtx returns the command's context, falling back to Background for

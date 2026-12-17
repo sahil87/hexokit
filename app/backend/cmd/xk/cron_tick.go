@@ -31,19 +31,21 @@ var (
 	}
 )
 
-var cronTickCmd = &cobra.Command{
-	Use:   "tick",
-	Short: "Run one cron evaluation sweep across every live server",
-	Long: "Run one cron tick: load every live server's entry file, evaluate due " +
-		"fires, record deliveries, and persist the wake cursors. The sweep is " +
-		"flock-guarded and idempotent — safe to invoke repeatedly or " +
-		"concurrently; a held lock exits 0 quietly. Delivery is not wired yet, " +
-		"so fires record outcome no-deliverer. -L does not apply: the sweep " +
-		"covers every live server.",
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return runCronTick(cmd)
-	},
+func newCronTickCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "tick",
+		Short: "Run one cron evaluation sweep across every live server",
+		Long: "Run one cron tick: load every live server's entry file, evaluate due " +
+			"fires, record deliveries, and persist the wake cursors. The sweep is " +
+			"flock-guarded and idempotent — safe to invoke repeatedly or " +
+			"concurrently; a held lock exits 0 quietly. Delivery is not wired yet, " +
+			"so fires record outcome no-deliverer. -L does not apply: the sweep " +
+			"covers every live server.",
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runCronTick(cmd)
+		},
+	}
 }
 
 func runCronTick(cmd *cobra.Command) error {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"hexokit/internal/inject"
@@ -51,16 +52,16 @@ import (
 // additionally run under the caller's context.
 const muxCmdTimeout = 5 * time.Second
 
-var (
-	muxSendKeysFlag    []string
-	muxSendAnswerFlag  bool
-	muxSendForceFlag   bool
-	muxSendNoEnterFlag bool
-	muxSendRawFlag     bool
-	muxSendAwaitFlag   string
-	muxSendTimeoutFlag int
-	muxSendJSONFlag    bool
-)
+type muxSendOpts struct {
+	keys    []string
+	answer  bool
+	force   bool
+	noEnter bool
+	raw     bool
+	await   string
+	timeout int
+	asJSON  bool
+}
 
 // sendFlagAuto is the NoOptDefVal sentinel for --await (the present.go
 // pattern): a bare --await parses to this sentinel (use the default state set)
@@ -104,63 +105,64 @@ type sendReceipt struct {
 	Await  *awaitReceipt `json:"await,omitempty"`
 }
 
-var muxSendCmd = &cobra.Command{
-	Use:   "send <target> [<message> | -] [--key <key>]... [--answer | --force] [--no-enter] [--raw] [--await[=<states>]] [--timeout <secs>]",
-	Short: "Deliver a message into an agent's pane, gated on its agent state",
-	Long: "Deliver a message into an agent's tmux pane with submission verification " +
-		"(bracketed paste + echo probe + probe-gated Enter + post-Enter composer or agent-state evidence), gated on the pane's " +
-		tmux.AgentStateOption + ": idle sends; waiting refuses unless --answer (this send IS " +
-		"the answer it waits for); active always refuses; unknown warns and sends, naming " +
-		"the foreground process when it is not a plain shell. --force skips the gate. " +
-		"Every delivery — text and --key alike — first clears an active pane mode " +
-		"(a scrolled pane's copy-mode would otherwise eat the keys); a guard failure " +
-		"aborts before anything is delivered.\n\n" +
-		"Payload (exactly one): a positional message, `-` to read it from stdin, or " +
-		"one or more --key <name> flags sending raw tmux key names (Enter, Up, C-c) " +
-		"post-gate with no paste or probe. --no-enter stages the text without " +
-		"submitting. A draft already in the pane blocks either kind of text send, including with --force. " +
-		"--raw uses bracketed paste for shells and other panes, without a composer check, echo probe or appended Enter. " +
-		"It cannot combine with --key or --await. --await[=<states>] (default idle,waiting) then blocks until the " +
-		"peer reaches one of those states, printing the await report word; " +
-		"--timeout bounds that wait (observer only).\n\n" +
-		"Reports: delivered means submission was confirmed; unverified means confirmation was unavailable after Enter. " +
-		"staged is --no-enter, pasted is --raw, and sent is --key. An unverified send exits 1 and must be inspected before resending.\n\n" +
-		"--json emits exactly one JSON document on stdout: on success the delivery " +
-		"receipt {\"report\",\"target\",\"server\",\"enter\",\"await\"?} (the report word " +
-		"inside result; the human report line and the unverified line are suppressed); " +
-		"on failure {\"ok\":false,\"error\":{\"code\",\"message\",\"hint\"?,\"reason\"?}} " +
-		"with the injection outcome as reason (draft_present, composer_unrecognized, composer_changed, probe_failure, staged_send_failure, " +
-		"submit_unverified). Exit codes are unchanged.\n\n" +
-		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
-		"=session:window (exact). Bare session:window names are rejected.",
-	Example: "  xk mux send %5 \"keep going\"\n" +
-		"  xk mux send @3 - < prompt.txt\n" +
-		"  xk mux send =work:agent --key Enter",
-	Args: usageArgs(cobra.RangeArgs(1, 2)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxSend(cmd, args)
-	},
-}
-
-func init() {
-	muxSendCmd.Flags().StringArrayVar(&muxSendKeysFlag, "key", nil,
+func newMuxSendCmd() *cobra.Command {
+	var opts muxSendOpts
+	cmd := &cobra.Command{
+		Use:   "send <target> [<message> | -] [--key <key>]... [--answer | --force] [--no-enter] [--raw] [--await[=<states>]] [--timeout <secs>]",
+		Short: "Deliver a message into an agent's pane, gated on its agent state",
+		Long: "Deliver a message into an agent's tmux pane with submission verification " +
+			"(bracketed paste + echo probe + probe-gated Enter + post-Enter composer or agent-state evidence), gated on the pane's " +
+			tmux.AgentStateOption + ": idle sends; waiting refuses unless --answer (this send IS " +
+			"the answer it waits for); active always refuses; unknown warns and sends, naming " +
+			"the foreground process when it is not a plain shell. --force skips the gate. " +
+			"Every delivery — text and --key alike — first clears an active pane mode " +
+			"(a scrolled pane's copy-mode would otherwise eat the keys); a guard failure " +
+			"aborts before anything is delivered.\n\n" +
+			"Payload (exactly one): a positional message, `-` to read it from stdin, or " +
+			"one or more --key <name> flags sending raw tmux key names (Enter, Up, C-c) " +
+			"post-gate with no paste or probe. --no-enter stages the text without " +
+			"submitting. A draft already in the pane blocks either kind of text send, including with --force. " +
+			"--raw uses bracketed paste for shells and other panes, without a composer check, echo probe or appended Enter. " +
+			"It cannot combine with --key or --await. --await[=<states>] (default idle,waiting) then blocks until the " +
+			"peer reaches one of those states, printing the await report word; " +
+			"--timeout bounds that wait (observer only).\n\n" +
+			"Reports: delivered means submission was confirmed; unverified means confirmation was unavailable after Enter. " +
+			"staged is --no-enter, pasted is --raw, and sent is --key. An unverified send exits 1 and must be inspected before resending.\n\n" +
+			"--json emits exactly one JSON document on stdout: on success the delivery " +
+			"receipt {\"report\",\"target\",\"server\",\"enter\",\"await\"?} (the report word " +
+			"inside result; the human report line and the unverified line are suppressed); " +
+			"on failure {\"ok\":false,\"error\":{\"code\",\"message\",\"hint\"?,\"reason\"?}} " +
+			"with the injection outcome as reason (draft_present, composer_unrecognized, composer_changed, probe_failure, staged_send_failure, " +
+			"submit_unverified). Exit codes are unchanged.\n\n" +
+			"Targets: %N (pane), @N (window — resolves to its agent pane), " +
+			"=session:window (exact). Bare session:window names are rejected.",
+		Example: "  xk mux send %5 \"keep going\"\n" +
+			"  xk mux send @3 - < prompt.txt\n" +
+			"  xk mux send =work:agent --key Enter",
+		Args: usageArgs(cobra.RangeArgs(1, 2)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxSend(cmd, args, opts)
+		},
+	}
+	cmd.Flags().StringArrayVar(&opts.keys, "key", nil,
 		"Send a tmux key name instead of text (repeatable; e.g. --key Enter, --key C-c)")
-	muxSendCmd.Flags().BoolVar(&muxSendAnswerFlag, "answer", false,
+	cmd.Flags().BoolVar(&opts.answer, "answer", false,
 		"This send answers the target's pending question (a waiting pane accepts it)")
-	muxSendCmd.Flags().BoolVar(&muxSendForceFlag, "force", false,
+	cmd.Flags().BoolVar(&opts.force, "force", false,
 		"Skip the agent-state gate (the target must still exist)")
-	muxSendCmd.Flags().BoolVar(&muxSendNoEnterFlag, "no-enter", false,
+	cmd.Flags().BoolVar(&opts.noEnter, "no-enter", false,
 		"Stage the text in the input box without submitting (no Enter)")
-	muxSendCmd.Flags().BoolVar(&muxSendRawFlag, "raw", false,
+	cmd.Flags().BoolVar(&opts.raw, "raw", false,
 		"Paste with bracketed-paste support without a probe or appended Enter")
-	muxSendCmd.Flags().StringVar(&muxSendAwaitFlag, "await", "",
+	cmd.Flags().StringVar(&opts.await, "await", "",
 		"After submitting, block until the peer reaches one of these states (optional set; default idle,waiting)")
-	muxSendCmd.Flags().Lookup("await").NoOptDefVal = sendFlagAuto
-	muxSendCmd.Flags().IntVar(&muxSendTimeoutFlag, "timeout", awaitDefaultTimeoutSec,
+	cmd.Flags().Lookup("await").NoOptDefVal = sendFlagAuto
+	cmd.Flags().IntVar(&opts.timeout, "timeout", awaitDefaultTimeoutSec,
 		"Seconds the --await phase may run before reporting running (0 = indefinite)")
-	muxSendCmd.Flags().BoolVar(&muxSendJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"Emit exactly one JSON document on stdout (the delivery receipt; the human report line is suppressed)")
-	muxSendCmd.MarkFlagsMutuallyExclusive("answer", "force")
+	cmd.MarkFlagsMutuallyExclusive("answer", "force")
+	return cmd
 }
 
 // muxSend*Fn are package-level seams so runMuxSend can be tested without a
@@ -191,13 +193,16 @@ var (
 	muxAwaitObserveFn = func(ctx context.Context, deps awaitDeps, panes []string, p awaitParams) (string, string, error) {
 		return awaitObserve(ctx, deps, panes, p)
 	}
-	// muxStdinFn supplies the stdin reader for the `-` payload form (a var so
-	// tests can feed a buffer).
-	muxStdinFn = func() io.Reader { return os.Stdin }
+	// muxStdinFn overrides stdin reading for `-` payload tests when non-nil;
+	// nil in production so runMuxSend reads from cmd.InOrStdin().
+	muxStdinFn func() io.Reader
+	// muxBufferSeq makes per-invocation buffer names unique across concurrent
+	// in-process sends within the same daemon PID.
+	muxBufferSeq atomic.Uint64
 	// muxBufferNameFn derives the CLI's per-invocation buffer name (never the
 	// daemon's rk-agent-send — a CLI send can never clobber a concurrent daemon
 	// send's buffer). A var so tests get a stable name.
-	muxBufferNameFn = func() string { return fmt.Sprintf("rk-send-%d", os.Getpid()) }
+	muxBufferNameFn = func() string { return fmt.Sprintf("rk-send-%d-%d", os.Getpid(), muxBufferSeq.Add(1)) }
 )
 
 // cliInjectTmux is the CLI's inject.Tmux substrate: name-parameterized buffer
@@ -288,16 +293,16 @@ func sendEnvelopeError(err error) envelopeError {
 // first writes the ok:false envelope to stdout and still returns the error —
 // the exit code and stderr are unchanged — and the success receipt replaces
 // the human report line.
-func runMuxSend(cmd *cobra.Command, args []string) error {
+func runMuxSend(cmd *cobra.Command, args []string, opts muxSendOpts) error {
 	sink := newSink(cmd)
 	fail := func(err error) error {
-		if muxSendJSONFlag {
+		if opts.asJSON {
 			sink.JSONError(sendEnvelopeError(err))
 		}
 		return err
 	}
 	failHint := func(err error, hint string) error {
-		if muxSendJSONFlag {
+		if opts.asJSON {
 			e := sendEnvelopeError(err)
 			e.Hint = hint
 			sink.JSONError(e)
@@ -310,7 +315,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		parent = context.Background()
 	}
 
-	res, err := resolveMuxTarget(parent, args[0], muxServerFlag, cmd.Flags().Changed("server"), nil)
+	res, err := resolveMuxTarget(parent, args[0], muxServerFlagValue(cmd), cmd.Flags().Changed("server"), nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -318,8 +323,8 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	// Payload XOR (R3): exactly one of positional message / `-` stdin / --key.
 	// cobra's MarkFlagsMutuallyExclusive already rejects --answer + --force.
 	hasMessage := len(args) == 2
-	hasKeys := len(muxSendKeysFlag) > 0
-	if muxSendRawFlag && hasKeys {
+	hasKeys := len(opts.keys) > 0
+	if opts.raw && hasKeys {
 		return fail(usageError(fmt.Errorf("--raw cannot combine with --key")))
 	}
 	if hasMessage == hasKeys {
@@ -327,18 +332,18 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	}
 
 	awaitRequested := cmd.Flags().Changed("await")
-	if awaitRequested && muxSendRawFlag {
+	if awaitRequested && opts.raw {
 		return fail(usageError(fmt.Errorf("--await cannot combine with --raw")))
 	}
-	if awaitRequested && muxSendNoEnterFlag {
+	if awaitRequested && opts.noEnter {
 		return fail(usageError(fmt.Errorf("--await requires a submitted message — it cannot combine with --no-enter")))
 	}
-	if muxSendTimeoutFlag < 0 {
+	if opts.timeout < 0 {
 		return fail(usageError(fmt.Errorf("--timeout must be >= 0 (0 = indefinite)")))
 	}
 	awaitStates := []string{tmux.AgentStateIdle.String(), tmux.AgentStateWaiting.String()}
-	if awaitRequested && muxSendAwaitFlag != sendFlagAuto {
-		if awaitStates, err = parseUntilStates(muxSendAwaitFlag); err != nil {
+	if awaitRequested && opts.await != sendFlagAuto {
+		if awaitStates, err = parseUntilStates(opts.await); err != nil {
 			return fail(usageError(err))
 		}
 	}
@@ -358,7 +363,11 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	var message string
 	if hasMessage {
 		if args[1] == "-" {
-			data, err := io.ReadAll(muxStdinFn())
+			in := cmd.InOrStdin()
+			if muxStdinFn != nil {
+				in = muxStdinFn()
+			}
+			data, err := io.ReadAll(in)
 			if err != nil {
 				return fail(fmt.Errorf("read message from stdin: %w", err))
 			}
@@ -385,7 +394,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 
 	server := res.Server
 	if server == "" {
-		server = muxServer()
+		server = muxServer(cmd)
 	}
 
 	paneID, err := resolvePaneTarget(ctx, pt, server)
@@ -395,7 +404,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 
 	// The agent-state gate (R4). --force skips it but the target's existence is
 	// still validated.
-	if muxSendForceFlag {
+	if opts.force {
 		ok, err := muxSendPaneExistsFn(ctx, paneID, server)
 		if err != nil {
 			return fail(fmt.Errorf("check target pane: %w", err))
@@ -419,7 +428,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		case tmux.AgentStateIdle:
 			// Idle sends without a gate message.
 		case tmux.AgentStateWaiting:
-			if !muxSendAnswerFlag {
+			if !opts.answer {
 				return failHint(fmt.Errorf("refusing to send to pane %s: agent is waiting (use --answer if this send is the answer it waits for)", paneID), sendHintWaitingRefusal)
 			}
 		case tmux.AgentStateActive:
@@ -430,7 +439,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		// no echo and withholds Enter, and the caller is left guessing. Refuse
 		// typed text up front and name the keys. --force skips this with the
 		// rest of the gate.
-		if !hasKeys && !muxSendRawFlag {
+		if !hasKeys && !opts.raw {
 			if content, err := muxCapturePaneFn(ctx, paneID, muxSendMenuLines, server); err == nil {
 				if r := promptscan.Scan(content); r.Indicator == promptscan.IndicatorSelectMenu {
 					highlighted := "the highlighted option"
@@ -452,11 +461,11 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		if err := muxSendClearModeFn(ctx, paneID, server); err != nil {
 			return fail(fmt.Errorf("clear pane mode: %w", err))
 		}
-		if err := muxSendKeysFn(ctx, paneID, server, muxSendKeysFlag...); err != nil {
+		if err := muxSendKeysFn(ctx, paneID, server, opts.keys...); err != nil {
 			return fail(fmt.Errorf("send-keys: %w", err))
 		}
 		report = "sent"
-	case muxSendRawFlag:
+	case opts.raw:
 		engine := inject.NewEngine(muxBufferNameFn())
 		if err := muxSendEngineRawFn(ctx, engine, cliInjectTmux{}, server, paneID, message); err != nil {
 			return fail(err)
@@ -465,7 +474,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	default:
 		engine := inject.NewEngine(muxBufferNameFn())
 		enterCount := 0
-		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{enterCount: &enterCount}, server, paneID, message, inject.SendOpts{Submit: !muxSendNoEnterFlag})
+		err := muxSendEngineSendFn(ctx, engine, cliInjectTmux{enterCount: &enterCount}, server, paneID, message, inject.SendOpts{Submit: !opts.noEnter})
 		if err != nil {
 			var probeErr inject.ProbeFailure
 			if errors.As(err, &probeErr) {
@@ -477,7 +486,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 			if errors.As(err, &submitErr) {
 				// Under --json the fact travels as reason submit_unverified; a
 				// second stdout line would break the one-document contract.
-				if !muxSendJSONFlag {
+				if !opts.asJSON {
 					sink.Dataf("unverified %s\n", paneID)
 				}
 				return fail(submitErr)
@@ -488,7 +497,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 			sink.Notef("delivery confirmed after a second Enter\n")
 		}
 		report = "delivered"
-		if muxSendNoEnterFlag {
+		if opts.noEnter {
 			report = "staged"
 		}
 	}
@@ -500,8 +509,8 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	// delivery report still prints — the delivery succeeded, the wait failed.
 	if awaitRequested {
 		delivery := deliveryReceipt(report, paneID, server)
-		awaitReport, elapsed, err := muxSendAwaitPeer(parent, cmd, server, paneID, awaitStates)
-		if muxSendJSONFlag {
+		awaitReport, elapsed, err := muxSendAwaitPeer(parent, server, paneID, awaitStates, opts.timeout)
+		if opts.asJSON {
 			switch {
 			case err != nil && awaitReport == "gone":
 				sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: err.Error(), Reason: awaitReasonGone, Hint: sendHintAwaitGone})
@@ -529,7 +538,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if muxSendJSONFlag {
+	if opts.asJSON {
 		sink.JSONResult(deliveryReceipt(report, paneID, server))
 		return nil
 	}
@@ -564,7 +573,7 @@ var sendAwaitActiveGrace = 10 * time.Second
 // failure) propagates as the final report — the peer died. The returned
 // duration measures the whole await phase (grace watch + observer) for the
 // --json receipt's elapsed_ms.
-func muxSendAwaitPeer(ctx context.Context, cmd *cobra.Command, server, paneID string, states []string) (string, time.Duration, error) {
+func muxSendAwaitPeer(ctx context.Context, server, paneID string, states []string, timeoutSec int) (string, time.Duration, error) {
 	deps := muxAwaitDepsFn(server)
 	start := deps.now()
 	// --await stays single-target (non-goal): the fired-pane return is dropped,
@@ -580,7 +589,7 @@ func muxSendAwaitPeer(ctx context.Context, cmd *cobra.Command, server, paneID st
 	// the race window is closed as well as it can be, either way.
 	report, _, err := muxAwaitObserveFn(ctx, deps, []string{paneID}, awaitParams{
 		until:   states,
-		timeout: time.Duration(muxSendTimeoutFlag) * time.Second,
+		timeout: time.Duration(timeoutSec) * time.Second,
 	})
 	return report, deps.now().Sub(start), err
 }

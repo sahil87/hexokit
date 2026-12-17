@@ -614,26 +614,20 @@ func newTmuxGuardCmd(use string) *cobra.Command {
 			var ece *exitCodeError
 			if errors.As(err, &ece) {
 				fmt.Fprintln(cmd.ErrOrStderr(), ece.msg)
-				exitRecorded(err, ece.code)
-				return nil
 			}
 			return err
 		},
 	}
 }
 
-var (
-	// muxGuardFamilyCmd is the `rk mux guard` family member.
-	muxGuardFamilyCmd = newTmuxGuardCmd("guard [tmux args...]")
-	// tmuxGuardAliasCmd is the PERMANENT hidden root alias: installed PATH shims
-	// carry the literal `tmux-guard` invocation frozen at install time, fronting
-	// every PATH-resolved tmux call on the machine, so this form must resolve —
-	// silently — FOREVER (cli-layering.md delegation rule 3: machine-invoked
-	// entry points are contracts). It is NOT deprecated and MUST NOT warn, and
-	// no cleanup sweep may remove it.
-	tmuxGuardAliasCmd = func() *cobra.Command {
-		c := newTmuxGuardCmd("tmux-guard [tmux args...]")
-		c.Hidden = true
-		return c
-	}()
-)
+// newTmuxGuardAliasCmd builds the PERMANENT hidden root alias: installed PATH
+// shims carry the literal `tmux-guard` invocation frozen at install time,
+// fronting every PATH-resolved tmux call on the machine, so this form must
+// resolve — silently — FOREVER (cli-layering.md delegation rule 3:
+// machine-invoked entry points are contracts). It is NOT deprecated and MUST
+// NOT warn, and no cleanup sweep may remove it.
+func newTmuxGuardAliasCmd() *cobra.Command {
+	c := newTmuxGuardCmd("tmux-guard [tmux args...]")
+	c.Hidden = true
+	return c
+}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hexokit/internal/config"
+	"hexokit/internal/mcp"
 	"hexokit/internal/tabaddr"
 	"hexokit/internal/tmux"
 )
@@ -53,9 +54,12 @@ func resolveOrigin(ctx context.Context) string {
 	// Rung 2: the covering deployment's stamp, read at request time — never
 	// cached. tmuxSocketArgs derives the pane's own server socket from the
 	// captured $TMUX; empty means "not in a pane" (or malformed), which falls
-	// through with zero subprocess calls.
-	if origin := coveredOrigin(ctx, tmuxSocketArgs(originOriginalTMUXFn())); origin != "" {
-		return origin
+	// through with zero subprocess calls. In-process MCP tool calls suppress
+	// ambient $TMUX to match the subprocess Executor's stripped environment.
+	if !mcp.IsToolChild(ctx) {
+		if origin := coveredOrigin(ctx, tmuxSocketArgs(originOriginalTMUXFn())); origin != "" {
+			return origin
+		}
 	}
 	return fallback
 }

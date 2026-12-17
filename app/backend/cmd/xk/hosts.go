@@ -125,10 +125,11 @@ func selfOriginsForOrigin(localOrigin string) []string {
 	return origins
 }
 
-var hostsCmd = &cobra.Command{
-	Use:   "hosts",
-	Short: "Manage direct and tailnet HexoKit hosts (~/.config/hexokit/hosts.yaml)",
-	Long: `Manage direct HTTP(S) and Tailscale peer hosts stored in
+func newHostsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "hosts",
+		Short: "Manage direct and tailnet HexoKit hosts (~/.config/hexokit/hosts.yaml)",
+		Long: `Manage direct HTTP(S) and Tailscale peer hosts stored in
 ~/.config/hexokit/hosts.yaml.
 
 The hosts store is shared across the hexokit CLI (including --host <name>),
@@ -141,20 +142,20 @@ Subcommands:
   list       Show all registered direct and tailnet hosts
   remove     Remove a host from hosts.yaml
   check      Probe hosts for reachability, version, and canonicalUrl drift`,
-	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
+		Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
   hexokit hosts link hk-loom2.tail1234.ts.net
   hexokit hosts list
   hexokit hosts check
   hexokit hosts remove loom2`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 
-var hostsAddCmd = &cobra.Command{
-	Use:   "add <url>",
-	Short: "Register a direct or tailnet HexoKit host URL",
-	Long: `Normalize <url> to a bare HTTP(S) origin, probe GET <url>/api/health (5 s
+	addCmd := &cobra.Command{
+		Use:   "add <url>",
+		Short: "Register a direct or tailnet HexoKit host URL",
+		Long: `Normalize <url> to a bare HTTP(S) origin, probe GET <url>/api/health (5 s
 timeout) to derive its name (instanceName or short hostname) and canonicalUrl,
 refuse adding this host to itself, and save atomically to
 ~/.config/hexokit/hosts.yaml.
@@ -162,18 +163,21 @@ refuse adding this host to itself, and save atomically to
 When the peer is offline, pass --name <name> to save with a warning (or
 --no-probe --name <name> to skip probing altogether). Re-adding an already
 registered URL is idempotent and updates canonicalUrl if newly discovered.`,
-	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
+		Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
   hexokit hosts add http://10.0.0.12:6123 --name lab --no-probe
   hexokit hosts add https://hk-loom2.tail1234.ts.net --json`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runHostsAdd,
-}
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runHostsAdd,
+	}
+	addCmd.Flags().String("name", "", "host name (default: derived from /api/health instanceName or hostname)")
+	addCmd.Flags().Bool("no-probe", false, "skip probing /api/health (requires --name)")
+	addCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-var hostsLinkCmd = &cobra.Command{
-	Use:   "link <peer>",
-	Short: "Enable built-in Tailscale if needed and link this host to a peer",
-	Long: `Ensure the local HexoKit daemon is running, ensure built-in Tailscale has a
+	linkCmd := &cobra.Command{
+		Use:   "link <peer>",
+		Short: "Enable built-in Tailscale if needed and link this host to a peer",
+		Long: `Ensure the local HexoKit daemon is running, ensure built-in Tailscale has a
 canonical HTTPS URL (enabling it and streaming any Tailscale sign-in /
 certificate progress to stderr if needed), and link this host with <peer>.
 
@@ -187,43 +191,52 @@ with background toolkit installation, then start the installed daemon and link.
 
 Progress lines go to stderr (suppressed under --quiet); stdout prints only this
 host's canonical HTTPS URL (or the JSON envelope under --json).`,
-	Example: `  hexokit hosts link hk-loom2.tail1234.ts.net
+		Example: `  hexokit hosts link hk-loom2.tail1234.ts.net
   hexokit hosts link https://hk-loom2.tail1234.ts.net
   hexokit hosts link hk-loom2.tail1234.ts.net --name buildbox
   hexokit hosts link hk-loom2.tail1234.ts.net --one-way
   hexokit hosts link hk-loom2.tail1234.ts.net --json
   url=$(hexokit hosts link hk-loom2.tail1234.ts.net -q)`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runHostsLink,
-}
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runHostsLink,
+	}
+	linkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
+	linkCmd.Flags().Bool("one-way", false, "register only on <peer> without adding <peer> locally")
+	linkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
+	linkCmd.Flags().Bool("bootstrap", false, "Enroll Tailscale in parallel with background toolkit installation, then start the daemon and link")
+	linkCmd.Flags().String("install-url", bootstrapDefaultInstallURL, "Installer script URL for --bootstrap")
+	_ = linkCmd.Flags().MarkHidden("install-url")
+	linkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-var hostsListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List all registered direct and tailnet hosts",
-	Long:  `List every host from ~/.config/hexokit/hosts.yaml (tailnet, https, http). Read-only.`,
-	Example: `  hexokit hosts list
+	listCmd := &cobra.Command{
+		Use:   "list",
+		Short: "List all registered direct and tailnet hosts",
+		Long:  `List every host from ~/.config/hexokit/hosts.yaml (tailnet, https, http). Read-only.`,
+		Example: `  hexokit hosts list
   hexokit hosts list --json`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runHostsList,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runHostsList,
+	}
+	listCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-var hostsRemoveCmd = &cobra.Command{
-	Use:   "remove <name>",
-	Short: "Remove a host from ~/.config/hexokit/hosts.yaml",
-	Long:  `Remove <name> from ~/.config/hexokit/hosts.yaml.`,
-	Example: `  hexokit hosts remove loom2
+	removeCmd := &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a host from ~/.config/hexokit/hosts.yaml",
+		Long:  `Remove <name> from ~/.config/hexokit/hosts.yaml.`,
+		Example: `  hexokit hosts remove loom2
   hexokit hosts remove loom2 --json`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runHostsRemove,
-}
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runHostsRemove,
+	}
+	removeCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-var hostsCheckCmd = &cobra.Command{
-	Use:   "check [name...]",
-	Short: "Probe hosts for reachability, version, and canonicalUrl drift",
-	Long: `Concurrently probe registered hosts via GET <url>/api/health (5 s timeout
+	checkCmd := &cobra.Command{
+		Use:   "check [name...]",
+		Short: "Probe hosts for reachability, version, and canonicalUrl drift",
+		Long: `Concurrently probe registered hosts via GET <url>/api/health (5 s timeout
 per host) and report reachability, running version, and any canonicalUrl drift.
 
 When a reachable *.ts.net host reports a different reachable *.ts.net
@@ -233,42 +246,22 @@ in place automatically.
 With no arguments, checks all entries in ~/.config/hexokit/hosts.yaml. When one
 or more names are supplied, resolves each name against hosts.yaml. Exits 1 if
 any checked host is unreachable.`,
-	Example: `  hexokit hosts check
+		Example: `  hexokit hosts check
   hexokit hosts check loom2
   hexokit hosts check --json`,
-	Args:         cobra.ArbitraryArgs,
-	SilenceUsage: true,
-	RunE:         runHostsCheck,
-}
+		Args:         cobra.ArbitraryArgs,
+		SilenceUsage: true,
+		RunE:         runHostsCheck,
+	}
+	checkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-func init() {
-	hostsAddCmd.Flags().String("name", "", "host name (default: derived from /api/health instanceName or hostname)")
-	hostsAddCmd.Flags().Bool("no-probe", false, "skip probing /api/health (requires --name)")
-	hostsAddCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-
-	hostsLinkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
-	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer> without adding <peer> locally")
-	hostsLinkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
-	hostsLinkCmd.Flags().Bool("bootstrap", false, "Enroll Tailscale in parallel with background toolkit installation, then start the daemon and link")
-	hostsLinkCmd.Flags().String("install-url", bootstrapDefaultInstallURL, "Installer script URL for --bootstrap")
-	_ = hostsLinkCmd.Flags().MarkHidden("install-url")
-	hostsLinkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-
-	hostsListCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-	hostsRemoveCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-	hostsCheckCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-
-	hostsCmd.AddCommand(hostsAddCmd)
-	hostsCmd.AddCommand(hostsLinkCmd)
-	hostsCmd.AddCommand(hostsListCmd)
-	hostsCmd.AddCommand(hostsRemoveCmd)
-	hostsCmd.AddCommand(hostsCheckCmd)
-
-	for _, c := range hostsCmd.Commands() {
+	cmd.AddCommand(addCmd, linkCmd, listCmd, removeCmd, checkCmd)
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 type hostsAddJSONResult struct {

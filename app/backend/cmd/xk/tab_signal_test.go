@@ -5,6 +5,7 @@ package main
 // against an isolated tmux server (the tab_test.go seams).
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -181,9 +182,17 @@ func TestTabSignalNote(t *testing.T) {
 	}
 
 	// "-" reads the text from stdin.
-	rootCmd.SetIn(strings.NewReader("from stdin"))
-	t.Cleanup(func() { rootCmd.SetIn(nil) })
-	stdout, _, err = runTabCmd(t, "note", env.bootID, "-")
+	runTabNoteWithStdin := func(in string, args ...string) (string, string, error) {
+		var outBuf, errBuf bytes.Buffer
+		root := newRootCmd()
+		root.SetIn(strings.NewReader(in))
+		root.SetOut(&outBuf)
+		root.SetErr(&errBuf)
+		root.SetArgs(append([]string{"tab"}, args...))
+		err := root.Execute()
+		return outBuf.String(), errBuf.String(), err
+	}
+	stdout, _, err = runTabNoteWithStdin("from stdin", "note", env.bootID, "-")
 	if err != nil || stdout != "1756036800:from stdin\n" {
 		t.Errorf("note -: stdout = %q, err = %v", stdout, err)
 	}
@@ -205,8 +214,7 @@ func TestTabSignalNote(t *testing.T) {
 		t.Errorf("tab in note: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 	// Multi-line stdin is rejected the same way (the newline is a control rune).
-	rootCmd.SetIn(strings.NewReader("line one\nline two"))
-	if _, _, err := runTabCmd(t, "note", env.bootID, "-"); err == nil || exitCode(err) != exitUsage {
+	if _, _, err := runTabNoteWithStdin("line one\nline two", "note", env.bootID, "-"); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("multi-line stdin: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 
@@ -249,6 +257,7 @@ func TestTabSignalSetWithoutValueExitsTwo(t *testing.T) {
 }
 
 func TestTabHelpNamesSignalVerbs(t *testing.T) {
+	tabCmd := newTabCmd()
 	for _, verb := range []string{"mark", "note", "color", "flair", "owner"} {
 		if !strings.Contains(tabCmd.Long, fmt.Sprintf("  %-7s", verb)) {
 			t.Errorf("tab Long text omits the %s verb; got:\n%s", verb, tabCmd.Long)

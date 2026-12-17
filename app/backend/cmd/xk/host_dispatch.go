@@ -23,17 +23,37 @@ var startedAsMCPToolChild = func() bool {
 	return marked
 }()
 
+func subcommandPath(cmd *cobra.Command) string {
+	if cmd == nil {
+		return ""
+	}
+	root := cmd.Root()
+	if cmd == root {
+		return ""
+	}
+	return strings.TrimPrefix(cmd.CommandPath(), root.Name()+" ")
+}
+
+func commandHostValue(cmd *cobra.Command) string {
+	if cmd == nil {
+		return ""
+	}
+	v, _ := cmd.Flags().GetString(hostFlagName)
+	return v
+}
+
 func resolveCommandMCPHost(cmd *cobra.Command) (mcpHost, error) {
 	supplied := cmd.Flags().Changed(hostFlagName)
-	if supplied && startedAsMCPToolChild {
+	if supplied && (startedAsMCPToolChild || mcp.IsToolChild(cmd.Context())) {
 		return mcpHost{}, usageError(errors.New("--host is not available inside an MCP tool call"))
 	}
-	return resolveMCPHost(cmd.Context(), commandHost, supplied)
+	return resolveMCPHost(cmd.Context(), commandHostValue(cmd), supplied)
 }
 
 func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 	sink := newSink(cmd)
 	jsonOutput, _ := cmd.Flags().GetBool("json")
+	rawHost := commandHostValue(cmd)
 	// Some local verbs suppress Cobra's diagnostics for their own RunE.
 	if cmd.SilenceErrors && !jsonOutput {
 		defer func() {
@@ -48,9 +68,9 @@ func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 	}
 	baseRows, _ := mcp.InvocationRows(mcp.Table, mcp.Invocation{Cmd: cmd, Args: args, Stdin: cmd.InOrStdin()})
 	if len(baseRows) == 0 {
-		return writeMCPError(sink, jsonOutput, noHostTool(cmd))
+		return writeMCPError(sink, jsonOutput, noHostTool(cmd, rawHost))
 	}
-	rewrittenArgs, restoreFlags, err := prepareHostDispatchTarget(cmd, args, host, commandHost)
+	rewrittenArgs, restoreFlags, err := prepareHostDispatchTarget(cmd, args, host, rawHost)
 	if err != nil {
 		return writeMCPError(sink, jsonOutput, envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
 	}
@@ -61,17 +81,17 @@ func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 		if reason := mcp.CallOnlyTools[row.Tool]; reason != "" {
 			return writeMCPError(sink, jsonOutput, hostUsage(
 				fmt.Sprintf("%s is not available over --host (%s)", row.Path, reason),
-				"xk mcp call "+row.Tool+" --host "+commandHost))
+				"xk mcp call "+row.Tool+" --host "+rawHost))
 		}
 	}
 	row, input, err := mcp.SelectInvocation(rows, inv)
 	if err != nil {
-		return writeMCPError(sink, jsonOutput, hostInvocationError(row, err))
+		return writeMCPError(sink, jsonOutput, hostInvocationError(row, rawHost, err))
 	}
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	reply, err := client.CallTool(cmd.Context(), row.Tool, input)
 	if err != nil {
-		return writeMCPError(sink, jsonOutput, mcpClientError(host, commandHost, err))
+		return writeMCPError(sink, jsonOutput, mcpClientError(host, rawHost, err))
 	}
 	return writeHostResult(sink, jsonOutput, row.Result, reply)
 }
@@ -80,25 +100,28 @@ func hostUsage(message, hint string) envelopeError {
 	return envelopeError{Code: envelopeCodeUsage, Message: "--host: " + message, Hint: hint}
 }
 
-func noHostTool(cmd *cobra.Command) envelopeError {
-	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
+func noHostTool(cmd *cobra.Command, rawHost string) envelopeError {
+	path := subcommandPath(cmd)
+	if path == "" {
+		path = cmd.CommandPath()
+	}
 	message := fmt.Sprintf("%q cannot run on another machine (no MCP tool runs it)", path)
-	if cmd == rootCmd || cmd == serveCmd {
+	if cmd == cmd.Root() || path == "serve" {
 		message += ". Set RK_HOST / RK_PORT to change where this daemon listens"
 	}
-	return hostUsage(message, "xk mcp tools --host "+commandHost)
+	return hostUsage(message, "xk mcp tools --host "+rawHost)
 }
 
-func hostInvocationError(row mcp.Row, err error) envelopeError {
+func hostInvocationError(row mcp.Row, rawHost string, err error) envelopeError {
 	if errors.Is(err, mcp.ErrInvocationServerRequired) {
-		return hostUsage(row.Path+" "+err.Error(), "xk mux inventory --json --host "+commandHost)
+		return hostUsage(row.Path+" "+err.Error(), "xk mux inventory --json --host "+rawHost)
 	}
 	message := err.Error()
 	switch message {
 	case `missing required argument "target"`, `missing required argument "window"`:
 		message += " (another machine has no own pane or tab to default to)"
 	}
-	return hostUsage(message, "xk mcp tools "+row.Tool+" --host "+commandHost)
+	return hostUsage(message, "xk mcp tools "+row.Tool+" --host "+rawHost)
 }
 
 func writeHostResult(sink outputSink, jsonOutput bool, kind mcp.ResultKind, result mcpclient.Result) error {
@@ -117,8 +140,8 @@ func writeHostResult(sink outputSink, jsonOutput bool, kind mcp.ResultKind, resu
 }
 
 func installHostDispatch(cmd *cobra.Command) {
-	switch cmd {
-	case mcpToolsCmd, mcpCallCmd, agentHookFamilyCmd, agentHookAliasCmd, tmuxGuardAliasCmd:
+	switch subcommandPath(cmd) {
+	case "mcp tools", "mcp call", "agent hook", "agent-hook", "tmux-guard":
 		return
 	}
 	// Raw argv belongs to the handler. Riff checks --host after its own parse.

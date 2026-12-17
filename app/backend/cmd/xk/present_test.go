@@ -129,39 +129,17 @@ func installPresentFakes(t *testing.T) *presentFake {
 // root persistent --quiet are reset before and after so no state bleeds.
 func runPresentCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetPresentFlagState(t)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"present"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"present"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
 func resetPresentFlagState(t *testing.T) {
 	t.Helper()
-	reset := func() {
-		for _, name := range []string{"window", "notify"} {
-			if f := presentCmd.Flags().Lookup(name); f != nil {
-				_ = presentCmd.Flags().Set(name, "")
-				f.Changed = false
-			}
-		}
-		presentWindowFlag, presentNotifyFlag = "", ""
-		if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-			_ = rootCmd.PersistentFlags().Set("quiet", "false")
-			f.Changed = false
-		}
-		quiet = false
-	}
-	reset()
-	t.Cleanup(reset)
 }
 
 // opValue finds a set op (non-nil Value) by key.
@@ -175,6 +153,7 @@ func opValue(ops []tmux.WindowOptionOp, key string) (string, bool) {
 }
 
 func TestPresentHelpDocumentsSameOriginTarget(t *testing.T) {
+	presentCmd := newPresentCmd()
 	for _, want := range []string{"$(xk url)/path", "same-origin /path targets"} {
 		if !strings.Contains(presentCmd.Long, want) {
 			t.Errorf("present help missing %q", want)

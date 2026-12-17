@@ -160,7 +160,7 @@ func TestSetupTailscaleDefaultOffAndWireMCPDynamicOrigins(t *testing.T) {
 		t.Fatalf("dynMgr never reached ready: %+v", dynMgr.Status())
 	}
 
-	wireMCP(ctx, serveCmd, apiServer, config.Config{Host: "127.0.0.1", Port: 6123}, "1.0.0", logger, dynMgr.MCPAllowedOrigins)
+	wireMCP(ctx, findSubcmd(t, newRootCmd(), "serve"), apiServer, config.Config{Host: "127.0.0.1", Port: 6123}, "1.0.0", logger, dynMgr.MCPAllowedOrigins)
 
 	// Origin from ready tsnet FQDN passes the /mcp origin guard (reaches MCP SDK, not 403).
 	reqAllowed := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))

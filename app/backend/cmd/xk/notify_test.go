@@ -20,14 +20,14 @@ import (
 
 func TestNotifyCommandRegistered(t *testing.T) {
 	found := false
-	for _, cmd := range rootCmd.Commands() {
+	for _, cmd := range newRootCmd().Commands() {
 		if cmd.Name() == "notify" {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("expected 'notify' subcommand to be registered on rootCmd")
+		t.Error("expected 'notify' subcommand to be registered on newRootCmd()")
 	}
 }
 
@@ -101,6 +101,7 @@ func TestNotifyCmd_RunEReturnsNil(t *testing.T) {
 	// Even with no reachable server, RunE must return nil (fail-silent).
 	t.Setenv("RK_HOST", "127.0.0.1")
 	t.Setenv("RK_PORT", "1")
+	notifyCmd := newNotifyCmd()
 	if err := notifyCmd.RunE(notifyCmd, []string{"hello"}); err != nil {
 		t.Errorf("RunE returned %v, want nil (fail-silent)", err)
 	}
@@ -162,12 +163,12 @@ func TestNotifyJSONDeliveredTrue(t *testing.T) {
 	defer srv.Close()
 	pointConfigAt(t, srv.URL)
 
-	orig := notifyJSON
-	notifyJSON = true
-	t.Cleanup(func() { notifyJSON = orig })
 	var stdout bytes.Buffer
+	notifyCmd := newNotifyCmd()
+	if err := notifyCmd.Flags().Set("json", "true"); err != nil {
+		t.Fatal(err)
+	}
 	notifyCmd.SetOut(&stdout)
-	t.Cleanup(func() { notifyCmd.SetOut(nil) })
 
 	if err := notifyCmd.RunE(notifyCmd, []string{"hi"}); err != nil {
 		t.Fatalf("RunE = %v, want nil (fail-silent)", err)
@@ -179,12 +180,12 @@ func TestNotifyJSONDeliveredTrue(t *testing.T) {
 // delivered:false and the exit code is still 0 (the fail-silent contract is
 // unchanged; the receipt is where the truth goes). Non-2xx is the same.
 func TestNotifyJSONDeliveredFalse(t *testing.T) {
-	orig := notifyJSON
-	notifyJSON = true
-	t.Cleanup(func() { notifyJSON = orig })
 	var stdout bytes.Buffer
+	notifyCmd := newNotifyCmd()
+	if err := notifyCmd.Flags().Set("json", "true"); err != nil {
+		t.Fatal(err)
+	}
 	notifyCmd.SetOut(&stdout)
-	t.Cleanup(func() { notifyCmd.SetOut(nil) })
 
 	t.Setenv("RK_HOST", "127.0.0.1")
 	t.Setenv("RK_PORT", "1") // connection refused
@@ -214,12 +215,9 @@ func TestNotifyWithoutJSONPrintsNothing(t *testing.T) {
 	defer srv.Close()
 	pointConfigAt(t, srv.URL)
 
-	orig := notifyJSON
-	notifyJSON = false
-	t.Cleanup(func() { notifyJSON = orig })
 	var stdout bytes.Buffer
+	notifyCmd := newNotifyCmd()
 	notifyCmd.SetOut(&stdout)
-	t.Cleanup(func() { notifyCmd.SetOut(nil) })
 
 	if err := notifyCmd.RunE(notifyCmd, []string{"hi"}); err != nil {
 		t.Fatalf("RunE = %v, want nil", err)
@@ -272,12 +270,19 @@ func newInRunRig(t *testing.T, status int) *inRunRig {
 // send runs the notify command once and returns its stdout.
 func (r *inRunRig) send(title, message string, asJSON bool) string {
 	r.t.Helper()
-	origTitle, origJSON := notifyTitle, notifyJSON
-	notifyTitle, notifyJSON = title, asJSON
-	r.t.Cleanup(func() { notifyTitle, notifyJSON = origTitle, origJSON })
 	var stdout bytes.Buffer
+	notifyCmd := newNotifyCmd()
+	if title != "" {
+		if err := notifyCmd.Flags().Set("title", title); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	if asJSON {
+		if err := notifyCmd.Flags().Set("json", "true"); err != nil {
+			r.t.Fatal(err)
+		}
+	}
 	notifyCmd.SetOut(&stdout)
-	r.t.Cleanup(func() { notifyCmd.SetOut(nil) })
 	if err := notifyCmd.RunE(notifyCmd, []string{message}); err != nil {
 		r.t.Fatalf("RunE = %v, want nil (fail-silent)", err)
 	}
@@ -395,6 +400,7 @@ func TestNotifyOutsideARunLeavesNoFile(t *testing.T) {
 	notifyDedupePathFn = func(context.Context, string) (string, error) { return filepath.Join(dir, "x.notify.json"), nil }
 	t.Cleanup(func() { notifyDedupePathFn = prev })
 	sendNotify(context.Background(), "a", "m")
+	notifyCmd := newNotifyCmd()
 	if err := notifyCmd.RunE(notifyCmd, []string{"m"}); err != nil {
 		t.Fatal(err)
 	}
@@ -427,6 +433,7 @@ func TestNotifyInRunDedupeFailsOpen(t *testing.T) {
 }
 
 func TestNotifyHelpDescribesTheInRunDedupe(t *testing.T) {
+	notifyCmd := newNotifyCmd()
 	for _, want := range []string{"RK_OPERATOR_RUN", "30 minutes", "24 hours", "suppressed"} {
 		if !strings.Contains(notifyCmd.Long, want) {
 			t.Errorf("notify help lacks %q", want)

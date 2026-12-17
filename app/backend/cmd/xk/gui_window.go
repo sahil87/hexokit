@@ -20,10 +20,11 @@ import (
 // Both wrap xdotool (probe first, the apt hint on a miss) through the shared
 // guiXdoRunFn seam; focus is an input verb under the human-input guard.
 
-var guiWindowsCmd = &cobra.Command{
-	Use:   "windows [--json]",
-	Short: "List the visible windows on the GUI display",
-	Long: `List every visible top-level window on the GUI display, sorted by X id:
+func newGuiWindowsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "windows [--json]",
+		Short: "List the visible windows on the GUI display",
+		Long: `List every visible top-level window on the GUI display, sorted by X id:
 rows of 'ID PID GEOMETRY TITLE' (geometry WxH+X+Y), the active window's row
 suffixed ' *'. A window whose client sets no _NET_WM_PID lists pid 0; a bare
 display (no EWMH window manager) marks nothing active — neither is an error.
@@ -34,15 +35,19 @@ pid's /proc comm; an empty display emits "result": []).
 
 Refuses (exit 1) when the GUI is off or enabled but not running, or when
 xdotool is not installed (the apt hint).`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiWindows,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiWindows,
+	}
+	cmd.Flags().Bool("json", false, "Emit the inventory as JSON")
+	return cmd
 }
 
-var guiFocusCmd = &cobra.Command{
-	Use:   "focus <id|--title <substr>>",
-	Short: "Raise and focus a window on the GUI display",
-	Long: `Raise and focus one window: by numeric X id, or by --title
+func newGuiFocusCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "focus <id|--title <substr>>",
+		Short: "Raise and focus a window on the GUI display",
+		Long: `Raise and focus one window: by numeric X id, or by --title
 (case-sensitive substring over the current titles). Exactly one match is
 required — zero matches is 'no window matches "<substr>"', several is the
 'ambiguous' line naming every match (both exit 1). An id argument that is not
@@ -50,15 +55,13 @@ a window is '<id>: not a window' (exit 1).
 
 focus is an input verb: it refuses while a human drove the display in the
 last 3s ('human input <N>s ago — retry or pass --force').`,
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiFocus,
-}
-
-func init() {
-	guiWindowsCmd.Flags().Bool("json", false, "Emit the inventory as JSON")
-	guiFocusCmd.Flags().String("title", "", "Match a window by title substring (case-sensitive)")
-	guiFocusCmd.Flags().Bool("force", false, "Act even when a human drove the display seconds ago")
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiFocus,
+	}
+	cmd.Flags().String("title", "", "Match a window by title substring (case-sensitive)")
+	cmd.Flags().Bool("force", false, "Act even when a human drove the display seconds ago")
+	return cmd
 }
 
 // guiCollectWindows runs the inventory scan: the visible-window search, then

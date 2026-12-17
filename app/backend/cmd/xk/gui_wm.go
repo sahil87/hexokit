@@ -34,10 +34,11 @@ var guiWMAliases = map[string]string{
 // on the display.
 const guiWMTakesEffect = " — takes effect on xk gui restart (kills apps on the display)"
 
-var guiWmCmd = &cobra.Command{
-	Use:   "wm [auto|icewm|lxqt|xfce|plasma|lxde|mate|cinnamon|<binary>]",
-	Short: "Show or pin the window manager (gui.wm)",
-	Long: `Show or pin the window manager the rk-gui supervisor starts (the gui.wm
+func newGuiWmCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "wm [auto|icewm|lxqt|xfce|plasma|lxde|mate|cinnamon|<binary>]",
+		Short: "Show or pin the window manager (gui.wm)",
+		Long: `Show or pin the window manager the rk-gui supervisor starts (the gui.wm
 setting).
 
 With no argument, prints the current pin and the live rung — 'wm: auto →
@@ -81,9 +82,15 @@ carries).
 
 The desktop table, install lines, and the bare-binary caveat are written up
 for humans at https://shll.ai/run-kit/gui/.`,
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiWM,
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiWM,
+	}
+	cmd.Flags().Bool("restart", false, "Restart the rk-gui session after pinning (kills apps on the display)")
+	cmd.Flags().Bool("force", false, "Pin even when the binary is not on PATH")
+	cmd.Flags().Bool("list", false, "Print the desktop candidate table (installed first, then known-but-missing with install hints)")
+	cmd.Flags().Bool("json", false, "With --list, emit the wm_candidates array as JSON")
+	return cmd
 }
 
 func runGuiWM(cmd *cobra.Command, args []string) error {

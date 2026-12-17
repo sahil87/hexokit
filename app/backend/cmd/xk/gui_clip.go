@@ -88,10 +88,11 @@ var guiClipSetFn = func(ctx context.Context, display string, argv []string, text
 	return cmd.Run()
 }
 
-var guiClipCmd = &cobra.Command{
-	Use:   "clip <get|set> [<text> | --stdin]",
-	Short: "Read or write the GUI display's clipboard",
-	Long: `Read or write the display's CLIPBOARD selection via xclip (xsel
+func newGuiClipCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "clip <get|set> [<text> | --stdin]",
+		Short: "Read or write the GUI display's clipboard",
+		Long: `Read or write the display's CLIPBOARD selection via xclip (xsel
 fallback; neither installed is an error with the apt hint).
 
 'clip get' prints the clipboard verbatim on stdout (no trailing newline
@@ -101,13 +102,12 @@ typing it. The write leaves xclip/xsel's forked child alive: on a desktop
 with no clipboard manager that child IS the clipboard.
 
 Refuses (exit 1) when the GUI is off or enabled but not running.`,
-	Args:         cobra.ArbitraryArgs,
-	SilenceUsage: true,
-	RunE:         runGuiClip,
-}
-
-func init() {
-	guiClipCmd.Flags().Bool("stdin", false, "set reads the text from stdin")
+		Args:         cobra.ArbitraryArgs,
+		SilenceUsage: true,
+		RunE:         runGuiClip,
+	}
+	cmd.Flags().Bool("stdin", false, "set reads the text from stdin")
+	return cmd
 }
 
 func runGuiClip(cmd *cobra.Command, args []string) error {

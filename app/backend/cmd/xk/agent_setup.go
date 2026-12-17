@@ -245,13 +245,11 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"without prompting (non-interactive), or --dry-run to preview the changes and " +
 	"write nothing."
 
-var (
-	// agentSetupFamilyCmd is the `rk agent setup` family member.
-	agentSetupFamilyCmd = newAgentSetupCmd("setup", false)
-	// agentSetupAliasCmd is the hidden deprecation alias kept at the root so the
-	// old human-typed form keeps working while pointing at the new one.
-	agentSetupAliasCmd = newAgentSetupCmd("agent-setup", true)
-)
+// newAgentSetupAliasCmd builds the hidden deprecation alias kept at the root
+// so the old human-typed form keeps working while pointing at `xk agent setup`.
+func newAgentSetupAliasCmd() *cobra.Command {
+	return newAgentSetupCmd("agent-setup", true)
+}
 
 // runAgentSetup applies the install/uninstall to every agent in the registry,
 // showing a diff and prompting for confirmation before each write. It is split

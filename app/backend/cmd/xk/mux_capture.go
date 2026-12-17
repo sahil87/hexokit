@@ -41,54 +41,55 @@ import (
 // regardless of agent state, rk never answers what it finds, and `none` is a
 // report (exit 0), not a failure. --raw stays unannotated by contract.
 
-var (
-	muxCaptureLinesFlag    int
-	muxCaptureJSONFlag     bool
-	muxCaptureRawFlag      bool
-	muxCaptureClassifyFlag bool
-)
+type muxCaptureOpts struct {
+	lines    int
+	asJSON   bool
+	raw      bool
+	classify bool
+}
 
-var muxCaptureCmd = &cobra.Command{
-	Use:   "capture <target> [-l <lines>] [--json | --raw] [--classify]",
-	Short: "Capture a pane's scrollback with substrate context",
-	Long: "Capture the last N lines of the target pane's scrollback (default 50) as " +
-		"plain text — no ANSI escapes — enriched with substrate facts only: the " +
-		"pane's cwd and its reconciled " + tmux.AgentStateOption + " with idle/waiting duration. " +
-		"--raw prints the captured text only (byte-identical to tmux's output); " +
-		"--json emits the metadata wrapper inside the standard {\"ok\":true,\"result\":…} envelope. The content is never trimmed.\n\n" +
-		"--classify scans the captured text for a pending prompt (yes/no, numbered " +
-		"menu, colon prompt, open question, press-key) and reports the indicator " +
-		"class with the matched line, or none with a reason — as a question: header " +
-		"line, or a questions object under --json. It also reads the composer (the " +
-		"harness's input line) from an attribute-preserving capture: a composer object " +
-		"{text, ghost} under --json (null when no composer line was found), a composer: " +
-		"line otherwise. Ghost marks a suggestion or placeholder drawn by the harness. " +
-		"xk mux send refuses a recognized draft. Any pane classifies regardless of agent state. " +
-		"Not combinable with --raw.\n\n" +
-		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
-		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  xk mux capture %5
+func newMuxCaptureCmd() *cobra.Command {
+	var opts muxCaptureOpts
+	cmd := &cobra.Command{
+		Use:   "capture <target> [-l <lines>] [--json | --raw] [--classify]",
+		Short: "Capture a pane's scrollback with substrate context",
+		Long: "Capture the last N lines of the target pane's scrollback (default 50) as " +
+			"plain text — no ANSI escapes — enriched with substrate facts only: the " +
+			"pane's cwd and its reconciled " + tmux.AgentStateOption + " with idle/waiting duration. " +
+			"--raw prints the captured text only (byte-identical to tmux's output); " +
+			"--json emits the metadata wrapper inside the standard {\"ok\":true,\"result\":…} envelope. The content is never trimmed.\n\n" +
+			"--classify scans the captured text for a pending prompt (yes/no, numbered " +
+			"menu, colon prompt, open question, press-key) and reports the indicator " +
+			"class with the matched line, or none with a reason — as a question: header " +
+			"line, or a questions object under --json. It also reads the composer (the " +
+			"harness's input line) from an attribute-preserving capture: a composer object " +
+			"{text, ghost} under --json (null when no composer line was found), a composer: " +
+			"line otherwise. Ghost marks a suggestion or placeholder drawn by the harness. " +
+			"xk mux send refuses a recognized draft. Any pane classifies regardless of agent state. " +
+			"Not combinable with --raw.\n\n" +
+			"Targets: %N (pane), @N (window — resolves to its agent pane), " +
+			"=session:window (exact). Bare session:window names are rejected.",
+		Example: `  xk mux capture %5
   xk mux capture @3 --lines 200
   xk mux capture %5 --raw
   xk mux capture %5 --json
   xk mux capture %5 --lines 20 --classify --json`,
-	Args: usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxCapture(cmd, args[0])
-	},
-}
-
-func init() {
-	muxCaptureCmd.Flags().IntVarP(&muxCaptureLinesFlag, "lines", "l", 50,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxCapture(cmd, args[0], opts)
+		},
+	}
+	cmd.Flags().IntVarP(&opts.lines, "lines", "l", 50,
 		"Number of scrollback lines to capture")
-	muxCaptureCmd.Flags().BoolVar(&muxCaptureJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"Output as JSON with metadata")
-	muxCaptureCmd.Flags().BoolVar(&muxCaptureRawFlag, "raw", false,
+	cmd.Flags().BoolVar(&opts.raw, "raw", false,
 		"Output the captured text only, byte-identical to tmux's output")
-	muxCaptureCmd.Flags().BoolVar(&muxCaptureClassifyFlag, "classify", false,
+	cmd.Flags().BoolVar(&opts.classify, "classify", false,
 		"Classify the captured text for a pending prompt")
-	muxCaptureCmd.MarkFlagsMutuallyExclusive("json", "raw")
-	muxCaptureCmd.MarkFlagsMutuallyExclusive("classify", "raw")
+	cmd.MarkFlagsMutuallyExclusive("json", "raw")
+	cmd.MarkFlagsMutuallyExclusive("classify", "raw")
+	return cmd
 }
 
 // muxCapture*Fn are package-level seams so runMuxCapture can be tested without
@@ -163,16 +164,16 @@ func formatQuestionLine(r promptscan.Result) string {
 
 // runMuxCapture is the testable core: parse → resolve → capture → enrich →
 // render (human / json / raw).
-func runMuxCapture(cmd *cobra.Command, target string) error {
+func runMuxCapture(cmd *cobra.Command, target string, opts muxCaptureOpts) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
-	res, err := resolveMuxTarget(parent, target, muxServerFlag, cmd.Flags().Changed("server"), nil)
+	res, err := resolveMuxTarget(parent, target, muxServerFlagValue(cmd), cmd.Flags().Changed("server"), nil)
 	if err != nil {
 		return err
 	}
-	if muxCaptureLinesFlag < 1 {
+	if opts.lines < 1 {
 		return usageError(fmt.Errorf("--lines must be >= 1"))
 	}
 	if !res.IsSelf {
@@ -188,7 +189,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 
 	server := res.Server
 	if server == "" {
-		server = muxServer()
+		server = muxServer(cmd)
 	}
 	sink := newSink(cmd)
 
@@ -197,13 +198,13 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		return err
 	}
 
-	content, err := muxCapturePaneFn(ctx, paneID, muxCaptureLinesFlag, server)
+	content, err := muxCapturePaneFn(ctx, paneID, opts.lines, server)
 	if err != nil {
 		return fmt.Errorf("capture-pane: %w", err)
 	}
 
 	// --raw is byte-identical to tmux's output — no enrichment, no header.
-	if muxCaptureRawFlag {
+	if opts.raw {
 		sink.Dataf("%s", content)
 		return nil
 	}
@@ -223,7 +224,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 
 	var classification promptscan.Result
 	var composer promptscan.Composer
-	if muxCaptureClassifyFlag {
+	if opts.classify {
 		// Only --classify reads screen facts; a raw or plain capture does not
 		// need gig.
 		if err := loadGigFacts(ctx, "xk mux capture --classify"); err != nil {
@@ -232,15 +233,15 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		classification = promptscan.Scan(content)
 		// A failed escaped capture leaves the composer unknown rather than
 		// failing a classification the plain capture already answered.
-		if frame, err := muxCaptureEscapedFn(ctx, paneID, muxCaptureLinesFlag, server); err == nil {
+		if frame, err := muxCaptureEscapedFn(ctx, paneID, opts.lines, server); err == nil {
 			composer = promptscan.ScanComposerAtCursor(frame.Text, frame.VisibleStart, frame.CursorRow)
 		}
 	}
 
-	if muxCaptureJSONFlag {
+	if opts.asJSON {
 		out := muxCaptureJSON{
 			Pane:    paneID,
-			Lines:   muxCaptureLinesFlag,
+			Lines:   opts.lines,
 			Content: content,
 			CWD:     facts.CWD,
 		}
@@ -251,7 +252,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		if duration != "" {
 			out.AgentStateDuration = &duration
 		}
-		if muxCaptureClassifyFlag {
+		if opts.classify {
 			out.Questions = newMuxCaptureQuestions(classification)
 			out.Composer = &composer
 		}
@@ -262,7 +263,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	if facts.AgentState != tmux.AgentStateUnknown {
 		stateStr = facts.AgentState.String()
 	}
-	renderMuxCaptureHuman(sink, paneID, facts.CWD, stateStr, duration, content, muxCaptureClassifyFlag, classification, composer)
+	renderMuxCaptureHuman(sink, paneID, facts.CWD, stateStr, duration, content, opts.classify, classification, composer)
 	return nil
 }
 

@@ -17,21 +17,6 @@ type runLogTee struct {
 	stdout, stderr *operatorloop.TailBuffer
 }
 
-// activeRunLog is the running invocation's tee, set by execute(); verbs that
-// must os.Exit inside RunE exit through exitRecorded so their record is still
-// written.
-var activeRunLog *runLogTee
-
-// exitFn is the process-exit seam of exitRecorded.
-var exitFn = os.Exit
-
-// exitRecorded records the invocation under err with the given exit code, then
-// exits with that code.
-func exitRecorded(err error, code int) {
-	activeRunLog.record(os.Args[1:], err, code)
-	exitFn(code)
-}
-
 // attachRunLog routes the root's stdout through out and, when self-logging is
 // enabled, tees both root streams into capped tails. It returns nil when
 // disabled; record on a nil tee does nothing.
@@ -72,8 +57,8 @@ func (t *runLogTee) record(argv []string, err error, code int) {
 // headless launcher itself (e.g. session_end on exit), so logging them would
 // bury the launcher's own output in the run log and its failure tail.
 func skipRunLog(cmd *cobra.Command) bool {
-	switch cmd {
-	case agentHookFamilyCmd, agentHookAliasCmd, gigContextCmd:
+	switch subcommandPath(cmd) {
+	case "agent hook", "agent-hook", "gig-context":
 		return true
 	}
 	return false

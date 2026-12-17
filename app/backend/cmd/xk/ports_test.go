@@ -13,18 +13,12 @@ import (
 // portsJSON cleared on cleanup so a --json run cannot bleed into a bare run.
 func runPorts(t *testing.T, args ...string) (string, string) {
 	t.Helper()
-	resetRootFlagState(t)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"ports"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-		portsJSON = false
-	})
-	if err := rootCmd.Execute(); err != nil {
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"ports"}, args...))
+	if err := root.Execute(); err != nil {
 		t.Fatalf("ports Execute err = %v, want nil (exit 0, warn-only)", err)
 	}
 	return stdout.String(), stderr.String()
@@ -32,14 +26,14 @@ func runPorts(t *testing.T, args ...string) (string, string) {
 
 func TestPortsCommandRegistered(t *testing.T) {
 	found := false
-	for _, cmd := range rootCmd.Commands() {
+	for _, cmd := range newRootCmd().Commands() {
 		if cmd.Name() == "ports" {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("expected 'ports' subcommand to be registered on rootCmd")
+		t.Error("expected 'ports' subcommand to be registered on newRootCmd()")
 	}
 }
 
@@ -121,6 +115,7 @@ func TestPortsCollisionJSON(t *testing.T) {
 // the port policy, not a listing of live listening ports, and an Example is
 // attached (layered help).
 func TestPortsHelpNamesPolicy(t *testing.T) {
+	portsCmd := newPortsCmd()
 	for _, want := range []string{"policy", "not a listing of live listening ports", "Ports tile"} {
 		if !bytes.Contains([]byte(portsCmd.Long), []byte(want)) {
 			t.Errorf("ports Long text missing %q; got:\n%s", want, portsCmd.Long)

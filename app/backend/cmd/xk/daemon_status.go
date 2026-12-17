@@ -50,10 +50,11 @@ type statusPort struct {
 	LookupError   string `json:"lookup_error,omitempty"`
 }
 
-var daemonStatusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show HexoKit daemon state and current port owner",
-	Long: `Show HexoKit daemon state and current port owner. Read-only — no
+func newDaemonStatusCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show HexoKit daemon state and current port owner",
+		Long: `Show HexoKit daemon state and current port owner. Read-only — no
 SIGTERM, SIGKILL, or tmux mutation is issued.
 
 Reports:
@@ -61,44 +62,43 @@ Reports:
   - current port owner (free / held by the HexoKit daemon / held by another process)
 
 Not to be confused with 'xk status' (top-level tmux session summary).`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		jsonOut, _ := cmd.Flags().GetBool("json")
+		RunE: func(cmd *cobra.Command, args []string) error {
+			jsonOut, _ := cmd.Flags().GetBool("json")
 
-		running := daemon.IsRunning()
-		var innerPID int
-		if running {
-			if pid, err := innerServePIDFn(); err == nil {
-				innerPID = pid
+			running := daemon.IsRunning()
+			var innerPID int
+			if running {
+				if pid, err := innerServePIDFn(); err == nil {
+					innerPID = pid
+				}
 			}
-		}
 
-		cfg := config.Load()
-		owner, lookupErr := findPortOwnerFn(cmd.Context(), cfg.Host, cfg.Port)
+			cfg := config.Load()
+			owner, lookupErr := findPortOwnerFn(cmd.Context(), cfg.Host, cfg.Port)
 
-		// Distinguish "no holder" from "we couldn't tell" — the latter must
-		// not be reported as "free" because scripts (especially --json
-		// consumers) would treat an occupied-but-opaque port as available.
-		state := portStateFree
-		if lookupErr != nil {
-			state = portStateUnknown
-		} else if owner != nil {
-			if innerPID > 0 && owner.PID == innerPID {
-				state = portStateHeldByDaemon
-			} else {
-				state = portStateHeldByOther
+			// Distinguish "no holder" from "we couldn't tell" — the latter must
+			// not be reported as "free" because scripts (especially --json
+			// consumers) would treat an occupied-but-opaque port as available.
+			state := portStateFree
+			if lookupErr != nil {
+				state = portStateUnknown
+			} else if owner != nil {
+				if innerPID > 0 && owner.PID == innerPID {
+					state = portStateHeldByDaemon
+				} else {
+					state = portStateHeldByOther
+				}
 			}
-		}
 
-		if jsonOut {
-			return writeStatusJSON(cmd, running, innerPID, cfg.Host, cfg.Port, state, owner, lookupErr)
-		}
-		writeStatusText(cmd, running, innerPID, cfg.Host, cfg.Port, state, owner, lookupErr)
-		return nil
-	},
-}
-
-func init() {
-	daemonStatusCmd.Flags().Bool("json", false, "Emit a machine-readable JSON object inside the {\"ok\",\"result\"} envelope")
+			if jsonOut {
+				return writeStatusJSON(cmd, running, innerPID, cfg.Host, cfg.Port, state, owner, lookupErr)
+			}
+			writeStatusText(cmd, running, innerPID, cfg.Host, cfg.Port, state, owner, lookupErr)
+			return nil
+		},
+	}
+	cmd.Flags().Bool("json", false, "Emit a machine-readable JSON object inside the {\"ok\",\"result\"} envelope")
+	return cmd
 }
 
 func writeStatusJSON(cmd *cobra.Command, running bool, innerPID int, host string, port int, state string, owner *ports.PortOwner, lookupErr error) error {

@@ -49,7 +49,7 @@ func TestAutopilotRemoveAndResumeCommands(t *testing.T) {
 // --json, and its help names what it holds and what releases it.
 func TestAutopilotPauseCommandRegistered(t *testing.T) {
 	var pause *cobra.Command
-	for _, c := range operatorAutopilotCmd.Commands() {
+	for _, c := range newOperatorAutopilotCmd().Commands() {
 		if c.Name() == "pause" {
 			pause = c
 		}

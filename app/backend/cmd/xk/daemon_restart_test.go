@@ -34,16 +34,11 @@ func stubRestartCLISeams(t *testing.T) *restartCLISeams {
 func execDaemonRestart(t *testing.T, flags ...string) (string, error) {
 	t.Helper()
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs(append([]string{"daemon", "restart"}, flags...))
-	t.Cleanup(func() {
-		rootCmd.SetArgs(nil)
-		_ = daemonRestartCmd.Flags().Set("full", "false")
-		_ = daemonRestartCmd.Flags().Set("force", "false")
-		_ = daemonRestartCmd.Flags().Set(viaLaunchdFlag, "false")
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs(append([]string{"daemon", "restart"}, flags...))
+	err := root.Execute()
 	return buf.String(), err
 }
 

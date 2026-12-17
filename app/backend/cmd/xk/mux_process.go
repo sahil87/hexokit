@@ -35,34 +35,32 @@ import (
 //
 //	Agent process detected.
 
-var muxProcessJSONFlag bool
-
-var muxProcessCmd = &cobra.Command{
-	Use:   "process <target> [--json]",
-	Short: "Show the process tree running in a pane",
-	Long: "Discover the process tree running in the target pane: the pane's shell " +
-		"PID (#{pane_pid}) and its descendants, classified agent / node / git / " +
-		"other. Agent names are gig's published process names, matched on the " +
-		"comm or on the first two command-line tokens. " +
-		"A pane whose " + tmux.AgentStateOption + " carries a live agent pid has that " +
-		"tree node classified agent regardless of its comm — the instrumentation " +
-		"is authoritative, comm heuristics are the fallback. Prints the tree, " +
-		"plus a trailing `Agent process detected.` when any node classifies " +
-		"agent; --json emits the machine-readable shape wrapped in the standard " +
-		"{\"ok\":true,\"result\":…} envelope.\n\n" +
-		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
-		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  xk mux process %5
+func newMuxProcessCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "process <target> [--json]",
+		Short: "Show the process tree running in a pane",
+		Long: "Discover the process tree running in the target pane: the pane's shell " +
+			"PID (#{pane_pid}) and its descendants, classified agent / node / git / " +
+			"other. Agent names are gig's published process names, matched on the " +
+			"comm or on the first two command-line tokens. " +
+			"A pane whose " + tmux.AgentStateOption + " carries a live agent pid has that " +
+			"tree node classified agent regardless of its comm — the instrumentation " +
+			"is authoritative, comm heuristics are the fallback. Prints the tree, " +
+			"plus a trailing `Agent process detected.` when any node classifies " +
+			"agent; --json emits the machine-readable shape wrapped in the standard " +
+			"{\"ok\":true,\"result\":…} envelope.\n\n" +
+			"Targets: %N (pane), @N (window — resolves to its agent pane), " +
+			"=session:window (exact). Bare session:window names are rejected.",
+		Example: `  xk mux process %5
   xk mux process %5 --json`,
-	Args: usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxProcess(cmd, args[0])
-	},
-}
-
-func init() {
-	muxProcessCmd.Flags().BoolVar(&muxProcessJSONFlag, "json", false,
-		"Output as JSON")
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxProcess(cmd, args[0], asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output as JSON")
+	return cmd
 }
 
 // processNode is a single process in the discovered tree.
@@ -98,12 +96,12 @@ func paneHasAgent(ctx context.Context, pid, agentPID int) ([]processNode, bool, 
 
 // runMuxProcess is the testable core: parse → resolve → pid → tree →
 // cross-check → render (human / json).
-func runMuxProcess(cmd *cobra.Command, target string) error {
+func runMuxProcess(cmd *cobra.Command, target string, asJSON bool) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
-	res, err := resolveMuxTarget(parent, target, muxServerFlag, cmd.Flags().Changed("server"), nil)
+	res, err := resolveMuxTarget(parent, target, muxServerFlagValue(cmd), cmd.Flags().Changed("server"), nil)
 	if err != nil {
 		return err
 	}
@@ -124,7 +122,7 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 
 	server := res.Server
 	if server == "" {
-		server = muxServer()
+		server = muxServer(cmd)
 	}
 	sink := newSink(cmd)
 
@@ -155,7 +153,7 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 		return fmt.Errorf("process discovery: %w", err)
 	}
 
-	if muxProcessJSONFlag {
+	if asJSON {
 		out := muxProcessJSON{
 			Pane:      paneID,
 			PanePID:   pid,

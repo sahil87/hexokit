@@ -888,6 +888,8 @@ func TestCronAddWakeOnMatrix(t *testing.T) {
 // are named as the reactive channel and the Example carries the full operator
 // entry shape.
 func TestCronAddHelpText(t *testing.T) {
+	cronCmd := newCronCmd()
+	cronAddCmd := findSubcmd(t, cronCmd, "add")
 	if !strings.Contains(cronAddCmd.Use, "add <prompt>") {
 		t.Errorf("add Use = %q, want the <prompt> positional", cronAddCmd.Use)
 	}

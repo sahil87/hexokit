@@ -44,7 +44,7 @@ func childByName(n node, name string) (node, bool) {
 }
 
 func TestBuildDumpTopLevelShape(t *testing.T) {
-	doc := buildDump(rootCmd, displayVersion())
+	doc := buildDump(newRootCmd(), displayVersion())
 
 	if doc.Tool != "hexokit" {
 		t.Errorf("tool = %q, want %q", doc.Tool, "hexokit")
@@ -73,14 +73,14 @@ func TestBuildDumpVersionFromBinary(t *testing.T) {
 	// Version must flow from the binary's version var (via displayVersion),
 	// not be a hardcoded literal — so an ldflags override propagates.
 	want := displayVersion()
-	doc := buildDump(rootCmd, want)
+	doc := buildDump(newRootCmd(), want)
 	if doc.Version != want {
 		t.Errorf("version = %q, want displayVersion() = %q", doc.Version, want)
 	}
 }
 
 func TestBuildDumpIncludesGlobalHostFlag(t *testing.T) {
-	root := buildDump(rootCmd, displayVersion()).Root
+	root := buildDump(newRootCmd(), displayVersion()).Root
 	mux, ok := childByName(root, "mux")
 	if !ok {
 		t.Fatal("help-dump omits mux")
@@ -100,7 +100,7 @@ func TestBuildDumpIncludesGlobalHostFlag(t *testing.T) {
 // captured_at" rule: the capture timestamp is owned by the shll.ai puller, so
 // the tool's envelope MUST be exactly {tool, version, schema_version, root}.
 func TestBuildDumpOmitsCapturedAt(t *testing.T) {
-	doc := buildDump(rootCmd, "dev")
+	doc := buildDump(newRootCmd(), "dev")
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatalf("marshal dump: %v", err)
@@ -183,7 +183,7 @@ func TestCaptureNodeLeafCommandsIsEmptyArrayNotNull(t *testing.T) {
 }
 
 func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
-	n := captureNode(rootCmd)
+	n := captureNode(newRootCmd())
 
 	// help-dump is Hidden, so it self-excludes from its own dump.
 	if _, ok := childByName(n, "help-dump"); ok {
@@ -317,7 +317,8 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 // publishes — carries the three group headings, and every member is grouped
 // (an ungrouped member would surface cobra's "Additional Commands" bucket).
 func TestMuxHelpPresentsThreeGroups(t *testing.T) {
-	n := captureNode(rootCmd)
+	root := newRootCmd()
+	n := captureNode(root)
 	mux, ok := childByName(n, "mux")
 	if !ok {
 		t.Fatal("mux should be present in the real tree")
@@ -340,7 +341,7 @@ func TestMuxHelpPresentsThreeGroups(t *testing.T) {
 		"reap": muxGroupServerOps, "snapshot": muxGroupServerOps,
 		"init-conf": muxGroupServerOps, "guard": muxGroupServerOps,
 	}
-	for _, child := range muxCmd.Commands() {
+	for _, child := range findSubcmd(t, root, "mux").Commands() {
 		want, tracked := wantGroup[child.Name()]
 		if !tracked {
 			continue // cobra-generated (help) — not a family member
@@ -352,18 +353,19 @@ func TestMuxHelpPresentsThreeGroups(t *testing.T) {
 }
 
 func TestNodeFieldsCapturedFromCobra(t *testing.T) {
-	n := captureNode(rootCmd)
-	if n.Path != rootCmd.CommandPath() {
-		t.Errorf("path = %q, want %q", n.Path, rootCmd.CommandPath())
+	root := newRootCmd()
+	n := captureNode(root)
+	if n.Path != root.CommandPath() {
+		t.Errorf("path = %q, want %q", n.Path, root.CommandPath())
 	}
-	if n.Short != rootCmd.Short {
-		t.Errorf("short = %q, want %q", n.Short, rootCmd.Short)
+	if n.Short != root.Short {
+		t.Errorf("short = %q, want %q", n.Short, root.Short)
 	}
-	if n.Usage != rootCmd.UseLine() {
-		t.Errorf("usage = %q, want %q", n.Usage, rootCmd.UseLine())
+	if n.Usage != root.UseLine() {
+		t.Errorf("usage = %q, want %q", n.Usage, root.UseLine())
 	}
 	// text is the raw UsageString, byte-for-byte.
-	if n.Text != rootCmd.UsageString() {
+	if n.Text != root.UsageString() {
 		t.Error("text should be the raw UsageString, byte-for-byte")
 	}
 }
@@ -371,7 +373,7 @@ func TestNodeFieldsCapturedFromCobra(t *testing.T) {
 // The dump carries `rk riff --help` verbatim, so the agent-preset flag must
 // appear in both its usage line and its flag table.
 func TestBuildDumpRiffDocumentsAgentPreset(t *testing.T) {
-	riff, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "riff")
+	riff, ok := childByName(buildDump(newRootCmd(), displayVersion()).Root, "riff")
 	if !ok {
 		t.Fatal("riff is missing from the help dump")
 	}
@@ -386,7 +388,7 @@ func TestBuildDumpRiffDocumentsAgentPreset(t *testing.T) {
 }
 
 func TestTelemetryHelpDump(t *testing.T) {
-	group, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "telemetry")
+	group, ok := childByName(buildDump(newRootCmd(), displayVersion()).Root, "telemetry")
 	if !ok || len(group.Commands) != 3 {
 		t.Fatalf("telemetry help group = %+v, want three verbs", group)
 	}
@@ -402,7 +404,7 @@ func TestTelemetryHelpDump(t *testing.T) {
 }
 
 func TestTailscaleAndWhoamiHelpDump(t *testing.T) {
-	root := buildDump(rootCmd, displayVersion()).Root
+	root := buildDump(newRootCmd(), displayVersion()).Root
 
 	if !strings.Contains(root.Text, "-q, --quiet") {
 		t.Errorf("root help text missing -q, --quiet shorthand:\n%s", root.Text)
@@ -458,7 +460,7 @@ func TestTailscaleAndWhoamiHelpDump(t *testing.T) {
 }
 
 func TestHostsHelpDump(t *testing.T) {
-	root := buildDump(rootCmd, displayVersion()).Root
+	root := buildDump(newRootCmd(), displayVersion()).Root
 	if _, hasTsnet := childByName(root, "tsnet"); hasTsnet {
 		t.Fatal("help-dump must not expose a tsnet alias")
 	}

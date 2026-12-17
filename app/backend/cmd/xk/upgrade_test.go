@@ -76,18 +76,36 @@ func withRestartRecorder(t *testing.T, calls *int, lastPath *string) {
 	t.Cleanup(func() { restartDaemonFn = orig })
 }
 
-// resetSkipFlag forces all update command flags back to false after the test.
-// Cobra does not reset package-global flag vars between Execute() calls, so
-// tests that set them must restore them.
-func resetSkipFlag(t *testing.T) {
+func resetSkipFlag(t *testing.T) { t.Helper() }
+
+func execUpdateTest(t *testing.T, opts updateOpts, q bool, out, errOut *bytes.Buffer) error {
 	t.Helper()
-	origSkip, origPostSwap, origAllowMajor := skipBrewUpdate, postSwap, allowMajor
-	skipBrewUpdate, postSwap, allowMajor = false, false, false
-	t.Cleanup(func() {
-		skipBrewUpdate = origSkip
-		postSwap = origPostSwap
-		allowMajor = origAllowMajor
-	})
+	args := []string{"update"}
+	if q {
+		args = append(args, "--quiet")
+	}
+	if opts.skipBrewUpdate {
+		args = append(args, "--skip-brew-update")
+	}
+	if opts.postSwap {
+		args = append(args, "--post-swap")
+	}
+	if opts.allowMajor {
+		args = append(args, "--allow-major")
+	}
+	root := newRootCmd()
+	if out != nil {
+		root.SetOut(out)
+	} else {
+		root.SetOut(io.Discard)
+	}
+	if errOut != nil {
+		root.SetErr(errOut)
+	} else {
+		root.SetErr(io.Discard)
+	}
+	root.SetArgs(args)
+	return root.Execute()
 }
 
 func withShllLookup(t *testing.T, path string, err error) {
@@ -169,7 +187,7 @@ func containsStr(xs []string, want string) bool {
 }
 
 func TestUpdate_SkipBrewUpdateFlag_Registered(t *testing.T) {
-	f := updateCmd.Flags().Lookup("skip-brew-update")
+	f := newUpdateCmd().Flags().Lookup("skip-brew-update")
 	if f == nil {
 		t.Fatal("updateCmd has no --skip-brew-update flag")
 	}
@@ -182,7 +200,6 @@ func TestUpdate_SkipBrewUpdateFlag_Registered(t *testing.T) {
 }
 
 func TestUpdate_SkipBrewUpdate_OmitsUpdateButUpgradesAndRestarts(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
 	withResolveExe(t, "/opt/homebrew/Cellar/hexokit/9.9.9/bin/hexokit", nil)
@@ -196,9 +213,8 @@ func TestUpdate_SkipBrewUpdate_OmitsUpdateButUpgradesAndRestarts(t *testing.T) {
 	var restartPath string
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
-	skipBrewUpdate = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, nil, nil); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	if containsStr(rec, "update") {
@@ -249,9 +265,8 @@ func TestUpdate_BrewCallsTargetHexokitFormula(t *testing.T) {
 			var restartPath string
 			withRestartRecorder(t, &restartCalls, &restartPath)
 
-			skipBrewUpdate = true
-			if err := updateCmd.RunE(updateCmd, nil); err != nil {
-				t.Fatalf("updateCmd.RunE returned error: %v", err)
+			if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, nil, nil); err != nil {
+				t.Fatalf("update returned error: %v", err)
 			}
 
 			want := [][]string{
@@ -282,9 +297,8 @@ func TestUpdate_Default_RunsUpdateAndUpgradeAndRestarts(t *testing.T) {
 	var restartPath string
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
-	skipBrewUpdate = false
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: false}, false, nil, nil); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	if !containsStr(rec, "update") {
@@ -298,24 +312,13 @@ func TestUpdate_Default_RunsUpdateAndUpgradeAndRestarts(t *testing.T) {
 	}
 }
 
-// setUpdateBuffers wires updateCmd's stdout/stderr to the given buffers for the
-// test's duration, so a quiet-gating test can observe the data vs chatter split.
-func setUpdateBuffers(t *testing.T, stdout, stderr *bytes.Buffer) {
-	t.Helper()
-	updateCmd.SetOut(stdout)
-	updateCmd.SetErr(stderr)
-	t.Cleanup(func() { updateCmd.SetOut(nil); updateCmd.SetErr(nil) })
-}
-
 // TestUpdate_Quiet_OutcomeSurvivesProgressDropped pins R3: under --quiet the
 // outcome line ("Updated to v…") survives on stdout (data) while progress lines
 // ("Current version", "Updating", "Restarting") are dropped from stderr
 // (chatter). Errors and exit codes are unaffected.
 func TestUpdate_Quiet_OutcomeSurvivesProgressDropped(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
-	withQuiet(t, true)
 	withResolveExe(t, "/opt/homebrew/Cellar/run-kit/9.9.9/bin/run-kit", nil)
 
 	var rec []string
@@ -325,10 +328,8 @@ func TestUpdate_Quiet_OutcomeSurvivesProgressDropped(t *testing.T) {
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, true, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	// Outcome line is data — survives --quiet on stdout.
@@ -351,10 +352,8 @@ func TestUpdate_Quiet_OutcomeSurvivesProgressDropped(t *testing.T) {
 // --quiet, progress lines route to stderr (the convention re-routes update's
 // former stdout progress onto stderr) while the outcome line stays on stdout.
 func TestUpdate_NonQuiet_ProgressOnStderrOutcomeOnStdout(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
-	withQuiet(t, false)
 	withResolveExe(t, "/opt/homebrew/Cellar/run-kit/9.9.9/bin/run-kit", nil)
 
 	var rec []string
@@ -364,10 +363,8 @@ func TestUpdate_NonQuiet_ProgressOnStderrOutcomeOnStdout(t *testing.T) {
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	if !strings.Contains(stdout.String(), "Updated to v9.9.9.") {
@@ -385,18 +382,14 @@ func TestUpdate_NonQuiet_ProgressOnStderrOutcomeOnStdout(t *testing.T) {
 // not-a-brew-install guidance is data (it explains why nothing happened) and
 // survives --quiet on stdout.
 func TestUpdate_Quiet_NotBrewGuidanceSurvives(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
-	withQuiet(t, true)
 	// A non-Cellar path → IsBrewInstalled is false → guidance block prints.
 	withResolveExe(t, "/usr/local/bin/run-kit", nil)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, true, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
 		t.Errorf("--quiet must keep the unmanaged guidance on stdout, got: %q", stdout.String())
@@ -442,9 +435,8 @@ func TestBrewStreams_QuietGating(t *testing.T) {
 func TestRunBrewFn_QuietFailureSurfacesStderrDetail(t *testing.T) {
 	const detail = "Error: brew-upgrade-boom-detail"
 	withFakeBrew(t, detail, 1)
-	withQuiet(t, true)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(withQuietCtx(context.Background(), true), 10*time.Second)
 	defer cancel()
 
 	_, err := runBrewFn(ctx, "upgrade", "sahil87/tap/hexokit")
@@ -593,7 +585,6 @@ while :; do sleep 0.1; done
 }
 
 func TestUpdate_SkipBrewUpdate_ShortCircuitsWhenUpToDate(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
 	withResolveExe(t, "/opt/homebrew/Cellar/run-kit/dev/bin/run-kit", nil)
@@ -606,9 +597,8 @@ func TestUpdate_SkipBrewUpdate_ShortCircuitsWhenUpToDate(t *testing.T) {
 	var restartPath string
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
-	skipBrewUpdate = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, nil, nil); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	if containsStr(rec, "update") {
@@ -631,7 +621,6 @@ func TestUpdate_SkipBrewUpdate_ShortCircuitsWhenUpToDate(t *testing.T) {
 // install prints the manual guidance but no longer ends the command — the
 // desktop leg still runs and updates a stale app.
 func TestUpdate_Umbrella_NonBrewContinuesToDesktopLeg(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	// Non-Cellar path → CLI leg is the guidance skip.
 	withResolveExe(t, "/usr/local/bin/run-kit", nil)
@@ -643,10 +632,8 @@ func TestUpdate_Umbrella_NonBrewContinuesToDesktopLeg(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.12.2", false), dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
 		t.Errorf("stdout = %q, want the unmanaged guidance (still data)", stdout.String())
@@ -676,10 +663,8 @@ func TestUpdate_Umbrella_NoAppSilentSkip(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "", false), dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if got := strings.Count(stdout.String(), "Already up to date"); got != 1 {
 		t.Errorf("want exactly the CLI leg's up-to-date line, got %d in %q", got, stdout.String())
@@ -709,10 +694,8 @@ func TestUpdate_Umbrella_UnsupportedPlatformNeverConstructsInstaller(t *testing.
 	t.Cleanup(func() { newDesktopInstallerFn = origFactory })
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 }
 
@@ -739,9 +722,7 @@ func TestUpdate_Umbrella_CLIFailureStillRunsDesktopLeg(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.12.2", false), dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr)
 	if err == nil {
 		t.Fatal("want a non-nil error when the CLI leg fails")
 	}
@@ -793,9 +774,7 @@ func TestUpdate_Umbrella_DesktopFailureAfterCLISuccess(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, failingRunner, dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr)
 	if err == nil {
 		t.Fatal("want a non-nil error when the desktop leg fails")
 	}
@@ -851,9 +830,7 @@ func TestUpdate_Umbrella_BothLegsFail(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, failingRunner, dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr)
 	if err == nil {
 		t.Fatal("want a non-nil error when both legs fail")
 	}
@@ -871,9 +848,7 @@ func TestUpdate_Umbrella_BothLegsFail(t *testing.T) {
 // under --quiet both legs' data lines survive on stdout — including the
 // desktop restart announcement — while all chatter is dropped.
 func TestUpdate_Umbrella_QuietKeepsBothLegsData(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
-	withQuiet(t, true)
 	withResolveExe(t, "/usr/local/bin/run-kit", nil) // CLI leg: guidance skip
 
 	var assetHits int
@@ -884,10 +859,8 @@ func TestUpdate_Umbrella_QuietKeepsBothLegsData(t *testing.T) {
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.12.2", true), dir)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, true, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	for _, want := range []string{
 		"was not installed via shll or Homebrew",
@@ -998,10 +971,8 @@ func TestUpdate_CodeServerLeg_UpdatesAndRespawns(t *testing.T) {
 	kills, starts, _ := withManagedCodeServer(t, srv, "4.132.0")
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "Updated code-server v4.132.0 -> v4.133.0") {
 		t.Errorf("stdout = %q, want the code-server update line", stdout.String())
@@ -1015,7 +986,6 @@ func TestUpdate_CodeServerLeg_UpdatesAndRespawns(t *testing.T) {
 // constraint: a failing code-server leg warns but NEVER contributes to the
 // command's exit code (the CLI leg here succeeds as the guidance skip).
 func TestUpdate_CodeServerLeg_FailureStillExitZero(t *testing.T) {
-	resetSkipFlag(t)
 	withNoDesktopLeg(t)
 	withResolveExe(t, "/usr/local/bin/run-kit", nil)
 
@@ -1027,9 +997,7 @@ func TestUpdate_CodeServerLeg_FailureStillExitZero(t *testing.T) {
 	withManagedCodeServer(t, srv, "4.132.0")
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("RunE err = %v, want nil — the code-server leg never joins the exit code", err)
 	}
@@ -1083,10 +1051,8 @@ func TestUpdate_Umbrella_LinuxDesktopLegUpdates(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	want := "Updated HexoKit v3.20.9 -> v3.21.0 (" + filepath.Join(root, "3.21.0") + ")"
 	if !strings.Contains(stdout.String(), want) {
@@ -1103,7 +1069,6 @@ func TestUpdate_Umbrella_LinuxDesktopLegUpdates(t *testing.T) {
 // TestUpdate_Umbrella_LinuxDesktopLegSilentSkip: nothing installed under the
 // linux default root ⇒ the desktop leg is a silent exit-0 skip.
 func TestUpdate_Umbrella_LinuxDesktopLegSilentSkip(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withResolveExe(t, "/usr/local/bin/run-kit", nil) // CLI leg: guidance skip
 
@@ -1115,10 +1080,8 @@ func TestUpdate_Umbrella_LinuxDesktopLegSilentSkip(t *testing.T) {
 	withLinuxDesktopStub(t, srv, home, &version, &running)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if strings.Contains(stdout.String(), "HexoKit") {
 		t.Errorf("stdout = %q, want no desktop-leg output on the silent skip", stdout.String())
@@ -1180,9 +1143,8 @@ func TestUpdate_RepointsLauncherBeforeBrewCleanupAndRestart(t *testing.T) {
 	}
 	t.Cleanup(func() { restartDaemonFn = origRestart })
 
-	skipBrewUpdate = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, nil, nil); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 
 	want := []string{
@@ -1238,11 +1200,8 @@ func TestUpdate_SkipsCleanupWhenOldKegRepointFails(t *testing.T) {
 			withRestartRecorder(t, &restartCalls, &restartPath)
 
 			var stdout, stderr bytes.Buffer
-			setUpdateBuffers(t, &stdout, &stderr)
-
-			skipBrewUpdate = true
-			if err := updateCmd.RunE(updateCmd, nil); err != nil {
-				t.Fatalf("updateCmd.RunE returned error: %v", err)
+			if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, &stdout, &stderr); err != nil {
+				t.Fatalf("update returned error: %v", err)
 			}
 			if containsStr(rec, "cleanup") {
 				t.Errorf("brew cleanup must be skipped when launcher still targets old keg; recorded: %v", rec)
@@ -1280,10 +1239,7 @@ func TestUpdate_BrewCleanupFailureWarnsAndSucceeds(t *testing.T) {
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	skipBrewUpdate = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, &stdout, &stderr); err != nil {
 		t.Fatalf("cleanup failure must not fail update: %v", err)
 	}
 	if !strings.Contains(stderr.String(), "warning: brew cleanup failed") {
@@ -1317,9 +1273,8 @@ func TestUpdate_ForeignLauncherUntouchedAndCleanupRuns(t *testing.T) {
 	var restartPath string
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
-	skipBrewUpdate = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	if err := execUpdateTest(t, updateOpts{skipBrewUpdate: true}, false, nil, nil); err != nil {
+		t.Fatalf("update returned error: %v", err)
 	}
 	if st.replaceCalled || evalCalled {
 		t.Errorf("foreign launcher must be untouched (replaceCalled=%v evalCalled=%v)", st.replaceCalled, evalCalled)
@@ -1330,6 +1285,7 @@ func TestUpdate_ForeignLauncherUntouchedAndCleanupRuns(t *testing.T) {
 }
 
 func TestUpdate_FlagsVisibleInHelp(t *testing.T) {
+	updateCmd := newUpdateCmd()
 	usage := updateCmd.UsageString()
 	for _, flagName := range []string{"post-swap", "allow-major", "skip-brew-update"} {
 		f := updateCmd.Flags().Lookup(flagName)
@@ -1405,10 +1361,8 @@ func TestUpdate_DelegatesToShll(t *testing.T) {
 				newDesktopInstallerFn = origFactory
 			})
 
-			allowMajor = tc.allowMajorFlag
-			skipBrewUpdate = tc.skipBrewFlag
-			if err := updateCmd.RunE(updateCmd, nil); err != nil {
-				t.Fatalf("updateCmd.RunE returned error: %v", err)
+			if err := execUpdateTest(t, updateOpts{allowMajor: tc.allowMajorFlag, skipBrewUpdate: tc.skipBrewFlag}, false, nil, nil); err != nil {
+				t.Fatalf("update returned error: %v", err)
 			}
 			if gotPath != "/home/u/.local/share/shll/bin/shll" {
 				t.Errorf("shllPath = %q, want /home/u/.local/share/shll/bin/shll", gotPath)
@@ -1432,7 +1386,7 @@ func TestUpdate_ShllDelegation_ErrorPropagates(t *testing.T) {
 	var gotArgs []string
 	withShllUpdateRecorder(t, &gotPath, &gotArgs, errors.New("refused: pass --allow-major"))
 
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, false, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "pass --allow-major") {
 		t.Fatalf("err = %v, want shll error propagated", err)
 	}
@@ -1452,12 +1406,10 @@ func TestRunShllUpdateFn_QuietFailureSurfacesStderrWithoutPassingQuietFlag(t *te
 		t.Fatal(err)
 	}
 
-	resetSkipFlag(t)
-	withQuiet(t, true)
 	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/3.44.0/hexokit", nil)
 	withShllLookup(t, fakeShll, nil)
 
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{}, true, nil, nil)
 	if err == nil {
 		t.Fatal("expected error from failing shll script")
 	}
@@ -1538,9 +1490,8 @@ func TestUpdate_PostSwap_DaemonRunningRepointsAndRestartsStable(t *testing.T) {
 	writeDesktopBundle(t, dir)
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.44.0", false), dir)
 
-	postSwap = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE(--post-swap) error: %v", err)
+	if err := execUpdateTest(t, updateOpts{postSwap: true}, false, nil, nil); err != nil {
+		t.Fatalf("update --post-swap error: %v", err)
 	}
 	if shllPath != "" || len(brewRec) != 0 {
 		t.Errorf("--post-swap must not call shll or brew (shll=%q brew=%v)", shllPath, brewRec)
@@ -1570,9 +1521,8 @@ func TestUpdate_PostSwap_DaemonStoppedSkipsRestart(t *testing.T) {
 	var restartPath string
 	withRestartRecorder(t, &restartCalls, &restartPath)
 
-	postSwap = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE(--post-swap) error: %v", err)
+	if err := execUpdateTest(t, updateOpts{postSwap: true}, false, nil, nil); err != nil {
+		t.Fatalf("update --post-swap error: %v", err)
 	}
 	if restartCalls != 0 {
 		t.Errorf("restartDaemonFn called %d times when daemon is stopped, want 0", restartCalls)
@@ -1600,8 +1550,7 @@ func TestUpdate_PostSwap_FailIndependentRestartAndDesktopErrors(t *testing.T) {
 	writeDesktopBundle(t, dir)
 	withUmbrellaDesktopStub(t, srv, desktopFakeRunner(t, "3.44.0", false), dir)
 
-	postSwap = true
-	err := updateCmd.RunE(updateCmd, nil)
+	err := execUpdateTest(t, updateOpts{postSwap: true}, false, nil, nil)
 	if err == nil {
 		t.Fatal("expected joined error from restart and desktop failures")
 	}
@@ -1629,11 +1578,8 @@ func TestUpdate_PostSwap_CodeServerLegFailureWarnsWithoutFailing(t *testing.T) {
 	withManagedCodeServer(t, srv, "4.132.0")
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	postSwap = true
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE(--post-swap) = %v, want nil (code-server leg is best-effort)", err)
+	if err := execUpdateTest(t, updateOpts{postSwap: true}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update --post-swap = %v, want nil (code-server leg is best-effort)", err)
 	}
 	if !strings.Contains(stderr.String(), "warning: code-server update failed") {
 		t.Errorf("stderr = %q, want code-server failure warning", stderr.String())
@@ -1641,16 +1587,13 @@ func TestUpdate_PostSwap_CodeServerLegFailureWarnsWithoutFailing(t *testing.T) {
 }
 
 func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {
-	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
 	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
 
 	var stdout, stderr bytes.Buffer
-	setUpdateBuffers(t, &stdout, &stderr)
-
-	if err := updateCmd.RunE(updateCmd, nil); err != nil {
-		t.Fatalf("updateCmd.RunE error: %v", err)
+	if err := execUpdateTest(t, updateOpts{}, false, &stdout, &stderr); err != nil {
+		t.Fatalf("update error: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "managed by shll, but 'shll' was not found") {
 		t.Errorf("stdout = %q, want missing-shll guidance", stdout.String())

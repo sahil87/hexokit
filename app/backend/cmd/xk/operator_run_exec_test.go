@@ -33,10 +33,10 @@ func runExecCmd(t *testing.T, stub func(context.Context, operatorloop.ExecOption
 const execTestRun = "20261112T101500-ab12"
 
 func TestOperatorRunExecIsHidden(t *testing.T) {
-	if !operatorRunExecCmd.Hidden {
+	if !newOperatorRunExecCmd().Hidden {
 		t.Fatal("run-exec must be hidden")
 	}
-	op, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "operator")
+	op, ok := childByName(buildDump(newRootCmd(), displayVersion()).Root, "operator")
 	if !ok {
 		t.Fatal("help-dump has no operator command")
 	}

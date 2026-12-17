@@ -1,0 +1,23 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T20:34:06Z"}
+{"args":"Execute step P4 (Refactor cmd/xk/ to newRootCmd() factory + wire in-process MCP dispatch in internal/mcp + update docs/specs/mcp.md) of fab/plans/sahil/26-12-16-zero-overhead-ipc-and-custom-tmux.md","cmd":"fab-new","event":"command","ts":"2026-12-16T20:34:06Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T20:35:34Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T20:35:49Z"}
+{"action":"exit","duration_s":103,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T20:35:49Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T20:39:58Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T20:40:20Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"b30b75d5","rung":"pane","stage":"apply","ts":"2026-12-16T20:42:41Z"}
+{"action":"end","cli":"pi","duration_s":4225,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"b30b75d5","rung":"pane","stage":"apply","state":"done","ts":"2026-12-16T21:53:06Z"}
+{"action":"exit","driver":"fab-fff","duration_s":4385,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T21:53:25Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T21:53:25Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"940cb90d","rung":"pane","stage":"review","ts":"2026-12-16T21:54:49Z"}
+{"action":"end","cli":"pi","duration_s":377,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"940cb90d","rung":"pane","stage":"review","state":"done","ts":"2026-12-16T22:01:06Z"}
+{"action":"exit","driver":"fab-fff","duration_s":477,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-16T22:01:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-16T22:01:22Z"}
+{"event":"review","result":"passed","ts":"2026-12-16T22:01:22Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"reuse","model":"google-vertex/gemini-4-hydrogen","run":"f4aed3d2","rung":"pane","stage":"hydrate","ts":"2026-12-16T22:01:53Z"}
+{"action":"end","cli":"pi","duration_s":382,"effort":"high","event":"dispatch","kind":"reuse","model":"google-vertex/gemini-4-hydrogen","run":"f4aed3d2","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-16T22:08:15Z"}
+{"action":"exit","driver":"fab-fff","duration_s":430,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-16T22:08:32Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-16T22:08:32Z"}
+{"action":"start","cli":"pi","effort":"low","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-3.8-flash","run":"9dda2764","rung":"pane","stage":"ship","ts":"2026-12-16T22:09:37Z"}
+{"action":"exit","driver":"git-pr","duration_s":136,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-16T22:10:48Z"}
+{"action":"end","cli":"pi","duration_s":87,"effort":"low","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-3.8-flash","run":"9dda2764","rung":"pane","stage":"ship","state":"done","ts":"2026-12-16T22:11:04Z"}

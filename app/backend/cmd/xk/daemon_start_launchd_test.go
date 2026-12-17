@@ -37,18 +37,11 @@ func execDaemonStart(t *testing.T, flags ...string) (string, error) {
 		return nil
 	}
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs(append([]string{"daemon", "start"}, flags...))
-	t.Cleanup(func() {
-		rootCmd.SetArgs(nil)
-		for _, name := range []string{"force", "if-not-running", viaLaunchdFlag} {
-			f := daemonStartCmd.Flags().Lookup(name)
-			_ = f.Value.Set("false")
-			f.Changed = false // flag-group validation reads Changed, not the value
-		}
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs(append([]string{"daemon", "start"}, flags...))
+	err := root.Execute()
 	return buf.String(), err
 }
 

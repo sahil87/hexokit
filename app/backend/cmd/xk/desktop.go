@@ -55,10 +55,11 @@ var errDesktopHeadlessLinux = fmt.Errorf("xk desktop requires a graphical displa
 // "updated and the running app was restarted" (Toolkit Principle 9).
 const desktopRestartAnnouncement = "HexoKit was running — restarted on the new version.\n"
 
-var desktopCmd = &cobra.Command{
-	Use:   "desktop",
-	Short: "Install and update the HexoKit desktop app (macOS, Linux)",
-	Long: `Install and update the HexoKit desktop app — the Electron shell that wraps an
+func newDesktopCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "desktop",
+		Short: "Install and update the HexoKit desktop app (macOS, Linux)",
+		Long: `Install and update the HexoKit desktop app — the Electron shell that wraps an
 xk serve dashboard (macOS and Linux).
 
 On macOS the CLI path produces a quarantine-free install: a browser DMG
@@ -86,18 +87,18 @@ Subcommands:
   uninstall  Remove the app and its desktop integration (Linux only)
 
 See 'xk desktop <subcommand> --help' for flags on each.`,
-	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
-		if desktopGOOS != "darwin" && desktopGOOS != "linux" {
-			return errDesktopUnsupportedPlatform
-		}
-		return nil
-	},
-}
+		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+			if desktopGOOS != "darwin" && desktopGOOS != "linux" {
+				return errDesktopUnsupportedPlatform
+			}
+			return nil
+		},
+	}
 
-var desktopInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Download and install the HexoKit desktop app",
-	Long: `Download the latest desktop release (or a specific release via --version)
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Download and install the HexoKit desktop app",
+		Long: `Download the latest desktop release (or a specific release via --version)
 and install it.
 
 The download is verified before anything is touched: SHA256 against the
@@ -126,15 +127,18 @@ Linux display check ONLY — it does not change how a running app is handled
 --path installs somewhere other than the default root (/Applications on macOS,
 ~/.local/state/hexokit/desktop on Linux) — e.g. ~/Applications on a managed
 Mac where /Applications is not writable.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runDesktopInstall,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runDesktopInstall,
+	}
+	installCmd.Flags().String("version", "", "install a specific release tag instead of the latest (e.g. v3.13.0)")
+	installCmd.Flags().Bool("force", false, "reinstall even when already installed, and bypass the headless Linux display check")
+	installCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
 
-var desktopUpdateCmd = &cobra.Command{
-	Use:   "update",
-	Short: "Update the HexoKit desktop app when a newer release exists",
-	Long: `Update the HexoKit desktop app to the latest release. A no-op (exit 0) when
+	updateCmd := &cobra.Command{
+		Use:   "update",
+		Short: "Update the HexoKit desktop app when a newer release exists",
+		Long: `Update the HexoKit desktop app to the latest release. A no-op (exit 0) when
 the installed app is already current; errors when no app is installed (run
 'xk desktop install' first).
 
@@ -155,15 +159,17 @@ app untouched.
 --path targets an install outside the default root (/Applications on macOS,
 ~/.local/state/hexokit/desktop on Linux) — e.g. ~/Applications on a managed
 Mac.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runDesktopUpdate,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runDesktopUpdate,
+	}
+	updateCmd.Flags().Bool("force", false, "reinstall even when already current")
+	updateCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
 
-var desktopStatusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show installed vs latest HexoKit desktop app version (read-only)",
-	Long: `Show the installed HexoKit desktop app version against the latest GitHub
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show installed vs latest HexoKit desktop app version (read-only)",
+		Long: `Show the installed HexoKit desktop app version against the latest GitHub
 release, and whether an update is available. Read-only: nothing is downloaded
 or modified. The report is the requested result (data), so --quiet changes
 nothing.
@@ -175,15 +181,16 @@ install on disk still reports its version normally.
 
 --path points at an install outside the default root (/Applications on macOS,
 ~/.local/state/hexokit/desktop on Linux).`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runDesktopStatus,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runDesktopStatus,
+	}
+	statusCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
 
-var desktopUninstallCmd = &cobra.Command{
-	Use:   "uninstall",
-	Short: "Remove the HexoKit desktop app and its desktop integration (Linux)",
-	Long: `Remove the HexoKit desktop app from this machine (Linux only — on macOS drag
+	uninstallCmd := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Remove the HexoKit desktop app and its desktop integration (Linux)",
+		Long: `Remove the HexoKit desktop app from this machine (Linux only — on macOS drag
 "HexoKit.app" to the Trash).
 
 Refuses while the app is running (quit it first). Removes every installed
@@ -193,33 +200,22 @@ registrations (~/.config/HexoKit) are user data and are NOT removed.
 
 --path targets an install outside the default root
 (~/.local/state/hexokit/desktop).`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runDesktopUninstall,
-}
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runDesktopUninstall,
+	}
+	uninstallCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
 
-func init() {
-	desktopInstallCmd.Flags().String("version", "", "install a specific release tag instead of the latest (e.g. v3.13.0)")
-	desktopInstallCmd.Flags().Bool("force", false, "reinstall even when already installed, and bypass the headless Linux display check")
-	desktopInstallCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
-	desktopUpdateCmd.Flags().Bool("force", false, "reinstall even when already current")
-	desktopUpdateCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
-	desktopStatusCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
-	desktopUninstallCmd.Flags().String("path", "", "install directory (default: /Applications on macOS, ~/.local/state/hexokit/desktop on Linux)")
-
-	desktopCmd.AddCommand(desktopInstallCmd)
-	desktopCmd.AddCommand(desktopUpdateCmd)
-	desktopCmd.AddCommand(desktopStatusCmd)
-	desktopCmd.AddCommand(desktopUninstallCmd)
-
+	cmd.AddCommand(installCmd, updateCmd, statusCmd, uninstallCmd)
 	// Arg-count violations on the children are usage-class (exit 2). root.go's
-	// central wrap loop covers only rootCmd's direct children, so nested
+	// central wrap loop covers only root's direct children, so nested
 	// subcommands wrap their own validators here (same one-place idiom).
-	for _, c := range desktopCmd.Commands() {
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 // desktopInstaller builds the configured installer for a command invocation:

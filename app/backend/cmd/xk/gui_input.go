@@ -19,86 +19,87 @@ import (
 // the xdotool probe) and the human-input guard: a relayed human input younger
 // than guiHumanInputGrace refuses the verb unless --force.
 
-var guiClickCmd = &cobra.Command{
-	Use:   "click <x> <y> [--right|--middle|--double] [--window <id>]",
-	Short: "Click at display-pixel coordinates",
-	Long: `Move the pointer to <x> <y> (display pixels) and click. The button
+func newGuiInputCmds() (clickCmd, moveCmd, scrollCmd, typeCmd, keyCmd *cobra.Command) {
+	clickCmd = &cobra.Command{
+		Use:   "click <x> <y> [--right|--middle|--double] [--window <id>]",
+		Short: "Click at display-pixel coordinates",
+		Long: `Move the pointer to <x> <y> (display pixels) and click. The button
 defaults to left; --right/--middle pick right/middle; --double is a
 double-click (the three are mutually exclusive). With --window the
 coordinates are window-relative — the window's X/Y is added first.
 
 Refuses (exit 1) while a human drove the display in the last 3s ('human input
 <N>s ago — retry or pass --force').`,
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE:         runGuiClick,
-}
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE:         runGuiClick,
+	}
 
-var guiMoveCmd = &cobra.Command{
-	Use:   "move <x> <y>",
-	Short: "Move the pointer to display-pixel coordinates",
-	Long: `Move the pointer to <x> <y> (display pixels), no click.
+	moveCmd = &cobra.Command{
+		Use:   "move <x> <y>",
+		Short: "Move the pointer to display-pixel coordinates",
+		Long: `Move the pointer to <x> <y> (display pixels), no click.
 
 Refuses (exit 1) while a human drove the display in the last 3s ('human input
 <N>s ago — retry or pass --force').`,
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE:         runGuiMove,
-}
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE:         runGuiMove,
+	}
 
-var guiScrollCmd = &cobra.Command{
-	Use:   "scroll <up|down|left|right> [--n 3] [--at x y]",
-	Short: "Scroll at the pointer (or at --at x y first)",
-	Long: `Scroll in a direction: --n notches (default 3). With --at the pointer
+	scrollCmd = &cobra.Command{
+		Use:   "scroll <up|down|left|right> [--n 3] [--at x y]",
+		Short: "Scroll at the pointer (or at --at x y first)",
+		Long: `Scroll in a direction: --n notches (default 3). With --at the pointer
 moves to those display-pixel coordinates first.
 
 Refuses (exit 1) while a human drove the display in the last 3s ('human input
 <N>s ago — retry or pass --force').`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiScroll,
-}
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiScroll,
+	}
 
-var guiTypeCmd = &cobra.Command{
-	Use:   "type <text> | --stdin",
-	Short: "Type text into the focused window (unicode-safe)",
-	Long: `Type text with xdotool (the text rides stdin, never argv — unicode-safe,
+	typeCmd = &cobra.Command{
+		Use:   "type <text> | --stdin",
+		Short: "Type text into the focused window (unicode-safe)",
+		Long: `Type text with xdotool (the text rides stdin, never argv — unicode-safe,
 no quoting hazard). Newlines become Return presses: a trailing newline
 produces a trailing Return. --stdin reads all of stdin; an argument and
 --stdin together are a usage error. Empty text is a no-op.
 
 Refuses (exit 1) while a human drove the display in the last 3s ('human input
 <N>s ago — retry or pass --force').`,
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiType,
-}
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiType,
+	}
 
-var guiKeyCmd = &cobra.Command{
-	Use:   "key <chord> [<chord>…]",
-	Short: "Press key chords (xdotool keysym spelling)",
-	Long: `Press one or more key chords verbatim, in xdotool keysym spelling:
+	keyCmd = &cobra.Command{
+		Use:   "key <chord> [<chord>…]",
+		Short: "Press key chords (xdotool keysym spelling)",
+		Long: `Press one or more key chords verbatim, in xdotool keysym spelling:
 'ctrl+l', 'Return', 'alt+F4'.
 
 Refuses (exit 1) while a human drove the display in the last 3s ('human input
 <N>s ago — retry or pass --force').`,
-	Args:         cobra.MinimumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiKey,
-}
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiKey,
+	}
 
-func init() {
-	guiClickCmd.Flags().Bool("right", false, "Click the right button")
-	guiClickCmd.Flags().Bool("middle", false, "Click the middle button")
-	guiClickCmd.Flags().Bool("double", false, "Double-click")
-	guiClickCmd.Flags().Uint64("window", 0, "Window id — x y become window-relative")
-	guiClickCmd.MarkFlagsMutuallyExclusive("right", "middle", "double")
-	guiScrollCmd.Flags().Int("n", 3, "Scroll notches")
-	guiScrollCmd.Flags().IntSlice("at", nil, "Move to x,y before scrolling")
-	guiTypeCmd.Flags().Bool("stdin", false, "Read the text from stdin")
-	for _, c := range []*cobra.Command{guiClickCmd, guiMoveCmd, guiScrollCmd, guiTypeCmd, guiKeyCmd} {
+	clickCmd.Flags().Bool("right", false, "Click the right button")
+	clickCmd.Flags().Bool("middle", false, "Click the middle button")
+	clickCmd.Flags().Bool("double", false, "Double-click")
+	clickCmd.Flags().Uint64("window", 0, "Window id — x y become window-relative")
+	clickCmd.MarkFlagsMutuallyExclusive("right", "middle", "double")
+	scrollCmd.Flags().Int("n", 3, "Scroll notches")
+	scrollCmd.Flags().IntSlice("at", nil, "Move to x,y before scrolling")
+	typeCmd.Flags().Bool("stdin", false, "Read the text from stdin")
+	for _, c := range []*cobra.Command{clickCmd, moveCmd, scrollCmd, typeCmd, keyCmd} {
 		c.Flags().Bool("force", false, "Act even when a human drove the display seconds ago")
 	}
+	return clickCmd, moveCmd, scrollCmd, typeCmd, keyCmd
 }
 
 // guiInputGate runs the shared input-verb preamble: the OS refusal, the

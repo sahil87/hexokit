@@ -20,6 +20,10 @@ import (
 )
 
 func TestOperatorHooksSurface(t *testing.T) {
+	operatorHooksCmd := newOperatorHooksCmd()
+	operatorHooksStopCmd := findSubcmd(t, operatorHooksCmd, "stop")
+	operatorHooksServeCmd := findSubcmd(t, operatorHooksCmd, "serve")
+	operatorHooksForwardCmd := findSubcmd(t, operatorHooksCmd, "forward")
 	var visible, hidden []string
 	for _, c := range operatorHooksCmd.Commands() {
 		if c.Hidden {

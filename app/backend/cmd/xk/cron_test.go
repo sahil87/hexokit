@@ -4,76 +4,20 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"time"
 
-	"hexokit/internal/cron"
+	"github.com/spf13/cobra"
 )
 
-// resetCronFlags restores every cron-family flag var and Changed bit so one
-// Execute() run cannot leak flag state into the next (the resetMuxFlags
-// pattern). Also resets the seams the family shares.
-func resetCronFlags() {
-	cronAddEvery, cronAddIdleEvery, cronAddBackoff, cronAddCronExpr = 0, 0, false, ""
-	cronAddCatchUp = ""
-	cronAddIn, cronAddAt, cronAddOnce, cronAddGroup = 0, "", false, ""
-	cronAddMin, cronAddMax = time.Minute, 30*time.Minute
-	cronAddName, cronAddDeliver, cronAddIfAbsent = "", "", cron.IfAbsentSkip
-	cronAddRespawn = nil
-	cronAddFreshAfter = 0
-	cronAddPinned = false
-	cronAddRole, cronAddPane, cronAddSession = "", "", ""
-	cronAddTargetServer = ""
-	cronAddJSON = false
-	cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce = "", cron.WakeScopeServer, cronWakeDebounceDefault
-	cronEditEvery, cronEditIdleEvery, cronEditBackoff, cronEditCronExpr = 0, 0, false, ""
-	cronEditCatchUp = ""
-	cronEditIn, cronEditAt = 0, ""
-	cronEditMin, cronEditMax = time.Minute, 30*time.Minute
-	cronEditName, cronEditDeliver, cronEditIfAbsent = "", "", ""
-	cronEditRespawn = nil
-	cronEditFreshAfter = 0
-	cronEditWakeOn, cronEditWakeScope, cronEditWakeDebounce = "", cron.WakeScopeServer, 60*time.Second
-	cronListJSONFlag = false
-	cronMuteOffFlag, cronMuteForFlag, cronPinOffFlag = false, 0, false
-	cronMuteJSONFlag, cronRmJSONFlag = false, false
-	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "once", "group", "min", "max", "name", "deliver", "if-absent", "respawn", "fresh-after", "pinned", "role", "pane", "session", "target-server", "json", "wake-on", "wake-scope", "wake-debounce")
-	resetFlagChanged(cronEditCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "fresh-after", "wake-on", "wake-scope", "wake-debounce")
-	resetFlagChanged(cronListCmd, "json")
-	resetFlagChanged(cronMuteCmd, "off", "for", "json")
-	resetFlagChanged(cronRmCmd, "json")
-	resetFlagChanged(cronPinCmd, "off")
-	// The parent's persistent -L is shared by every cron invocation, so an
-	// explicit `-L x` from one test would otherwise leak into the next.
-	if f := cronCmd.PersistentFlags().Lookup("server"); f != nil {
-		_ = f.Value.Set(f.DefValue)
-		f.Changed = false
-	}
-	cronServerFlag = ""
-	if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-		_ = rootCmd.PersistentFlags().Set("quiet", "false")
-		f.Changed = false
-	}
-	quiet = false
-}
-
 // runCronCmd drives `rk cron <args...>` through the real cobra Execute() seam
-// (the runMuxCmd pattern) so flag parsing and exit classification run exactly
-// as in production.
+// so flag parsing and exit classification run exactly as in production.
 func runCronCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetCronFlags()
-	t.Cleanup(resetCronFlags)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"cron"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"cron"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
@@ -98,27 +42,36 @@ func stubCronTMUX(t *testing.T) {
 
 // TestCronServerResolution pins the -L > $TMUX-derived > default precedence.
 func TestCronServerResolution(t *testing.T) {
-	origFlag, origTMUX := cronServerFlag, cronOriginalTMUXFn
-	t.Cleanup(func() { cronServerFlag, cronOriginalTMUXFn = origFlag, origTMUX })
+	origTMUX := cronOriginalTMUXFn
+	t.Cleanup(func() { cronOriginalTMUXFn = origTMUX })
 
-	cronOriginalTMUXFn = func() string { return "/tmp/tmux-1001/work,12,0" }
-	if got := cronServer(); got != "work" {
+	newCronLeaf := func(serverFlag string) *cobra.Command {
+		root := newRootCmd()
+		leaf := findSubcmd(t, root, "cron", "list")
+		if serverFlag != "" {
+			if err := leaf.ParseFlags([]string{"-L", serverFlag}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return leaf
+	}
+
+	cronOriginalTMUXFn = func() string { return "/tmp/tmux-1000/work,12,0" }
+	if got := cronServer(newCronLeaf("")); got != "work" {
 		t.Errorf("cronServer() = %q, want %q (socket basename)", got, "work")
 	}
 
-	cronServerFlag = "other"
-	if got := cronServer(); got != "other" {
+	if got := cronServer(newCronLeaf("other")); got != "other" {
 		t.Errorf("cronServer() = %q, want -L to win", got)
 	}
-	cronServerFlag = ""
 
 	cronOriginalTMUXFn = func() string { return "" }
-	if got := cronServer(); got != "default" {
+	if got := cronServer(newCronLeaf("")); got != "default" {
 		t.Errorf("cronServer() = %q, want %q outside tmux", got, "default")
 	}
 
 	cronOriginalTMUXFn = func() string { return ",," }
-	if got := cronServer(); got != "default" {
+	if got := cronServer(newCronLeaf("")); got != "default" {
 		t.Errorf("cronServer() = %q, want %q for a malformed $TMUX", got, "default")
 	}
 }
@@ -127,20 +80,29 @@ func TestCronServerResolution(t *testing.T) {
 // any path is built — a crafted socket basename or -L value errors instead of
 // reaching the state dir.
 func TestCronSlugValidation(t *testing.T) {
-	origFlag, origTMUX := cronServerFlag, cronOriginalTMUXFn
-	t.Cleanup(func() { cronServerFlag, cronOriginalTMUXFn = origFlag, origTMUX })
+	origTMUX := cronOriginalTMUXFn
+	t.Cleanup(func() { cronOriginalTMUXFn = origTMUX })
 
-	cronServerFlag = "../escape"
-	if _, err := cronSlug(); err == nil || !strings.Contains(err.Error(), "invalid server slug") {
+	newCronLeaf := func(serverFlag string) *cobra.Command {
+		root := newRootCmd()
+		leaf := findSubcmd(t, root, "cron", "list")
+		if serverFlag != "" {
+			if err := leaf.ParseFlags([]string{"-L", serverFlag}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return leaf
+	}
+
+	if _, err := cronSlug(newCronLeaf("../escape")); err == nil || !strings.Contains(err.Error(), "invalid server slug") {
 		t.Errorf("cronSlug() error = %v, want an invalid-slug error", err)
 	}
-	cronServerFlag = ""
 	cronOriginalTMUXFn = func() string { return "/tmp/tmux-1001/bad.name,0,0" }
-	if _, err := cronSlug(); err == nil {
+	if _, err := cronSlug(newCronLeaf("")); err == nil {
 		t.Error("cronSlug() = nil error for a derived slug with a dot, want invalid")
 	}
 	cronOriginalTMUXFn = func() string { return "/tmp/tmux-1001/work_1-a,0,0" }
-	if slug, err := cronSlug(); err != nil || slug != "work_1-a" {
+	if slug, err := cronSlug(newCronLeaf("")); err != nil || slug != "work_1-a" {
 		t.Errorf("cronSlug() = %q, %v, want work_1-a, nil", slug, err)
 	}
 }
@@ -150,7 +112,7 @@ func TestCronSlugValidation(t *testing.T) {
 func TestCronFamilyRegistered(t *testing.T) {
 	found := false
 	count := 0
-	for _, c := range rootCmd.Commands() {
+	for _, c := range newRootCmd().Commands() {
 		if c.Name() == "cron" {
 			count++
 			for _, sub := range c.Commands() {
@@ -203,7 +165,7 @@ func TestCronTargetServerHelp(t *testing.T) {
 			t.Errorf("add help missing %q", want)
 		}
 	}
-	if !strings.Contains(cronCmd.Long, "{server} is the tmux server the target lives on") {
+	if !strings.Contains(newCronCmd().Long, "{server} is the tmux server the target lives on") {
 		t.Errorf("family help missing the target server meaning of {server}")
 	}
 }

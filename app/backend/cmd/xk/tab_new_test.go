@@ -153,12 +153,10 @@ func stubTabNewLadder(t *testing.T, facts []tmux.SessionFacts, factsErr error, r
 }
 
 func TestResolveTabNewSessionExplicitWins(t *testing.T) {
-	resetTabFlagState(t)
-	tabNewSessionFlag = "=work"
 	server := stubTabNewCaller(t, "_rk-operator")
 	consulted := stubTabNewLadder(t, nil, fmt.Errorf("must not be consulted"), func(p string) string { return p })
 
-	session, srv, rung, err := resolveTabNewSession(context.Background(), "", "/anywhere")
+	session, srv, rung, err := resolveLandingSession(context.Background(), "=work", "", "/anywhere")
 	if err != nil || session != "work" || rung != sessionRungExplicit || srv != server {
 		t.Errorf("= %q, %q, %q, %v; want work, %s, explicit, nil", session, srv, rung, err, server)
 	}
@@ -433,6 +431,7 @@ func TestTabNewInfraCallerNowhereToSpawn(t *testing.T) {
 // nowhere-to-spawn error, the session_rung key, and the interactive-shell
 // launch with its opt-out are all documented.
 func TestTabNewHelpDocumentsTheRule(t *testing.T) {
+	tabNewCmd := newTabNewCmd()
 	for _, want := range []string{"session_rung", "nowhere to spawn", "most-attached", "sole user",
 		"${SHELL:-/bin/sh} -i -c", "not alias-expanded", "--no-shell-profile"} {
 		if !strings.Contains(tabNewCmd.Long, want) {

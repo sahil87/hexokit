@@ -82,7 +82,7 @@ func answer(t *testing.T, stdout string) (preset, source string) {
 }
 
 func TestGigContextIsHidden(t *testing.T) {
-	c, _, err := rootCmd.Find([]string{"gig-context"})
+	c, _, err := newRootCmd().Find([]string{"gig-context"})
 	if err != nil || c == nil || c.Name() != "gig-context" {
 		t.Fatalf("rootCmd has no gig-context command: %v", err)
 	}

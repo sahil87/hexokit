@@ -266,7 +266,7 @@ func resolveCLITargetWithCache(
 			out.CanonicalURL = self.canonicalURL
 			return out, nil
 		}
-		if startedAsMCPToolChild {
+		if startedAsMCPToolChild || mcp.IsToolChild(ctx) {
 			return resolvedCLITarget{}, usageError(errors.New("cross-host tab targets are not available inside an MCP tool call"))
 		}
 		out.HostKind = mcpHostURL
@@ -314,7 +314,7 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 			out.CanonicalURL = h.CanonicalURL
 			return out, nil
 		}
-		if startedAsMCPToolChild {
+		if startedAsMCPToolChild || mcp.IsToolChild(ctx) {
 			return resolvedCLITarget{}, usageError(errors.New("cross-host tab targets are not available inside an MCP tool call"))
 		}
 		out.HostKind = mcpHostDirect
@@ -344,8 +344,7 @@ func keepsRemoteWebSlot(cmd *cobra.Command) bool {
 	if cmd == nil {
 		return false
 	}
-	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
-	switch path {
+	switch subcommandPath(cmd) {
 	case "tab web rm", "tab web select", "tab web mv":
 		return true
 	default:
@@ -354,8 +353,7 @@ func keepsRemoteWebSlot(cmd *cobra.Command) bool {
 }
 
 func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, keepSlot bool, ok bool) {
-	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
-	switch path {
+	switch subcommandPath(cmd) {
 	case "mux send", "mux await", "mux capture", "mux kill", "mux process":
 		if len(args) >= 1 {
 			return 0, false, false, true
@@ -420,7 +418,7 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 			return nil, noop, err
 		}
 	}
-	isMuxAwait := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ") == "mux await"
+	isMuxAwait := subcommandPath(cmd) == "mux await"
 	if isMuxAwait && len(args) > 1 {
 		for _, extra := range args[1:] {
 			if strings.HasPrefix(extra, "=") {
@@ -592,7 +590,7 @@ func dispatchRemoteTarget(cmd *cobra.Command, args []string, targetIdx int, tabO
 	}
 
 	wasRaw := false
-	isMuxCapture := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ") == "mux capture"
+	isMuxCapture := subcommandPath(cmd) == "mux capture"
 	if isMuxCapture && !userJSON {
 		if rawFlag := cmd.Flags().Lookup("raw"); rawFlag != nil && rawFlag.Changed {
 			wasRaw, _ = cmd.Flags().GetBool("raw")
@@ -631,15 +629,14 @@ func dispatchRemoteTarget(cmd *cobra.Command, args []string, targetIdx int, tabO
 }
 
 func noRemoteTargetTool(cmd *cobra.Command) envelopeError {
-	path := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ")
 	return envelopeError{
 		Code:    envelopeCodeUsage,
-		Message: fmt.Sprintf("%q cannot run on another machine (no MCP tool runs it)", path),
+		Message: fmt.Sprintf("%q cannot run on another machine (no MCP tool runs it)", subcommandPath(cmd)),
 	}
 }
 
 func remoteTargetInvocationError(row mcp.Row, hostLabel string, err error) envelopeError {
-	doc := hostInvocationError(row, err)
+	doc := hostInvocationError(row, hostLabel, err)
 	doc.Message = strings.TrimPrefix(doc.Message, "--host: ")
 	if hostLabel == "" {
 		doc.Hint = ""

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -215,9 +216,13 @@ func TestMuxInventoryCancellationAndFanout(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	rootCmd.SetContext(ctx)
-	t.Cleanup(func() { rootCmd.SetContext(context.Background()) })
-	out, _, err := runMuxCmd(t, "inventory", "--json")
+	var stdout, stderr bytes.Buffer
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"mux", "inventory", "--json"})
+	err := root.ExecuteContext(ctx)
+	out := stdout.String()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ import (
 func newContextTestRoot(in io.Reader, out, stderr io.Writer, args ...string) *cobra.Command {
 	root := &cobra.Command{Use: "rk", SilenceUsage: true}
 	root.PersistentFlags().Bool("quiet", false, "")
-	root.SetFlagErrorFunc(rootCmd.FlagErrorFunc())
+	root.SetFlagErrorFunc(newRootCmd().FlagErrorFunc())
 	root.AddCommand(newContextCmd())
 	root.SetOut(out)
 	root.SetErr(stderr)
@@ -305,7 +305,7 @@ func contextListResult(t *testing.T, out string, code, count int) []map[string]a
 }
 
 func TestContextCLIHelpDump(t *testing.T) {
-	family, found := childByName(buildDump(rootCmd, version).Root, "context")
+	family, found := childByName(buildDump(newRootCmd(), version).Root, "context")
 	if !found {
 		t.Fatal("context missing from help dump")
 	}

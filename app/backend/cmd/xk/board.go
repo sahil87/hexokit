@@ -48,102 +48,107 @@ const boardHTTPTimeout = 10 * time.Second
 // the client to observe or fail requests.
 var boardHTTPClient = http.DefaultClient
 
-var (
-	boardServerFlag string
-	boardJSONFlag   bool
-	boardBeforeFlag string
-	boardAfterFlag  string
-)
-
-var boardCmd = &cobra.Command{
-	Use:   "board",
-	Short: "List boards and pin/unpin/reorder windows on them (needs xk serve up)",
-	Long: "Drive the cross-server board dashboards from the shell — a thin door onto\n" +
-		"the daemon's board routes, so this family needs xk serve up (unlike xk tab,\n" +
-		"which is substrate-only).\n\n" +
-		"Subcommands:\n" +
-		"  show     List boards, or one board's pinned windows\n" +
-		"  pin      Pin a window to a board\n" +
-		"  unpin    Remove a window from a board\n" +
-		"  reorder  Move a pinned window within a board\n\n" +
-		"See 'xk board <subcommand> --help' for details.",
+type boardOpts struct {
+	server string
+	asJSON bool
+	before string
+	after  string
 }
 
-var boardShowCmd = &cobra.Command{
-	Use:   "show [name] [--json]",
-	Short: "List boards, or one board's pinned windows",
-	Long: "List boards (one name<TAB>pinCount row each, in the dashboard's display\n" +
-		"order) or, with a name, one board's pinned windows (windowId, server,\n" +
-		"session, windowIndex, windowName, pane count — in orderKey order).\n" +
-		"An empty list prints nothing and exits 0. --json prints the route body\n" +
-		"verbatim inside the {ok, result} envelope. -L is accepted and ignored: the\n" +
-		"list aggregates across servers.",
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runBoardShow,
-}
+func newBoardCmd() *cobra.Command {
+	var opts boardOpts
+	cmd := &cobra.Command{
+		Use:   "board",
+		Short: "List boards and pin/unpin/reorder windows on them (needs xk serve up)",
+		Long: "Drive the cross-server board dashboards from the shell — a thin door onto\n" +
+			"the daemon's board routes, so this family needs xk serve up (unlike xk tab,\n" +
+			"which is substrate-only).\n\n" +
+			"Subcommands:\n" +
+			"  show     List boards, or one board's pinned windows\n" +
+			"  pin      Pin a window to a board\n" +
+			"  unpin    Remove a window from a board\n" +
+			"  reorder  Move a pinned window within a board\n\n" +
+			"See 'xk board <subcommand> --help' for details.",
+	}
 
-var boardPinCmd = &cobra.Command{
-	Use:   "pin <name> <@N|=session:window> [--json]",
-	Short: "Pin a window to a board",
-	Long: "Pin a window to a board; the board is created implicitly on first pin.\n" +
-		"The dashboard boards conductors and operators are filled by role and reserved.\n" +
-		"The window addresses as @N or =session:window exactly as in xk tab; -L\n" +
-		"names the tmux server the window lives on (default: the caller's own\n" +
-		"server from $TMUX, else the default server). Prints 'pinned @N to <name>';\n" +
-		"--json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE:         runBoardPin,
-}
+	showCmd := &cobra.Command{
+		Use:   "show [name] [--json]",
+		Short: "List boards, or one board's pinned windows",
+		Long: "List boards (one name<TAB>pinCount row each, in the dashboard's display\n" +
+			"order) or, with a name, one board's pinned windows (windowId, server,\n" +
+			"session, windowIndex, windowName, pane count — in orderKey order).\n" +
+			"An empty list prints nothing and exits 0. --json prints the route body\n" +
+			"verbatim inside the {ok, result} envelope. -L is accepted and ignored: the\n" +
+			"list aggregates across servers.",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runBoardShow(cmd, args, opts)
+		},
+	}
 
-var boardUnpinCmd = &cobra.Command{
-	Use:   "unpin <name> <@N|=session:window> [--json]",
-	Short: "Remove a window from a board",
-	Long: "Remove a window from a board; the window stays alive in its home\n" +
-		"session. The window addresses as @N or =session:window exactly as in\n" +
-		"xk tab; -L names the tmux server the window lives on. Prints\n" +
-		"'unpinned @N from <name>'; --json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE:         runBoardUnpin,
-}
+	pinCmd := &cobra.Command{
+		Use:   "pin <name> <@N|=session:window> [--json]",
+		Short: "Pin a window to a board",
+		Long: "Pin a window to a board; the board is created implicitly on first pin.\n" +
+			"The dashboard boards conductors and operators are filled by role and reserved.\n" +
+			"The window addresses as @N or =session:window exactly as in xk tab; -L\n" +
+			"names the tmux server the window lives on (default: the caller's own\n" +
+			"server from $TMUX, else the default server). Prints 'pinned @N to <name>';\n" +
+			"--json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runBoardPin(cmd, args, opts)
+		},
+	}
 
-var boardReorderCmd = &cobra.Command{
-	Use:   "reorder <name> <@N|=session:window> [--before @N] [--after @N] [--json]",
-	Short: "Move a pinned window within a board",
-	Long: "Move a pinned window within a board. --before/--after name neighbour\n" +
-		"windows by id (@N only — the API takes window ids, so =session:window\n" +
-		"does not resolve here); passing neither appends, passing both places the\n" +
-		"window between them. Prints 'reordered @N on <name> → <orderKey>';\n" +
-		"--json prints {\"board\",\"window\",\"orderKey\"} inside the {ok, result} envelope.",
-	Args:         cobra.ExactArgs(2),
-	SilenceUsage: true,
-	RunE:         runBoardReorder,
-}
+	unpinCmd := &cobra.Command{
+		Use:   "unpin <name> <@N|=session:window> [--json]",
+		Short: "Remove a window from a board",
+		Long: "Remove a window from a board; the window stays alive in its home\n" +
+			"session. The window addresses as @N or =session:window exactly as in\n" +
+			"xk tab; -L names the tmux server the window lives on. Prints\n" +
+			"'unpinned @N from <name>'; --json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runBoardUnpin(cmd, args, opts)
+		},
+	}
 
-func init() {
-	boardCmd.PersistentFlags().StringVarP(&boardServerFlag, "server", "L", "",
+	reorderCmd := &cobra.Command{
+		Use:   "reorder <name> <@N|=session:window> [--before @N] [--after @N] [--json]",
+		Short: "Move a pinned window within a board",
+		Long: "Move a pinned window within a board. --before/--after name neighbour\n" +
+			"windows by id (@N only — the API takes window ids, so =session:window\n" +
+			"does not resolve here); passing neither appends, passing both places the\n" +
+			"window between them. Prints 'reordered @N on <name> → <orderKey>';\n" +
+			"--json prints {\"board\",\"window\",\"orderKey\"} inside the {ok, result} envelope.",
+		Args:         cobra.ExactArgs(2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runBoardReorder(cmd, args, opts)
+		},
+	}
+
+	cmd.PersistentFlags().StringVarP(&opts.server, "server", "L", "",
 		"tmux server name the window lives on (default: the caller's own server from $TMUX, else the default server); applies to pin/unpin/reorder")
-	boardCmd.PersistentFlags().BoolVar(&boardJSONFlag, "json", false,
+	cmd.PersistentFlags().BoolVar(&opts.asJSON, "json", false,
 		"Print the route body (show) or the {board, window[, orderKey]} receipt as JSON")
-	boardCmd.PersistentFlags().StringVar(&boardBeforeFlag, "before", "",
+	cmd.PersistentFlags().StringVar(&opts.before, "before", "",
 		"reorder only: place the window before this neighbour (@N)")
-	boardCmd.PersistentFlags().StringVar(&boardAfterFlag, "after", "",
+	cmd.PersistentFlags().StringVar(&opts.after, "after", "",
 		"reorder only: place the window after this neighbour (@N); neither flag appends")
-	boardCmd.AddCommand(boardShowCmd)
-	boardCmd.AddCommand(boardPinCmd)
-	boardCmd.AddCommand(boardUnpinCmd)
-	boardCmd.AddCommand(boardReorderCmd)
+	cmd.AddCommand(showCmd, pinCmd, unpinCmd, reorderCmd)
 
 	// Arg-count violations on the family's members are usage-class (exit 2).
-	// root.go's central wrap loop covers only rootCmd's direct children, so
-	// the family wraps its own (the tab.go init idiom).
-	for _, c := range boardCmd.Commands() {
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
 // boardMutationBody / boardReorderBody mirror the request-body contract of
@@ -224,8 +229,8 @@ func boardRequest(ctx context.Context, method, path string, body any) ([]byte, e
 // rejectBoardReorderFlags is the run-time guard balancing the persistent-flag
 // placement: --before/--after parse on every child but mean something only on
 // reorder.
-func rejectBoardReorderFlags() error {
-	if boardBeforeFlag != "" || boardAfterFlag != "" {
+func rejectBoardReorderFlags(opts boardOpts) error {
+	if opts.before != "" || opts.after != "" {
 		return usageError(errors.New("--before/--after apply to reorder only"))
 	}
 	return nil
@@ -240,8 +245,8 @@ func validBoardNameArg(name string) error {
 	return nil
 }
 
-func runBoardShow(cmd *cobra.Command, args []string) error {
-	if err := rejectBoardReorderFlags(); err != nil {
+func runBoardShow(cmd *cobra.Command, args []string, opts boardOpts) error {
+	if err := rejectBoardReorderFlags(opts); err != nil {
 		return err
 	}
 	name := ""
@@ -261,7 +266,7 @@ func runBoardShow(cmd *cobra.Command, args []string) error {
 	}
 
 	sink := newSink(cmd)
-	if boardJSONFlag {
+	if opts.asJSON {
 		// The route body rides inside the envelope's result as a RawMessage —
 		// keys pass through undecoded, so a daemon-side field addition arrives
 		// without a CLI release (only the indentation is the encoder's).
@@ -315,19 +320,19 @@ type boardReceipt struct {
 	Window string `json:"window"`
 }
 
-func runBoardPin(cmd *cobra.Command, args []string) error {
-	return runBoardPinLike(cmd, args, "pin")
+func runBoardPin(cmd *cobra.Command, args []string, opts boardOpts) error {
+	return runBoardPinLike(cmd, args, "pin", opts)
 }
 
-func runBoardUnpin(cmd *cobra.Command, args []string) error {
-	return runBoardPinLike(cmd, args, "unpin")
+func runBoardUnpin(cmd *cobra.Command, args []string, opts boardOpts) error {
+	return runBoardPinLike(cmd, args, "unpin", opts)
 }
 
 // runBoardPinLike is the shared body of pin and unpin — identical validation,
 // resolution, body shape, and receipt; only the route's last segment and the
 // report line differ.
-func runBoardPinLike(cmd *cobra.Command, args []string, action string) error {
-	if err := rejectBoardReorderFlags(); err != nil {
+func runBoardPinLike(cmd *cobra.Command, args []string, action string, opts boardOpts) error {
+	if err := rejectBoardReorderFlags(opts); err != nil {
 		return err
 	}
 	name := args[0]
@@ -335,7 +340,7 @@ func runBoardPinLike(cmd *cobra.Command, args []string, action string) error {
 		return err
 	}
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], boardServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], opts.server)
 	if err != nil {
 		return err
 	}
@@ -349,7 +354,7 @@ func runBoardPinLike(cmd *cobra.Command, args []string, action string) error {
 	}
 
 	sink := newSink(cmd)
-	if boardJSONFlag {
+	if opts.asJSON {
 		return sink.Envelope(boardReceipt{Board: name, Window: windowID}, nil)
 	}
 	if action == "pin" {
@@ -360,7 +365,7 @@ func runBoardPinLike(cmd *cobra.Command, args []string, action string) error {
 	return nil
 }
 
-func runBoardReorder(cmd *cobra.Command, args []string) error {
+func runBoardReorder(cmd *cobra.Command, args []string, opts boardOpts) error {
 	name := args[0]
 	if err := validBoardNameArg(name); err != nil {
 		return err
@@ -368,20 +373,22 @@ func runBoardReorder(cmd *cobra.Command, args []string) error {
 	// Neighbours are @N window ids only — the API takes ids, so no tmux
 	// resolution of =session:window here (unlike the window positional).
 	var before, after *string
-	if boardBeforeFlag != "" {
-		if !tmux.ValidWindowID(boardBeforeFlag) {
-			return usageError(fmt.Errorf("invalid --before window id %q: want @N", boardBeforeFlag))
+	if opts.before != "" {
+		if !tmux.ValidWindowID(opts.before) {
+			return usageError(fmt.Errorf("invalid --before window id %q: want @N", opts.before))
 		}
-		before = &boardBeforeFlag
+		b := opts.before
+		before = &b
 	}
-	if boardAfterFlag != "" {
-		if !tmux.ValidWindowID(boardAfterFlag) {
-			return usageError(fmt.Errorf("invalid --after window id %q: want @N", boardAfterFlag))
+	if opts.after != "" {
+		if !tmux.ValidWindowID(opts.after) {
+			return usageError(fmt.Errorf("invalid --after window id %q: want @N", opts.after))
 		}
-		after = &boardAfterFlag
+		a := opts.after
+		after = &a
 	}
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], boardServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], opts.server)
 	if err != nil {
 		return err
 	}
@@ -401,7 +408,7 @@ func runBoardReorder(cmd *cobra.Command, args []string) error {
 	}
 
 	sink := newSink(cmd)
-	if boardJSONFlag {
+	if opts.asJSON {
 		receipt := struct {
 			Board    string `json:"board"`
 			Window   string `json:"window"`

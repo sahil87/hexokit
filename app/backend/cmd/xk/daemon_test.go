@@ -60,7 +60,7 @@ func findChildCmd(parent *cobra.Command, name string) *cobra.Command {
 }
 
 func TestDaemonCmdRegistered(t *testing.T) {
-	dCmd := findChildCmd(rootCmd, "daemon")
+	dCmd := findChildCmd(newRootCmd(), "daemon")
 	if dCmd == nil {
 		t.Fatal("rootCmd has no 'daemon' subcommand")
 	}
@@ -73,12 +73,12 @@ func TestDaemonCmdRegistered(t *testing.T) {
 
 func TestDaemonStatus_RejectsForceFlag(t *testing.T) {
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs([]string{"daemon", "status", "--force"})
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs([]string{"daemon", "status", "--force"})
 
-	err := rootCmd.Execute()
+	err := root.Execute()
 	if err == nil {
 		t.Fatal("rk daemon status --force returned nil; expected unknown-flag error")
 	}
@@ -97,12 +97,12 @@ func TestDaemonStatusJSON_ShapeIsValid(t *testing.T) {
 	})
 
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs([]string{"daemon", "status", "--json"})
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs([]string{"daemon", "status", "--json"})
 
-	if err := rootCmd.Execute(); err != nil {
+	if err := root.Execute(); err != nil {
 		t.Fatalf("rk daemon status --json failed: %v, want exit 0", err)
 	}
 
@@ -145,12 +145,12 @@ func TestDaemonStart_ForceRefusesSelfKill(t *testing.T) {
 	withOwnerIsDaemon(t, true)
 
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs([]string{"daemon", "start", "--force"})
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs([]string{"daemon", "start", "--force"})
 
-	err = rootCmd.Execute()
+	err = root.Execute()
 	if err == nil {
 		t.Fatal("expected --force-kill-self refusal, got nil")
 	}

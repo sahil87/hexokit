@@ -70,7 +70,7 @@ func runTabOptionSet(cmd *cobra.Command, args []string, option string, off bool,
 	}
 
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlagValue(cmd))
 	if err != nil {
 		return err
 	}

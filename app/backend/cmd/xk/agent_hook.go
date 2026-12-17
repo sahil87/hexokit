@@ -309,21 +309,17 @@ func newAgentHookCmd(use string) *cobra.Command {
 	return c
 }
 
-var (
-	// agentHookFamilyCmd is the `rk agent hook` family member.
-	agentHookFamilyCmd = newAgentHookCmd("hook <state>")
-	// agentHookAliasCmd is the PERMANENT hidden root alias: installed
-	// settings.json hook lines (and harness session snapshots) carry the literal
-	// `agent-hook` invocation frozen at install time, so this form must resolve
-	// — silently, with the full never-fail contract — FOREVER (cli-layering.md
-	// delegation rule 3: machine-invoked entry points are contracts). It is NOT
-	// deprecated and MUST NOT warn, and no cleanup sweep may remove it.
-	agentHookAliasCmd = func() *cobra.Command {
-		c := newAgentHookCmd("agent-hook <state>")
-		c.Hidden = true
-		return c
-	}()
-)
+// newAgentHookAliasCmd builds the PERMANENT hidden root alias: installed
+// settings.json hook lines (and harness session snapshots) carry the literal
+// `agent-hook` invocation frozen at install time, so this form must resolve
+// — silently, with the full never-fail contract — FOREVER (cli-layering.md
+// delegation rule 3: machine-invoked entry points are contracts). It is NOT
+// deprecated and MUST NOT warn, and no cleanup sweep may remove it.
+func newAgentHookAliasCmd() *cobra.Command {
+	c := newAgentHookCmd("agent-hook <state>")
+	c.Hidden = true
+	return c
+}
 
 // runAgentHook is the testable core: guard on $TMUX_PANE, resolve the agent
 // and its per-fire facts, and — depending on the moment — write

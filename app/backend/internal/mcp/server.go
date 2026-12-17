@@ -10,26 +10,28 @@ import (
 )
 
 // Config carries everything internal/mcp needs from its host (cmd/xk): the
-// Cobra tree is introspected, never executed (Principle 8); Exe is the rk
-// binary the executor spawns; Instructions is the core skill bundle verbatim.
+// Cobra tree is introspected to register tool schemas; Runner executes each
+// validated tool call (defaulting to Executor{Exe: cfg.Exe} when nil for
+// stub-executable tests); Instructions is the core skill bundle verbatim.
 // A zero Table defaults to the compiled-in allowlist.
 type Config struct {
 	Root         *cobra.Command
 	Exe          string
+	Runner       Runner
 	Version      string
 	Instructions string
 	Table        []Row
 	Logger       *slog.Logger // stderr; stdout is the wire
 }
 
-// Server wraps the SDK server with the resolved policy table and the executor.
+// Server wraps the SDK server with the resolved policy table and the runner.
 // It holds no state beyond the SDK session (Constitution II) and nothing in it
 // assumes a transport — `rk mcp` serves it over stdio (RunStdio) and the
 // daemon's /mcp route serves the same instance over streamable HTTP
 // (HTTPHandler).
 type Server struct {
 	sdk      *mcpsdk.Server
-	executor Executor
+	runner   Runner
 	resolved []Resolved
 }
 
@@ -49,7 +51,11 @@ func New(cfg Config) (*Server, error) {
 		&mcpsdk.Implementation{Name: "hexokit", Version: cfg.Version},
 		&mcpsdk.ServerOptions{Instructions: cfg.Instructions, Logger: cfg.Logger},
 	)
-	s := &Server{sdk: sdkServer, executor: Executor{Exe: cfg.Exe}, resolved: resolved}
+	runner := cfg.Runner
+	if runner == nil {
+		runner = Executor{Exe: cfg.Exe}
+	}
+	s := &Server{sdk: sdkServer, runner: runner, resolved: resolved}
 	for _, res := range resolved {
 		res := res
 		sdkServer.AddTool(&mcpsdk.Tool{
@@ -79,7 +85,7 @@ func (s *Server) handler(res Resolved) mcpsdk.ToolHandler {
 		if timeout == 0 {
 			timeout = ToolTimeoutCap
 		}
-		out := s.executor.Run(ctx, BuildArgv(row, args), stdin, timeout)
+		out := s.runner.Run(ctx, BuildArgv(row, args), stdin, timeout)
 		return MapResult(row.Tool, row, timeout, out), nil
 	}
 }

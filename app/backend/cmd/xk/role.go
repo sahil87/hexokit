@@ -36,18 +36,20 @@ import (
 // (Constitution §I: 5-10s for short-lived tmux helpers).
 const roleCmdTimeout = 5 * time.Second
 
-var roleCmd = &cobra.Command{
-	Use:   "role <operator|clear>",
-	Short: "Mark or unmark the current window as the server's operator",
-	Long: "Set or clear the @rk_win_role tmux window option on the current window " +
-		"(derived from $TMUX_PANE). `operator` marks the window as the server's " +
-		"operator — clearing the role from every other window on the server — " +
-		"and the sidebar pins its row below the SESSIONS header. `clear` " +
-		"unmarks it. Exits non-zero when not inside a tmux pane.",
-	Args: cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runRole(cmd, args[0])
-	},
+func newRoleCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "role <operator|clear>",
+		Short: "Mark or unmark the current window as the server's operator",
+		Long: "Set or clear the @rk_win_role tmux window option on the current window " +
+			"(derived from $TMUX_PANE). `operator` marks the window as the server's " +
+			"operator — clearing the role from every other window on the server — " +
+			"and the sidebar pins its row below the SESSIONS header. `clear` " +
+			"unmarks it. Exits non-zero when not inside a tmux pane.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runRole(cmd, args[0])
+		},
+	}
 }
 
 // roleRunFn / roleRunOutputFn are package-level seams so runRole can be tested

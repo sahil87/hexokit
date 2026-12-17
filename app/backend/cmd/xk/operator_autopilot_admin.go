@@ -7,10 +7,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var operatorAutopilotRemoveCmd = &cobra.Command{
-	Use:   "rm <id> [--all] [--json]",
-	Short: "Remove an unspawned queue item",
-	Long: `Remove one unspawned queue item (no pane and no spawning marker) and its
+func newOperatorAutopilotRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rm <id> [--all] [--json]",
+		Short: "Remove an unspawned queue item",
+		Long: `Remove one unspawned queue item (no pane and no spawning marker) and its
 identity-only projection. A queue item with unfinished dependents is refused. Any
 other id, including a PR's, is an unknown id. Engine state and the projection are
 updated under the pass lock, then one pass runs.
@@ -27,15 +28,17 @@ Exit codes:
   0  removed, or busy
   1  operational failure or a pass error
   2  usage error (unknown id, spawned or spawning item, or unfinished dependents)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runAutopilotRemove,
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runAutopilotRemove,
+	}
 }
 
-var operatorAutopilotResumeCmd = &cobra.Command{
-	Use:   "resume <id> [--all] [--json]",
-	Short: "Resume one skipped or paused queue item",
-	Long: `Clear skipped or paused intent on one queue item, including a pause on its
+func newOperatorAutopilotResumeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "resume <id> [--all] [--json]",
+		Short: "Resume one skipped or paused queue item",
+		Long: `Clear skipped or paused intent on one queue item, including a pause on its
 projection, then run one pass.
 
 Flags:
@@ -50,9 +53,10 @@ Exit codes:
   0  resumed, or busy
   1  operational failure or a pass error
   2  usage error (unknown id, or the item is neither skipped nor paused)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runAutopilotResume,
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runAutopilotResume,
+	}
 }
 
 func runAutopilotRemove(cmd *cobra.Command, args []string) error {
@@ -73,10 +77,11 @@ func runAutopilotResume(cmd *cobra.Command, args []string) error {
 	return autopilotFinish(cmd, res, func(s outputSink) { renderStep(cmd, s, res) }, err)
 }
 
-var operatorAutopilotPauseCmd = &cobra.Command{
-	Use:   "pause <id> [--json]",
-	Short: "Hold an unspawned queue item until resume",
-	Long: `Set paused on one unspawned engine queue item, so the spawn gate skips it
+func newOperatorAutopilotPauseCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "pause <id> [--json]",
+		Short: "Hold an unspawned queue item until resume",
+		Long: `Set paused on one unspawned engine queue item, so the spawn gate skips it
 until 'xk operator autopilot pause' is undone by 'xk operator autopilot resume
 <id>' — the user gate of a plan step. A queue entry can also start paused
 ('"paused": true' in its JSON). A spawned, done, or non-queue id is a usage
@@ -94,9 +99,10 @@ Exit codes:
   0  paused, already paused, or busy
   1  operational failure
   2  usage error (unknown, spawned, or done id)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runAutopilotPause,
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runAutopilotPause,
+	}
 }
 
 func runAutopilotPause(cmd *cobra.Command, args []string) error {

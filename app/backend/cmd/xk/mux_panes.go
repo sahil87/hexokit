@@ -42,34 +42,32 @@ import (
 // ("result": [] under --json), 1 operational (no server on the resolved socket,
 // tmux failure — carrying tmux's diagnostic), 2 usage.
 
-var muxPanesJSONFlag bool
-
-var muxPanesCmd = &cobra.Command{
-	Use:   "panes [--json]",
-	Short: "Enumerate every pane on the server with substrate facts",
-	Long: "List one row per pane across all sessions of the resolved tmux server: " +
-		"session, window (index:name), pane id, active markers, command, cwd, and " +
-		"the pane's reconciled " + tmux.AgentStateOption + " with idle/waiting duration. " +
-		"Internal sessions (`_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions, the `_rk-ctl` anchor) are " +
-		"excluded; a pinned window lists once, via its home session. Substrate " +
-		"facts only — no change/stage fields. Under --json each row also carries " +
-		"has_agent: true/false for shell-foreground panes (a process-tree walk for " +
-		"a live agent), null otherwise.\n\n" +
-		"--json emits the machine-readable array, wrapped in the standard " +
-		"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
-		"family's -L/--server flag (default: your own server, from $TMUX).",
-	Example: `  xk mux panes
+func newMuxPanesCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "panes [--json]",
+		Short: "Enumerate every pane on the server with substrate facts",
+		Long: "List one row per pane across all sessions of the resolved tmux server: " +
+			"session, window (index:name), pane id, active markers, command, cwd, and " +
+			"the pane's reconciled " + tmux.AgentStateOption + " with idle/waiting duration. " +
+			"Internal sessions (`_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions, the `_rk-ctl` anchor) are " +
+			"excluded; a pinned window lists once, via its home session. Substrate " +
+			"facts only — no change/stage fields. Under --json each row also carries " +
+			"has_agent: true/false for shell-foreground panes (a process-tree walk for " +
+			"a live agent), null otherwise.\n\n" +
+			"--json emits the machine-readable array, wrapped in the standard " +
+			"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
+			"family's -L/--server flag (default: your own server, from $TMUX).",
+		Example: `  xk mux panes
   xk mux panes --json
   xk mux panes -L foo`,
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return runMuxPanes(cmd)
-	},
-}
-
-func init() {
-	muxPanesCmd.Flags().BoolVar(&muxPanesJSONFlag, "json", false,
-		"Output as JSON")
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runMuxPanes(cmd, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Output as JSON")
+	return cmd
 }
 
 // muxPanes*Fn are package-level seams so runMuxPanes can be tested without a
@@ -115,7 +113,7 @@ type muxPanesRow struct {
 
 // runMuxPanes is the testable core: resolve server → enumerate → render
 // (table / json).
-func runMuxPanes(cmd *cobra.Command) error {
+func runMuxPanes(cmd *cobra.Command, asJSON bool) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
@@ -127,11 +125,11 @@ func runMuxPanes(cmd *cobra.Command) error {
 		return err
 	}
 
-	server := muxServer()
+	server := muxServer(cmd)
 	sink := newSink(cmd)
 
 	var origin string
-	if muxPanesJSONFlag {
+	if asJSON {
 		origin = resolveCanonicalOrigin(ctx)
 	}
 
@@ -140,7 +138,7 @@ func runMuxPanes(cmd *cobra.Command) error {
 		return err
 	}
 
-	if muxPanesJSONFlag {
+	if asJSON {
 		return sink.Envelope(rows, nil)
 	}
 

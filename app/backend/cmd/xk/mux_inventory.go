@@ -15,43 +15,44 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	muxInventoryJSONFlag       bool
-	muxInventoryAgentsOnlyFlag bool
-	muxInventoryLimitFlag      int
-)
-
-var muxInventoryCmd = &cobra.Command{
-	Use:   "inventory [--agents-only] [--limit N] [--json]",
-	Short: "Read a live session and pane inventory across tmux servers",
-	Long: "Discover live tmux servers and read their sessions and panes in one " +
-		"bounded, read-only query, with no daemon dependency. Unlike panes/sessions, " +
-		"the default covers every discovered server; -L selects one named server. " +
-		"Recovery snapshots are never used as live state. Sessions include derived " +
-		"infrastructure roles; panes use the same visibility and agent liveness " +
-		"rules as mux panes (pin/iso/control relay sessions are omitted). " +
-		"--agents-only keeps panes with agent evidence, excluding shells whose " +
-		"agent has exited. No terminal contents, task text, git or PR state are " +
-		"queried; process arguments used by liveness are never returned. " +
-		"Use capture/process for selected panes.\n\n" +
-		"--json returns {observed_at, partial, servers}, sorted by server name. " +
-		"Each server carries {server, sessions, panes, pane_count, truncated, error}. " +
-		"--limit caps returned panes per server after filtering (default 500); " +
-		"pane_count is the visible count before filtering. A per-server failure " +
-		"preserves observed rows and sets error and partial, exiting 0 so healthy " +
-		"servers remain usable. Discovery failure exits 1, invalid input exits 2. " +
-		"Observation is a bounded walk, not an atomic tmux snapshot.",
-	Example: `  xk mux inventory --json
-  xk mux inventory --agents-only --json
-  xk mux inventory -L work --limit 100 --json`,
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, _ []string) error { return runMuxInventory(cmd) },
+type muxInventoryOpts struct {
+	asJSON     bool
+	agentsOnly bool
+	limit      int
 }
 
-func init() {
-	muxInventoryCmd.Flags().BoolVar(&muxInventoryJSONFlag, "json", false, "Output as JSON")
-	muxInventoryCmd.Flags().BoolVar(&muxInventoryAgentsOnlyFlag, "agents-only", false, "Only return panes with agent evidence")
-	muxInventoryCmd.Flags().IntVar(&muxInventoryLimitFlag, "limit", 500, "Maximum returned panes per server after filtering (1-5000)")
+func newMuxInventoryCmd() *cobra.Command {
+	var opts muxInventoryOpts
+	cmd := &cobra.Command{
+		Use:   "inventory [--agents-only] [--limit N] [--json]",
+		Short: "Read a live session and pane inventory across tmux servers",
+		Long: "Discover live tmux servers and read their sessions and panes in one " +
+			"bounded, read-only query, with no daemon dependency. Unlike panes/sessions, " +
+			"the default covers every discovered server; -L selects one named server. " +
+			"Recovery snapshots are never used as live state. Sessions include derived " +
+			"infrastructure roles; panes use the same visibility and agent liveness " +
+			"rules as mux panes (pin/iso/control relay sessions are omitted). " +
+			"--agents-only keeps panes with agent evidence, excluding shells whose " +
+			"agent has exited. No terminal contents, task text, git or PR state are " +
+			"queried; process arguments used by liveness are never returned. " +
+			"Use capture/process for selected panes.\n\n" +
+			"--json returns {observed_at, partial, servers}, sorted by server name. " +
+			"Each server carries {server, sessions, panes, pane_count, truncated, error}. " +
+			"--limit caps returned panes per server after filtering (default 500); " +
+			"pane_count is the visible count before filtering. A per-server failure " +
+			"preserves observed rows and sets error and partial, exiting 0 so healthy " +
+			"servers remain usable. Discovery failure exits 1, invalid input exits 2. " +
+			"Observation is a bounded walk, not an atomic tmux snapshot.",
+		Example: `  xk mux inventory --json
+  xk mux inventory --agents-only --json
+  xk mux inventory -L work --limit 100 --json`,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error { return runMuxInventory(cmd, opts) },
+	}
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Output as JSON")
+	cmd.Flags().BoolVar(&opts.agentsOnly, "agents-only", false, "Only return panes with agent evidence")
+	cmd.Flags().IntVar(&opts.limit, "limit", 500, "Maximum returned panes per server after filtering (1-5000)")
+	return cmd
 }
 
 // The enumeration uses live socket probes, not the recovery snapshot store.
@@ -83,7 +84,7 @@ func inventoryAgentPane(p muxPanesRow) bool {
 	return p.AgentState != nil || proctree.Classify(p.Command, "") == proctree.ClassAgent
 }
 
-func readInventoryServer(ctx context.Context, server string, now int64, origin string) muxInventoryServer {
+func readInventoryServer(ctx context.Context, server string, now int64, origin string, opts muxInventoryOpts) muxInventoryServer {
 	r := muxInventoryServer{Server: server, Sessions: []tmux.SessionFacts{}, Panes: []muxPanesRow{}}
 	fail := func(err error) muxInventoryServer {
 		msg := err.Error()
@@ -110,10 +111,10 @@ func readInventoryServer(ctx context.Context, server string, now int64, origin s
 	rows, err := collectMuxPanesWith(ctx, server, now, origin, muxInventoryWindowsFn)
 	r.PaneCount = len(rows)
 	for _, p := range rows {
-		if muxInventoryAgentsOnlyFlag && !inventoryAgentPane(p) {
+		if opts.agentsOnly && !inventoryAgentPane(p) {
 			continue
 		}
-		if len(r.Panes) == muxInventoryLimitFlag {
+		if len(r.Panes) == opts.limit {
 			r.Truncated = true
 			continue
 		}
@@ -125,13 +126,14 @@ func readInventoryServer(ctx context.Context, server string, now int64, origin s
 	return r
 }
 
-func runMuxInventory(cmd *cobra.Command) error {
-	if muxInventoryLimitFlag < 1 || muxInventoryLimitFlag > 5000 {
+func runMuxInventory(cmd *cobra.Command, opts muxInventoryOpts) error {
+	if opts.limit < 1 || opts.limit > 5000 {
 		return usageError(fmt.Errorf("--limit must be between 1 and 5000"))
 	}
-	selected := cmd.Flags().Changed("server") || muxServerFlag != ""
+	serverFlag := muxServerFlagValue(cmd)
+	selected := cmd.Flags().Changed("server") || serverFlag != ""
 	if selected {
-		if msg := validate.ValidateServerName(muxServerFlag); msg != "" {
+		if msg := validate.ValidateServerName(serverFlag); msg != "" {
 			return usageError(fmt.Errorf("invalid --server: %s", msg))
 		}
 	}
@@ -146,7 +148,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 		return err
 	}
 	now := muxPanesNowFn()
-	names := []string{muxServerFlag}
+	names := []string{serverFlag}
 	if !selected {
 		var err error
 		names, err = muxInventoryServersFn(ctx)
@@ -159,7 +161,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 	}
 	sort.Strings(names)
 	var origin string
-	if muxInventoryJSONFlag {
+	if opts.asJSON {
 		origin = resolveCanonicalOrigin(ctx)
 	}
 	result := muxInventoryResult{ObservedAt: now.UTC().Format(time.RFC3339Nano), Servers: make([]muxInventoryServer, len(names))}
@@ -176,7 +178,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 				defer func() { <-sem }()
 			case <-ctx.Done():
 			}
-			result.Servers[i] = readInventoryServer(ctx, name, now.Unix(), origin)
+			result.Servers[i] = readInventoryServer(ctx, name, now.Unix(), origin, opts)
 		}(i, name)
 	}
 	wg.Wait()
@@ -184,7 +186,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 		result.Partial = result.Partial || s.Error != nil
 	}
 	sink := newSink(cmd)
-	if muxInventoryJSONFlag {
+	if opts.asJSON {
 		return sink.Envelope(result, nil)
 	}
 	w := tabwriter.NewWriter(sink.data, 2, 8, 2, ' ', 0)
@@ -207,7 +209,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", s.Server, *s.Error)
 		}
 		if s.Truncated {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s: pane output truncated at --limit %d\n", s.Server, muxInventoryLimitFlag)
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: pane output truncated at --limit %d\n", s.Server, opts.limit)
 		}
 	}
 	return w.Flush()

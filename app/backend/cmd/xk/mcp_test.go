@@ -17,9 +17,10 @@ import (
 // — a renamed or re-flagged verb fails the build, never the model). Also pins
 // the thirty-four allowlisted tool names, the timeout cap, and the never-tools exclusion.
 func TestMCPTableResolves(t *testing.T) {
-	resolved, err := mcp.Resolve(rootCmd, mcp.Table)
+	root := newRootCmd()
+	resolved, err := mcp.Resolve(root, mcp.Table)
 	if err != nil {
-		t.Fatalf("Resolve(rootCmd, Table): %v", err)
+		t.Fatalf("Resolve(newRootCmd(), Table): %v", err)
 	}
 	var names []string
 	for _, res := range resolved {
@@ -78,9 +79,9 @@ func TestMCPTableResolves(t *testing.T) {
 // against the REAL Cobra tree (the enum/pattern/required assertions need the
 // row; resolving here is what proves the parent's persistent flags exist).
 func TestMCPBoardSchema(t *testing.T) {
-	resolved, err := mcp.Resolve(rootCmd, mcp.Table)
+	resolved, err := mcp.Resolve(newRootCmd(), mcp.Table)
 	if err != nil {
-		t.Fatalf("Resolve(rootCmd, Table): %v", err)
+		t.Fatalf("Resolve(newRootCmd(), Table): %v", err)
 	}
 	var board *mcp.Resolved
 	for i := range resolved {
@@ -132,10 +133,12 @@ func TestMCPBoardSchema(t *testing.T) {
 // TestMCPVisibleInHelpDump: `rk mcp` is a visible root verb, present in the
 // help-dump tree (cli-layering.md § Root).
 func TestMCPVisibleInHelpDump(t *testing.T) {
+	root := newRootCmd()
+	mcpCmd := findSubcmd(t, root, "mcp")
 	if mcpCmd.Hidden {
 		t.Error("mcpCmd must be visible")
 	}
-	tree := buildDump(rootCmd, "test")
+	tree := buildDump(root, "test")
 	found := false
 	for _, child := range tree.Root.Commands {
 		if child.Name == "mcp" {
@@ -154,11 +157,11 @@ func TestMCPVisibleInHelpDump(t *testing.T) {
 // command a chat client is configured with.
 func TestMCPHelpNamesConnectorCommand(t *testing.T) {
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs([]string{"mcp", "--help"})
-	defer rootCmd.SetArgs(nil)
-	if err := rootCmd.Execute(); err != nil {
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs([]string{"mcp", "--help"})
+	if err := root.Execute(); err != nil {
 		t.Fatalf("mcp --help: %v", err)
 	}
 	if !strings.Contains(buf.String(), "ssh <box> xk mcp") {

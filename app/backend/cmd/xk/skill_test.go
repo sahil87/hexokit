@@ -62,12 +62,9 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 			var err error
 			if tc.topic == "" {
 				var outBuffer, errBuffer bytes.Buffer
+				skillCmd := newSkillCmd()
 				skillCmd.SetOut(&outBuffer)
 				skillCmd.SetErr(&errBuffer)
-				t.Cleanup(func() {
-					skillCmd.SetOut(nil)
-					skillCmd.SetErr(nil)
-				})
 				err = skillCmd.RunE(skillCmd, nil)
 				stdout, stderr = outBuffer.String(), errBuffer.String()
 			} else {
@@ -241,17 +238,12 @@ func TestTutorialLayoutValuesParse(t *testing.T) {
 // so a prior test's Execute() cannot bleed into this one.
 func runSkill(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"skill"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"skill"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
@@ -329,7 +321,7 @@ func TestSkillReservedTopicsNameStaysReserved(t *testing.T) {
 // exists. The line enumerates content topics only — never the reserved name.
 func TestSkillHelpEnumeratesTopics(t *testing.T) {
 	var topicsLine string
-	for _, line := range strings.Split(skillCmd.Long, "\n") {
+	for _, line := range strings.Split(newSkillCmd().Long, "\n") {
 		if strings.HasPrefix(line, "Topics: ") {
 			topicsLine = line
 			break
@@ -501,8 +493,9 @@ func assertSkillTopicCommand(t *testing.T, invocation string) bool {
 	if len(words) == 0 {
 		return false
 	}
-	cmd, rest, err := rootCmd.Find(words)
-	if err != nil || cmd == rootCmd {
+	root := newRootCmd()
+	cmd, rest, err := root.Find(words)
+	if err != nil || cmd == root {
 		t.Errorf("%q: no rk command for %v (err %v)", invocation, words, err)
 		return true
 	}

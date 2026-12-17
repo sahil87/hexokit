@@ -62,20 +62,22 @@ type operatorRequestReceipt struct {
 	Queued   bool   `json:"queued"`
 }
 
-var (
-	operatorRequestWindow  string
-	operatorRequestText    string
-	operatorRequestSession string
-	operatorRequestMode    string
-	operatorRequestServer  string
-	operatorRequestList    bool
-	operatorRequestJSON    bool
-)
+type operatorRequestOpts struct {
+	window  string
+	text    string
+	session string
+	mode    string
+	server  string
+	list    bool
+	asJSON  bool
+}
 
-var operatorRequestCmd = &cobra.Command{
-	Use:   "request <template> [--window @N] [--text <t>] [--session <s>] [--mode <mode>] [-L <server>] [--json] | --list [--json]",
-	Short: "Hand the server's operator agent a templated work item",
-	Long: `Hand the server's operator agent a templated work item through the
+func newOperatorRequestCmd() *cobra.Command {
+	var opts operatorRequestOpts
+	cmd := &cobra.Command{
+		Use:   "request <template> [--window @N] [--text <t>] [--session <s>] [--mode <mode>] [-L <server>] [--json] | --list [--json]",
+		Short: "Hand the server's operator agent a templated work item",
+		Long: `Hand the server's operator agent a templated work item through the
 operator-request lane — the same closed template registry the dashboard's
 operator actions use. The daemon renders the prompt from facts it derives
 itself and delivers it through the gated injection engine; there is no reply
@@ -116,24 +118,24 @@ Exit codes:
   0  delivered (200) or queued for a busy operator (202)
   1  operational failure (daemon unreachable, 404/409/5xx)
   2  usage error (unknown template, scope/flag violation)`,
-	Args:         cobra.ArbitraryArgs, // arity is validated against --list in RunE
-	SilenceUsage: true,                // an operational failure prints no usage block
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runOperatorRequest(cmd, args)
-	},
-}
+		Args:         cobra.ArbitraryArgs, // arity is validated against --list in RunE
+		SilenceUsage: true,                // an operational failure prints no usage block
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOperatorRequest(cmd, args, opts)
+		},
+	}
 
-func init() {
 	// Flag help carries no backticks — pflag consumes a backtick-quoted span as
 	// a metavar name (the mux new --ephemeral defect).
-	f := operatorRequestCmd.Flags()
-	f.StringVar(&operatorRequestWindow, "window", "", "subject window id @N (required by window-scoped templates, rejected by server-scoped ones)")
-	f.StringVar(&operatorRequestText, "text", "", "client text carried into the rendered prompt (acceptsText templates only)")
-	f.StringVar(&operatorRequestSession, "session", "", "scope a server-scoped template's facts to one session (acceptsSession templates only)")
-	f.StringVar(&operatorRequestMode, "mode", "", "plan merge mode (conductor-plan only, defaults to the operator's mode)")
-	f.StringVarP(&operatorRequestServer, "server", "L", "", "tmux server to address (default: the caller's own server from $TMUX, else default)")
-	f.BoolVar(&operatorRequestList, "list", false, "print the closed template registry and exit (no daemon call)")
-	f.BoolVar(&operatorRequestJSON, "json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	f := cmd.Flags()
+	f.StringVar(&opts.window, "window", "", "subject window id @N (required by window-scoped templates, rejected by server-scoped ones)")
+	f.StringVar(&opts.text, "text", "", "client text carried into the rendered prompt (acceptsText templates only)")
+	f.StringVar(&opts.session, "session", "", "scope a server-scoped template's facts to one session (acceptsSession templates only)")
+	f.StringVar(&opts.mode, "mode", "", "plan merge mode (conductor-plan only, defaults to the operator's mode)")
+	f.StringVarP(&opts.server, "server", "L", "", "tmux server to address (default: the caller's own server from $TMUX, else default)")
+	f.BoolVar(&opts.list, "list", false, "print the closed template registry and exit (no daemon call)")
+	f.BoolVar(&opts.asJSON, "json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	return cmd
 }
 
 // findOperatorTemplate looks an id up in the registry descriptor list.
@@ -149,15 +151,15 @@ func findOperatorTemplate(templates []api.OperatorTemplateInfo, id string) *api.
 // runOperatorRequest is the testable core: pure pre-flight validation first
 // (every failure a usageError, exit 2, BEFORE any HTTP — Constitution I), then
 // one bounded POST, then the response → exit-code mapping.
-func runOperatorRequest(cmd *cobra.Command, args []string) error {
+func runOperatorRequest(cmd *cobra.Command, args []string, opts operatorRequestOpts) error {
 	sink := newSink(cmd)
 	templates := api.OperatorTemplateList()
 
-	if operatorRequestList {
+	if opts.list {
 		if len(args) > 0 {
 			return usageError(fmt.Errorf("--list takes no template argument"))
 		}
-		printOperatorTemplateList(sink, templates, operatorRequestJSON)
+		printOperatorTemplateList(sink, templates, opts.asJSON)
 		return nil
 	}
 	if len(args) != 1 {
@@ -169,7 +171,7 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 		return usageError(fmt.Errorf("unknown operator template %q — run `xk operator request --list`", id))
 	}
 
-	window := operatorRequestWindow
+	window := opts.window
 	switch {
 	case tmpl.ServerScoped && window != "":
 		return usageError(fmt.Errorf("operator template %q is server-scoped; drop --window", id))
@@ -181,13 +183,13 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 			return usageError(errors.New(msg))
 		}
 	}
-	if operatorRequestText != "" && !tmpl.AcceptsText {
+	if opts.text != "" && !tmpl.AcceptsText {
 		return usageError(fmt.Errorf("operator template %q does not accept --text", id))
 	}
-	if operatorRequestSession != "" && !tmpl.AcceptsSession {
+	if opts.session != "" && !tmpl.AcceptsSession {
 		return usageError(fmt.Errorf("operator template %q does not accept --session", id))
 	}
-	mode := operatorRequestMode
+	mode := opts.mode
 	if mode != "" && !tmpl.AcceptsMode {
 		return usageError(fmt.Errorf("operator template %q does not accept --mode", id))
 	}
@@ -199,22 +201,22 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 	// daemon silently coerces an invalid name to default, so the CLI rejects it
 	// first), else the caller's own tmux server label (default when $TMUX is
 	// unset — the MCP posture).
-	server := operatorRequestServer
+	server := opts.server
 	if server != "" {
 		if msg := validate.ValidateServerName(server); msg != "" {
 			return usageError(errors.New(msg))
 		}
 	} else {
-		server = cliServerLabel(operatorOriginalTMUXFn())
+		server = cliServerLabel(operatorOriginalTMUXFor(cmdContext(cmd)))
 	}
 
-	return postOperatorRequest(cmd, sink, *tmpl, window, operatorRequestText, operatorRequestSession, mode, server)
+	return postOperatorRequest(cmd, sink, *tmpl, window, opts.text, opts.session, mode, server, opts.asJSON)
 }
 
 // postOperatorRequest performs the one bounded POST and maps the daemon's
 // answer onto the receipt / error classes (spec § Envelope: ok mirrors the
 // exit code — 202 is a success, ok:true, queued:true).
-func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorTemplateInfo, window, text, session, mode, server string) error {
+func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorTemplateInfo, window, text, session, mode, server string, asJSON bool) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
@@ -257,7 +259,7 @@ func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorT
 			Message: fmt.Sprintf("HexoKit daemon unreachable at %s: %v", origin, err),
 			Hint:    operatorRequestDaemonHint,
 		}
-		if operatorRequestJSON {
+		if asJSON {
 			sink.JSONError(envErr)
 		}
 		return errors.New(envErr.Message)
@@ -272,7 +274,7 @@ func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorT
 		if !tmpl.ServerScoped {
 			receipt.Window = window
 		}
-		if operatorRequestJSON {
+		if asJSON {
 			sink.JSONResult(receipt)
 		} else if queued {
 			sink.Dataf("queued %s\n", tmpl.ID)
@@ -285,13 +287,13 @@ func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorT
 		return nil
 	case http.StatusBadRequest:
 		msg, _ := operatorRequestErrorBody(data, resp.Status)
-		if operatorRequestJSON {
+		if asJSON {
 			sink.JSONError(envelopeError{Code: envelopeCodeUsage, Message: msg})
 		}
 		return usageError(errors.New(msg))
 	default:
 		msg, code := operatorRequestErrorBody(data, resp.Status)
-		if operatorRequestJSON {
+		if asJSON {
 			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: msg, Reason: code})
 		}
 		return errors.New(msg)

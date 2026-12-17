@@ -399,7 +399,7 @@ func TestSnapshotAliasRunsWithDeprecationPointer(t *testing.T) {
 	if got := stdout + stderr; !strings.Contains(got, `Command "list" is deprecated, use `+"`xk mux snapshot`") {
 		t.Errorf("the executed child must print the deprecation pointer, got stdout: %q stderr: %q", stdout, stderr)
 	}
-	if !snapshotAliasCmd.Hidden {
+	if !newSnapshotAliasCmd().Hidden {
 		t.Error("the snapshot alias must be hidden from help and the help-dump")
 	}
 

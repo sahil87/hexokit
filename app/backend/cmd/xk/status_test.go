@@ -70,7 +70,7 @@ func TestStatusJSONEmptyIsArray(t *testing.T) {
 // TestStatusJSONFlagRegistered pins that the --json flag exists on the status
 // command (the command-tree surface the help-dump re-verification depends on).
 func TestStatusJSONFlagRegistered(t *testing.T) {
-	if statusCmd.Flags().Lookup("json") == nil {
+	if newStatusCmd().Flags().Lookup("json") == nil {
 		t.Error("status command is missing the --json flag")
 	}
 }
