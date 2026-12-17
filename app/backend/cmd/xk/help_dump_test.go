@@ -216,13 +216,13 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if !ok {
 		t.Fatal("mux should be present in the real tree")
 	}
-	for _, name := range []string{"send", "await", "capture", "kill", "process", "panes", "sessions", "inventory", "new", "adopt", "reap", "snapshot", "init-conf", "guard"} {
+	for _, name := range []string{"send", "await", "capture", "kill", "process", "panes", "sessions", "inventory", "new", "adopt", "reap", "snapshot", "upgrade-tmux", "init-conf", "guard"} {
 		if _, ok := childByName(mux, name); !ok {
 			t.Errorf("mux should have its %q subcommand captured", name)
 		}
 	}
-	if len(mux.Commands) != 14 {
-		t.Errorf("mux has %d captured subcommands, want exactly 14 (send, await, capture, kill, process, panes, sessions, inventory, new, adopt, reap, snapshot, init-conf, guard)", len(mux.Commands))
+	if len(mux.Commands) != 15 {
+		t.Errorf("mux has %d captured subcommands, want exactly 15 (send, await, capture, kill, process, panes, sessions, inventory, new, adopt, reap, snapshot, upgrade-tmux, init-conf, guard)", len(mux.Commands))
 	}
 	send, ok := childByName(mux, "send")
 	if !ok || !strings.Contains(send.Usage, "[--raw]") || !strings.Contains(send.Text, "Paste with bracketed-paste support") {
@@ -339,6 +339,7 @@ func TestMuxHelpPresentsThreeGroups(t *testing.T) {
 		"sessions": muxGroupMechanics,
 		"new":      muxGroupServerOps, "adopt": muxGroupServerOps,
 		"reap": muxGroupServerOps, "snapshot": muxGroupServerOps,
+		"upgrade-tmux": muxGroupServerOps,
 		"init-conf": muxGroupServerOps, "guard": muxGroupServerOps,
 	}
 	for _, child := range findSubcmd(t, root, "mux").Commands() {

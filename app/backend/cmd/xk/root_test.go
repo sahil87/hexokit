@@ -85,6 +85,7 @@ func TestRootCmdHasSubcommands(t *testing.T) {
 		{"mux", "process"},
 		{"mux", "adopt"},
 		{"mux", "reap"},
+		{"mux", "upgrade-tmux"},
 		{"mux", "init-conf"},
 		{"mux", "guard"},
 		{"mux", "snapshot", "list"},

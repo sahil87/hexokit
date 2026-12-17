@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-17T13:25:07Z"}
+{"args":"Execute step H2 (Detached xk mux upgrade-tmux command; concise [WARN] doctor tier exit 0 for stale autostart and older tmux servers; frontend route preservation across daemon restart) of 26-12-17-seamless-v4-upgrade-experience.md","cmd":"fab-new","event":"command","ts":"2026-12-17T13:25:07Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-17T13:26:43Z"}
+{"delta":"-0.1","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-17T13:26:58Z"}
+{"action":"exit","duration_s":117,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-17T13:27:04Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-17T13:32:44Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-17T13:32:52Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-17T13:39:06Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-17T13:41:46Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-17T13:44:39Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-17T13:49:13Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-17T13:53:45Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1253,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T13:53:45Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T13:53:45Z"}

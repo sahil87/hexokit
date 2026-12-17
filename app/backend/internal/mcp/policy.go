@@ -124,6 +124,7 @@ var neverTools = []string{
 	"agent hook",
 	"mux guard",
 	"mux init-conf",
+	"mux upgrade-tmux",
 	"completion",
 	"shell-init",
 	"help-dump",

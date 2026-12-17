@@ -164,6 +164,12 @@ function isOpenURLNotice(data: unknown): data is OpenURLNotice {
     (!("fullUrl" in data) || typeof data.fullUrl === "string");
 }
 
+/** Bounded grace window holding the active `/$server[/$window]` route across a
+ *  daemon restart's `/ws/state` disconnect/reconnect cycle so transient empty
+ *  or partial `/api/servers` responses do not bounce open tabs back to `/`. */
+export const RECONNECT_ROUTE_GRACE_MS = 15_000;
+const RECONNECT_RETRY_MS = 1_500;
+
 export type SessionContextType = {
   sessionsByServer: Map<string, ProjectSession[]>;
   sessionOrderByServer: Map<string, string[]>;
@@ -191,6 +197,10 @@ export type SessionContextType = {
    *  loading" from "server genuinely absent" — the explicit replacement for
    *  the buggy `servers.length > 0` proxy. */
   serversLoaded: boolean;
+  /** True while the state socket is disconnected after a prior live connection
+   *  or within the bounded post-reconnect grace window (`RECONNECT_ROUTE_GRACE_MS`)
+   *  awaiting the viewed workspace to reappear in `/api/servers`. */
+  reconnecting: boolean;
   /** The name of a server the user just created and navigated to, which may
    *  not yet appear in `servers` (the refreshed list is in flight). The route
    *  guard renders a brief waiting state for this server instead of "not
@@ -488,6 +498,14 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // False until the first `fetchServers()` settles. The route guard uses this
   // (not `servers.length > 0`) to know the list has loaded.
   const [serversLoaded, setServersLoaded] = useState(false);
+  // True across a post-connect socket drop and the bounded post-reconnect grace
+  // window so daemon restarts never bounce an open `/$server/$window` tab to `/`.
+  const [reconnecting, setReconnecting] = useState(false);
+  const hasConnectedOnceRef = useRef(false);
+  const sawDisconnectRef = useRef(false);
+  const awaitingReconnectSnapshotRef = useRef(false);
+  const reconnectGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Name of a just-created server awaiting the list refresh (waiting state).
   const [pendingServer, setPendingServer] = useState<string | null>(null);
   // Lazy-attach set: which servers should have a state-socket subscription
@@ -547,6 +565,25 @@ export function SessionProvider({ children }: SessionProviderProps) {
   });
   const { setIsConnected: setChromeConnected } = useChromeDispatch();
   const currentServer = useCurrentServerFromRoute();
+  const currentServerRef = useRef<string | null>(currentServer);
+  currentServerRef.current = currentServer;
+
+  const clearReconnectTimers = useCallback(() => {
+    if (reconnectGraceTimerRef.current) {
+      clearTimeout(reconnectGraceTimerRef.current);
+      reconnectGraceTimerRef.current = null;
+    }
+    if (reconnectRetryTimerRef.current) {
+      clearTimeout(reconnectRetryTimerRef.current);
+      reconnectRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearReconnectGrace = useCallback(() => {
+    awaitingReconnectSnapshotRef.current = false;
+    clearReconnectTimers();
+    setReconnecting(false);
+  }, [clearReconnectTimers]);
 
   // Reload guard: remember the FIRST {version, boot} this tab observed. When a
   // LATER `version` event (after a state-socket reconnect following a daemon
@@ -890,6 +927,16 @@ export function SessionProvider({ children }: SessionProviderProps) {
   }, [currentServer, slicesByServer, setChromeConnected]);
 
   const fetchServers = useCallback(async () => {
+    const scheduleRetry = () => {
+      if (!awaitingReconnectSnapshotRef.current || reconnectRetryTimerRef.current) return;
+      reconnectRetryTimerRef.current = setTimeout(() => {
+        reconnectRetryTimerRef.current = null;
+        if (awaitingReconnectSnapshotRef.current) {
+          void eventRef.current.fetchServers();
+        }
+      }, RECONNECT_RETRY_MS);
+    };
+
     try {
       const data = await listServers();
       // Sort once at the single ingestion point so every consumer of ctx.servers
@@ -897,16 +944,27 @@ export function SessionProvider({ children }: SessionProviderProps) {
       // stays alphabetical (asserted API contract) and carries each entry's
       // rank; display order — including user-defined rank — is a frontend
       // concern applied here.
-      setServers(Array.isArray(data) ? [...data].sort(compareServersRanked) : []);
+      const sorted = Array.isArray(data) ? [...data].sort(compareServersRanked) : [];
+      setServers(sorted);
+      if (awaitingReconnectSnapshotRef.current) {
+        const viewed = currentServerRef.current;
+        if (!viewed || sorted.some((s) => s.name === viewed)) {
+          clearReconnectGrace();
+        } else {
+          scheduleRetry();
+        }
+      }
     } catch {
-      // ignore
+      if (awaitingReconnectSnapshotRef.current) {
+        scheduleRetry();
+      }
     } finally {
       // The fetch attempt has settled (success, empty, or caught error) — the
       // list is now "loaded" for the purposes of the route guard. A permanent
       // false here would hang the guard's not-found branch forever.
       setServersLoaded(true);
     }
-  }, []);
+  }, [clearReconnectGrace]);
 
   // Set the pending server. An empty string clears it (`null`) — used by the
   // create flow's rollback path so a failed create never strands the waiting
@@ -1241,12 +1299,28 @@ export function SessionProvider({ children }: SessionProviderProps) {
       onConnectionChange: (connected) => {
         if (connected) {
           socketConnectedRef.current = true;
+          hasConnectedOnceRef.current = true;
           if (socketDisconnectTimerRef.current) {
             clearTimeout(socketDisconnectTimerRef.current);
             socketDisconnectTimerRef.current = null;
           }
           applyServerConnected();
+          if (sawDisconnectRef.current) {
+            sawDisconnectRef.current = false;
+            awaitingReconnectSnapshotRef.current = true;
+            clearReconnectTimers();
+            reconnectGraceTimerRef.current = setTimeout(() => {
+              clearReconnectGrace();
+            }, RECONNECT_ROUTE_GRACE_MS);
+            void eventRef.current.fetchServers();
+          }
         } else {
+          if (hasConnectedOnceRef.current) {
+            sawDisconnectRef.current = true;
+            awaitingReconnectSnapshotRef.current = false;
+            clearReconnectTimers();
+            setReconnecting(true);
+          }
           // 3s debounce before flipping dots gray (parity with the old
           // per-server / dedicated-stream onerror debounce).
           if (!socketDisconnectTimerRef.current) {
@@ -1270,6 +1344,10 @@ export function SessionProvider({ children }: SessionProviderProps) {
         clearTimeout(socketDisconnectTimerRef.current);
         socketDisconnectTimerRef.current = null;
       }
+      clearReconnectTimers();
+      hasConnectedOnceRef.current = false;
+      sawDisconnectRef.current = false;
+      awaitingReconnectSnapshotRef.current = false;
       socket.close();
       socketRef.current = null;
       // Reset the subscription guard refs so a remount re-subscribes on the NEW
@@ -1288,7 +1366,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       subscribedServersRef.current.clear();
       ackedServersRef.current.clear();
     };
-  }, [updateSlice]);
+  }, [updateSlice, clearReconnectTimers, clearReconnectGrace]);
 
   // Diff the desired attach set against active server subscriptions. Newly
   // attached servers subscribe (seeding an empty slice for a stable initial
@@ -1401,6 +1479,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       servers,
       refreshServers: fetchServers,
       serversLoaded,
+      reconnecting,
       pendingServer,
       markServerPending,
       attachServer,
@@ -1434,6 +1513,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
       servers,
       fetchServers,
       serversLoaded,
+      reconnecting,
       pendingServer,
       markServerPending,
       attachServer,
@@ -1808,6 +1888,7 @@ export function StandaloneSessionContextProvider({
     servers: value.servers ?? [],
     refreshServers: value.refreshServers ?? (() => {}),
     serversLoaded: value.serversLoaded ?? false,
+    reconnecting: value.reconnecting ?? false,
     pendingServer: value.pendingServer ?? null,
     markServerPending: value.markServerPending ?? (() => {}),
     attachServer: value.attachServer ?? (() => {}),

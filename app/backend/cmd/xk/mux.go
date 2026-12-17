@@ -50,7 +50,8 @@ import (
 
 // The three rk mux help groups (docs/specs/agent-messaging.md § Surface and
 // naming): messaging (send, await), pane mechanics (capture, kill, process,
-// panes, sessions), server ops (new, adopt, reap, snapshot, init-conf, guard).
+// panes, sessions, inventory), server ops (new, adopt, reap, snapshot,
+// upgrade-tmux, init-conf, guard).
 const (
 	muxGroupMessaging = "messaging"
 	muxGroupMechanics = "mechanics"
@@ -81,7 +82,9 @@ func newMuxCmd() *cobra.Command {
 			"@rk_srv_managed, source the managed config, roll back the stamp when the " +
 			"reload fails). " +
 			"`reap` reaps leaked test tmux servers and stale sockets by prefix; " +
-			"`snapshot` inspects and restores layout snapshots; `init-conf` scaffolds " +
+			"`snapshot` inspects and restores layout snapshots; " +
+			"`upgrade-tmux` safely snapshots, restarts, and restores older tmux servers via a detached worker; " +
+			"`init-conf` scaffolds " +
 			"the default tmux.conf and tmux.d/ drop-in directory; `guard` fronts the " +
 			"real tmux binary, refusing a bare `kill-server` (no explicit -L/-S) — " +
 			"the verb the installed PATH shim execs.",
@@ -107,6 +110,7 @@ func newMuxCmd() *cobra.Command {
 	adoptCmd := newMuxAdoptCmd()
 	reapCmd := newReapCmd("reap", false)
 	snapshotCmd := newSnapshotCmd(false)
+	upgradeTmuxCmd := newMuxUpgradeTmuxCmd()
 	initConfCmd := newInitConfCmd("init-conf", false)
 	guardCmd := newTmuxGuardCmd("guard [tmux args...]")
 
@@ -120,13 +124,13 @@ func newMuxCmd() *cobra.Command {
 	for _, c := range []*cobra.Command{captureCmd, killCmd, processCmd, panesCmd, sessionsCmd, inventoryCmd} {
 		c.GroupID = muxGroupMechanics
 	}
-	for _, c := range []*cobra.Command{newCmd, adoptCmd, reapCmd, snapshotCmd, initConfCmd, guardCmd} {
+	for _, c := range []*cobra.Command{newCmd, adoptCmd, reapCmd, snapshotCmd, upgradeTmuxCmd, initConfCmd, guardCmd} {
 		c.GroupID = muxGroupServerOps
 	}
 	cmd.AddCommand(
 		sendCmd, awaitCmd,
 		captureCmd, killCmd, processCmd, panesCmd, sessionsCmd, inventoryCmd,
-		newCmd, adoptCmd, reapCmd, snapshotCmd, initConfCmd, guardCmd,
+		newCmd, adoptCmd, reapCmd, snapshotCmd, upgradeTmuxCmd, initConfCmd, guardCmd,
 	)
 	return cmd
 }

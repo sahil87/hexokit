@@ -1287,8 +1287,11 @@ function ServerWaiting({ serverName }: { serverName: string }) {
  *   - "view": the server exists in the list — render the server view;
  *   - "waiting": the server is absent but is the one the user just created
  *     (=== pendingServer) — render ServerWaiting;
- *   - "not-found": the server is absent, is NOT the pending one, AND the list
- *     has loaded — render ServerNotFound immediately;
+ *   - "view": the state socket is reconnecting (or within its bounded
+ *     post-reconnect grace window) — hold the current route through daemon
+ *     restarts instead of bouncing to `/` or flashing not-found;
+ *   - "not-found": the server is absent, is NOT the pending one, NOT
+ *     reconnecting, AND the list has loaded — render ServerNotFound immediately;
  *   - "view": otherwise (e.g. before the first fetch resolves) fall through to
  *     the server view / loading rather than flashing not-found.
  *  Gated on `serversLoaded`, NOT `servers.length > 0` (the latter was the bug:
@@ -1298,9 +1301,11 @@ export function resolveServerView(
   servers: ServerInfo[],
   pendingServer: string | null,
   serversLoaded: boolean,
+  reconnecting = false,
 ): "view" | "waiting" | "not-found" {
   if (servers.some((s) => s.name === server)) return "view";
   if (server === pendingServer) return "waiting";
+  if (reconnecting) return "view";
   if (serversLoaded) return "not-found";
   return "view";
 }
@@ -1456,6 +1461,7 @@ function AppShell() {
   const isConnected = ctx.isConnectedByServer.get(server) ?? false;
   const servers = ctx.servers;
   const serversLoaded = ctx.serversLoaded;
+  const reconnecting = ctx.reconnecting;
   const pendingServer = ctx.pendingServer;
   const sessions = useMergedSessions(rawSessions, server);
   const { sidebarOpen, fixedWidth, composeStripEnabled, scrollLocked } = useChromeState();
@@ -3163,7 +3169,7 @@ function AppShell() {
       siblingSessions,
       rawWindowExists: rawWindowIds.has(windowParam),
       optimisticallyKilled: windowKilled || groupKilled,
-      isConnected,
+      isConnected: isConnected && !reconnecting,
     });
     if (!target) return;
     if (target.to === "window") {
@@ -3178,7 +3184,7 @@ function AppShell() {
     } else {
       navigate({ to: "/$server", params: { server }, search: validateAppLayoutSearch, hash: true, replace: true });
     }
-  }, [windowParam, sessions, rawWindowIds, killed, realSessionName, windowKilled, isConnected, navigate, server, popoutPosture]);
+  }, [windowParam, sessions, rawWindowIds, killed, realSessionName, windowKilled, isConnected, reconnecting, navigate, server, popoutPosture]);
 
   // Active window sync (truth = tmux). The SSE-derived `activeWindow`
   // drives the sidebar selection (see `WindowRow.isSelected`) and the URL
@@ -7305,9 +7311,10 @@ function AppShell() {
   // state) from a genuinely-unknown one (not found), keyed on `serversLoaded`
   // (NOT `servers.length > 0`, which fired not-found prematurely when the user
   // already had servers and the post-create refresh hadn't landed yet).
-  const serverView = resolveServerView(server, servers, pendingServer, serversLoaded);
+  const serverView = resolveServerView(server, servers, pendingServer, serversLoaded, reconnecting);
   const exitedExternally =
     !popoutPosture &&
+    !reconnecting &&
     serverView === "not-found" &&
     wasLiveServerRef.current === server;
   // The guard below replaces the whole surface without changing the route, so
