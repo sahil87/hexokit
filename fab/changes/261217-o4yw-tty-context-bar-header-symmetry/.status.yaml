@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,25 +33,26 @@ stage_metrics:
     apply: {started_at: "2026-12-17T03:42:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T03:47:58Z", first_started_at: "2026-12-17T03:42:02Z", active_s: 356}
     review: {started_at: "2026-12-17T03:47:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T03:54:23Z", first_started_at: "2026-12-17T03:47:58Z", active_s: 385}
     hydrate: {started_at: "2026-12-17T03:54:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T03:55:34Z", first_started_at: "2026-12-17T03:54:23Z", active_s: 71}
-    ship: {started_at: "2026-12-17T03:55:34Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T03:55:34Z"}
-prs: []
+    ship: {started_at: "2026-12-17T03:55:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T03:59:27Z", first_started_at: "2026-12-17T03:55:34Z", active_s: 233}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1459
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 656
-    deleted: 50
-    net: 606
+    added: 668
+    deleted: 60
+    net: 608
     excluding:
-        added: 346
+        added: 344
         deleted: 50
-        net: 296
+        net: 294
     tests:
         added: 26
         deleted: 12
         net: 14
-    computed_at: "2026-12-17T03:55:34Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-17T03:59:27Z"
+    computed_at_stage: ship
 summary: Restore inline context bar, token ratio, and effort symmetry on solo Row 2 and split TTY tile headers
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T03:55:34Z
+last_updated: 2026-12-17T03:59:27Z
