@@ -143,42 +143,46 @@ Inside `runUpdatePostSwap` (`app/backend/cmd/xk/upgrade.go`), after re-pointing 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `selfpath.ResolveShll()` resolves `LookPath("shll")` → `$SHLL_HOME/bin/shll` → `${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/shll`, checking executable non-dir status via `os.Stat`, and wraps `exec.ErrNotFound` on total miss
-- [ ] A-002 R2: `selfpath.ResolveRestartHexokit(currentExe)` returns `StableFor(currentExe)` for live non-deleted executables when live, otherwise falls back through `$SHLL_HOME/bin/hexokit` → `${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/hexokit` → `LookPath("hexokit")` (falling back to live `currentExe` if only `StableFor` is missing), and wraps `exec.ErrNotFound` on total miss
-- [ ] A-003 R3: `updatecheck.defaultCheck`, `api/update.go` (`lookShllFn`), and `cmd/xk/upgrade.go` (`defaultLookShllForUpdate`) use `selfpath.ResolveShll` (with `defaultLookShllForUpdate` retaining its `<shllRoot>/bin/shll` sibling check)
-- [ ] A-004 R4: `api/restart.go` (`handleRestart`) resolves its restart binary through `resolveRestartHexokitFn` (defaulting to `selfpath.ResolveRestartHexokit`) and responds `502` on resolution failure
-- [ ] A-005 R5: `daemon.RunJob` validates `argv[0]` before spawning tmux windows/sessions (with the single-element shell-command carve-out for `codeserver.go`/`openaimcp.go`) and returns an error on missing/non-executable `argv[0]`
-- [ ] A-006 R6: `daemon.RunJob` returns `(target, false, err)` when `set-option ... remain-on-exit on` fails with a vanished window/session error, while keeping non-liveness option errors warn-only
-- [ ] A-007 R7: `runUpdatePostSwap` queries `autostartBackendFn().Status` under a 15 s timeout and calls `On(Now: false, NonInteractive: true)` only when `st.IsActive() && st.Stale`, logging `Refreshed daemon autostart registration.` on success and warning non-fatally on error
+- [x] A-001 R1: `selfpath.ResolveShll()` resolves `LookPath("shll")` → `$SHLL_HOME/bin/shll` → `${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/shll`, checking executable non-dir status via `os.Stat`, and wraps `exec.ErrNotFound` on total miss
+- [x] A-002 R2: `selfpath.ResolveRestartHexokit(currentExe)` returns `StableFor(currentExe)` for live non-deleted executables when live, otherwise falls back through `$SHLL_HOME/bin/hexokit` → `${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/hexokit` → `LookPath("hexokit")` (falling back to live `currentExe` if only `StableFor` is missing), and wraps `exec.ErrNotFound` on total miss
+- [x] A-003 R3: `updatecheck.defaultCheck`, `api/update.go` (`lookShllFn`), and `cmd/xk/upgrade.go` (`defaultLookShllForUpdate`) use `selfpath.ResolveShll` (with `defaultLookShllForUpdate` retaining its `<shllRoot>/bin/shll` sibling check)
+- [x] A-004 R4: `api/restart.go` (`handleRestart`) resolves its restart binary through `resolveRestartHexokitFn` (defaulting to `selfpath.ResolveRestartHexokit`) and responds `502` on resolution failure
+- [x] A-005 R5: `daemon.RunJob` validates `argv[0]` before spawning tmux windows/sessions (with the single-element shell-command carve-out for `codeserver.go`/`openaimcp.go`) and returns an error on missing/non-executable `argv[0]`
+- [x] A-006 R6: `daemon.RunJob` returns `(target, false, err)` when `set-option ... remain-on-exit on` fails with a vanished window/session error, while keeping non-liveness option errors warn-only
+- [x] A-007 R7: `runUpdatePostSwap` queries `autostartBackendFn().Status` under a 15 s timeout and calls `On(Now: false, NonInteractive: true)` only when `st.IsActive() && st.Stale`, logging `Refreshed daemon autostart registration.` on success and warning non-fatally on error
 
 ### Behavioral Correctness
 
-- [ ] A-008 R4: `POST /api/restart` recovers automatically to `~/.local/share/shll/bin/hexokit` when `resolveSelfPathFn` returns a deleted Homebrew Cellar path, and returns `502` when `RunJob` fails due to a missing binary or vanished window
-- [ ] A-009 R3: `updatecheck.defaultCheck` finds `shll` via `$SHLL_HOME` / `$XDG_DATA_HOME` fallback when `PATH` has no `shll` and preserves `"shll not found on PATH"` in its missing-binary error
+- [x] A-008 R4: `POST /api/restart` recovers automatically to `~/.local/share/shll/bin/hexokit` when `resolveSelfPathFn` returns a deleted Homebrew Cellar path, and returns `502` when `RunJob` fails due to a missing binary or vanished window
+- [x] A-009 R3: `updatecheck.defaultCheck` finds `shll` via `$SHLL_HOME` / `$XDG_DATA_HOME` fallback when `PATH` has no `shll` and preserves `"shll not found on PATH"` in its missing-binary error
 
 ### Scenario Coverage
 
-- [ ] A-010 R1: Unit tests in `app/backend/internal/selfpath/selfpath_test.go` exercise every rung and skip condition (directory, non-executable file) of `ResolveShll` and `ResolveRestartHexokit` (including `" (deleted)"` suffix and vanished Cellar keg)
-- [ ] A-011 R5: Unit and scratch-socket tests in `app/backend/internal/daemon/jobs_test.go` cover missing/non-executable `argv[0]`, single-element shell chain acceptance, vanished-window `remain-on-exit` failure, and non-liveness warn-only preservation
-- [ ] A-012 R7: Unit tests in `app/backend/cmd/xk/upgrade_test.go` cover stale active autostart refresh (Linux and macOS active states), inactive/non-stale skip, and non-fatal `Status`/`On` error handling without touching the host's real service manager
+- [x] A-010 R1: Unit tests in `app/backend/internal/selfpath/selfpath_test.go` exercise every rung and skip condition (directory, non-executable file) of `ResolveShll` and `ResolveRestartHexokit` (including `" (deleted)"` suffix and vanished Cellar keg)
+- [x] A-011 R5: Unit and scratch-socket tests in `app/backend/internal/daemon/jobs_test.go` cover missing/non-executable `argv[0]`, single-element shell chain acceptance, vanished-window `remain-on-exit` failure, and non-liveness warn-only preservation
+- [x] A-012 R7: Unit tests in `app/backend/cmd/xk/upgrade_test.go` cover stale active autostart refresh (Linux and macOS active states), inactive/non-stale skip, and non-fatal `Status`/`On` error handling without touching the host's real service manager
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R2: `ResolveRestartHexokit` handles `" (deleted)"` suffixes, dangling `StableFor` symlinks when `currentExe` is still live, and directories/non-executable files in fallback locations without false positives
-- [ ] A-014 R7: `runUpdatePostSwap` skips silently when `autostartBackendFn()` reports an unsupported platform and never leaks host service-manager calls in existing `TestUpdate_PostSwap_*` tests
+- [x] A-013 R2: `ResolveRestartHexokit` handles `" (deleted)"` suffixes, dangling `StableFor` symlinks when `currentExe` is still live, and directories/non-executable files in fallback locations without false positives
+- [x] A-014 R7: `runUpdatePostSwap` skips silently when `autostartBackendFn()` reports an unsupported platform and never leaks host service-manager calls in existing `TestUpdate_PostSwap_*` tests
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New helpers, seams, and tests follow existing package conventions (`selfpath`, `updatecheck`, `api`, `daemon`, `cmd/xk`) and stay strictly within H1's disjoint file ownership
-- [ ] A-016 No unnecessary duplication: Shared `isExecutableFile` / `shllBinCandidates` helpers avoid duplicated `SHLL_HOME` / XDG path logic in `selfpath`, and `upgrade.go` reuses `autostartBackendFn` from `daemon_autostart.go`
-- [ ] A-017 Go subprocess and timeout discipline: No shell strings in `exec.CommandContext`; `refreshStaleAutostart` bounds its context with a 15 s timeout (`autostartRefreshTimeout`)
-- [ ] A-018 Lint and race-free test suite: `just lint` and `just test-backend-race` pass with zero failures
+- [x] A-015 Pattern consistency: New helpers, seams, and tests follow existing package conventions (`selfpath`, `updatecheck`, `api`, `daemon`, `cmd/xk`) and stay strictly within H1's disjoint file ownership
+- [x] A-016 No unnecessary duplication: Shared `isExecutableFile` / `shllBinCandidates` helpers avoid duplicated `SHLL_HOME` / XDG path logic in `selfpath`, and `upgrade.go` reuses `autostartBackendFn` from `daemon_autostart.go`
+- [x] A-017 Go subprocess and timeout discipline: No shell strings in `exec.CommandContext`; `refreshStaleAutostart` bounds its context with a 15 s timeout (`autostartRefreshTimeout`)
+- [x] A-018 Lint and race-free test suite: `just lint` and `just test-backend-race` pass with zero failures
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
