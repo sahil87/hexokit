@@ -239,8 +239,10 @@ func TestParsePanesBySession_NoLinkedWindowDuplication(t *testing.T) {
 	}
 }
 
-// startIsolatedCmdPipeServer starts a throwaway rk-test-* tmux server and
-// registers t.Cleanup teardown. Skips when tmux is not installed.
+// startIsolatedCmdPipeServer starts a throwaway rk-test-* tmux server with
+// `-f /dev/null` and a silent `sleep 60` pane (avoiding ambient ~/.tmux.conf
+// and interactive $SHELL startup noise) and registers t.Cleanup teardown.
+// Skips when tmux is not installed.
 func startIsolatedCmdPipeServer(t *testing.T, role string) string {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -249,13 +251,60 @@ func startIsolatedCmdPipeServer(t *testing.T, role string) string {
 	sock := testSocketName(role)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := Run(ctx, append(serverArgs(sock), "new-session", "-d", "-s", "alpha", "-n", "win0"), RunOpts{}); err != nil {
+	if err := Run(ctx, append(serverArgs(sock), "-f", "/dev/null", "new-session", "-d", "-s", "alpha", "-n", "win0", "sleep", "60"), RunOpts{}); err != nil {
 		t.Fatalf("new-session on %s: %v", sock, err)
 	}
 	t.Cleanup(func() {
 		_ = KillServer(sock)
 	})
 	return sock
+}
+
+// waitForPanesCommand polls until all expected sessions, windows, and panes
+// report cmd so the post-fork / pre-exec "tmux" -> cmd transition cannot race
+// baseline capture against subsequent queries.
+func waitForPanesCommand(t *testing.T, ctx context.Context, sock string, wantWinCounts map[string]int, linkedWindowName string, wantLinkedPanes int, cmd string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var last map[string][]WindowInfo
+	var lastErr error
+	for {
+		last, lastErr = ListAllWindowsAndPanes(ctx, sock)
+		if lastErr == nil && panesCommandSettled(last, wantWinCounts, linkedWindowName, wantLinkedPanes, cmd) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("panes did not settle to %q within deadline (err=%v, last=%+v)", cmd, lastErr, last)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("context canceled waiting for panes to settle to %q: %v (last=%+v)", cmd, ctx.Err(), last)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func panesCommandSettled(all map[string][]WindowInfo, wantWinCounts map[string]int, linkedWindowName string, wantLinkedPanes int, cmd string) bool {
+	for sess, wantWins := range wantWinCounts {
+		ws := all[sess]
+		if len(ws) != wantWins {
+			return false
+		}
+		for _, w := range ws {
+			if w.PaneCommand != cmd || len(w.Panes) == 0 {
+				return false
+			}
+			if w.Name == linkedWindowName && len(w.Panes) != wantLinkedPanes {
+				return false
+			}
+			for _, p := range w.Panes {
+				if p.Command != cmd {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func TestListAllWindowsAndPanes_Equivalence(t *testing.T) {
@@ -265,12 +314,15 @@ func TestListAllWindowsAndPanes_Equivalence(t *testing.T) {
 
 	// Create additional windows, split panes, options, a second session, and a
 	// linked window across sessions to exercise linked-window pane deduplication.
+	// Use explicit `sleep 60` panes so shell rc startup never churns
+	// pane_current_command, advances window_activity, or stalls tmux 3.8's
+	// FORMAT_TIME_LIMIT during /proc/<pgrp>/cmdline reads.
 	cmds := [][]string{
-		{"new-window", "-d", "-t", "=alpha:", "-n", "win1"},
-		{"split-window", "-d", "-t", "=alpha:=win0"},
-		{"new-session", "-d", "-s", "beta", "-n", "b0"},
-		{"new-window", "-d", "-t", "=beta:", "-n", "b1"},
-		{"new-session", "-d", "-s", "_rk-pin-test", "-n", "pin-placeholder"},
+		{"new-window", "-d", "-t", "=alpha:", "-n", "win1", "sleep", "60"},
+		{"split-window", "-d", "-t", "=alpha:=win0", "sleep", "60"},
+		{"new-session", "-d", "-s", "beta", "-n", "b0", "sleep", "60"},
+		{"new-window", "-d", "-t", "=beta:", "-n", "b1", "sleep", "60"},
+		{"new-session", "-d", "-s", "_rk-pin-test", "-n", "pin-placeholder", "sleep", "60"},
 		{"link-window", "-s", "=alpha:=win0", "-t", "=_rk-pin-test:"},
 	}
 	for _, c := range cmds {
@@ -278,6 +330,12 @@ func TestListAllWindowsAndPanes_Equivalence(t *testing.T) {
 			t.Fatalf("setup %v: %v", c, err)
 		}
 	}
+
+	waitForPanesCommand(t, ctx, sock, map[string]int{
+		"alpha":        2,
+		"beta":         2,
+		"_rk-pin-test": 2,
+	}, "win0", 2, "sleep")
 
 	// Set a window option on alpha:win0 so option parsing is covered too.
 	alphaWins, err := ListWindows(ctx, "alpha", sock)
