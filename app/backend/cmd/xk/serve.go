@@ -428,7 +428,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 		// whole boot sequence counts toward uptime.
 		started := time.Now().Unix()
 
-		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
 		allowBackgroundActuation := managedPollingEnabled()
 		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg, allowBackgroundActuation)
 		// Settings > Agents > Refresh models also reloads the agent-CLI facts.
@@ -464,7 +463,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 		apiServer.SetUpdateChecker(updateChecker)
 
 		// Daemon-side async ChatStats stamper: observes agent lifecycle
-		// transitions from the SSE hub, queries gig chat stats over the warm
+		// transitions from the SSE hub (and instantaneously from sahil87/tmux
+		// %option-changed notifications), queries gig chat stats over the warm
 		// stdioexec pool, stamps @rk_pane_context_usage over tmux -C, and wakes
 		// the server's SSE stream on completion.
 		chatStatsWorker := daemon.NewChatStatsWorker(ctx, daemon.ChatStatsConfig{
@@ -472,6 +472,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 		})
 		defer chatStatsWorker.Close()
 		apiServer.SetChatStatsObserver(chatStatsWorker)
+
+		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactoryWithOptions(api.HubSinkOptions{
+			OnWakeSSE:       apiServer.WakeSSE,
+			OnChatStatsPane: chatStatsWorker.NotifyPane,
+		}))
 
 		if err := telemetry.RemoveLegacyState(); err != nil {
 			logger.Debug("telemetry: remove the retired install state", "error", err)

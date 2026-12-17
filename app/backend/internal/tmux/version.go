@@ -23,13 +23,14 @@ const (
 	FloorString = "3.8"
 )
 
-// versionTokenPattern matches a release version token: `3.2a`, `3.4` — a
-// major.minor pair with an optional letter suffix. Anything else (`next-3.7`,
+// versionTokenPattern matches a release version token: `3.2a`, `3.4`, or the
+// custom sahil87/tmux suffix `3.8a-hk1` — a major.minor pair with an optional
+// letter suffix and optional `-hk<N>` fork stamp. Anything else (`next-3.7`,
 // `3.2a-3ubuntu1`, vendor formats) does not match and reads as unknown. The
 // single grammar behind both entry shapes: `tmux -V` client output (prefix
 // stripped by ParseVersion) and the bare `#{version}` format variable
 // (parseVersionToken directly, via ServerVersion).
-var versionTokenPattern = regexp.MustCompile(`^(\d+)\.(\d+)[a-z]*$`)
+var versionTokenPattern = regexp.MustCompile(`^(\d+)\.(\d+)[a-z]*(?:-hk\d+)?$`)
 
 // Version is a parsed tmux release version.
 type Version struct {

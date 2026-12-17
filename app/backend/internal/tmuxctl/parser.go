@@ -88,6 +88,16 @@ type LayoutChangeEvent struct {
 	WindowID string
 }
 
+// OptionChangedEvent is emitted by sahil87/tmux (when attached with
+// `-f option-notify`) whenever a user option (`@*`) is set or unset:
+// `%option-changed <scope> <target> <name>`, where scope is server (-),
+// session ($id), window (@id), or pane (%id).
+type OptionChangedEvent struct {
+	Scope  string
+	Target string
+	Name   string
+}
+
 // UnknownEvent is the typed fallback for any `%`-prefixed notification not
 // recognised by ParseLine. The raw line is preserved for diagnostic logging.
 type UnknownEvent struct {
@@ -117,6 +127,7 @@ func (SessionsChangedEvent) isEvent()       {}
 func (SessionRenamedEvent) isEvent()        {}
 func (UnlinkedWindowEvent) isEvent()        {}
 func (LayoutChangeEvent) isEvent()          {}
+func (OptionChangedEvent) isEvent()         {}
 func (UnknownEvent) isEvent()               {}
 func (MalformedEvent) isEvent()             {}
 func (IgnoredEvent) isEvent()               {}
@@ -235,6 +246,12 @@ func ParseLine(line string) Event {
 			wid = rest[:i]
 		}
 		return LayoutChangeEvent{WindowID: wid}
+	case "option-changed":
+		scope, target, optName, ok := splitThree(rest)
+		if !ok {
+			return MalformedEvent{Raw: line}
+		}
+		return OptionChangedEvent{Scope: scope, Target: target, Name: optName}
 	case "output":
 		// `%output <pane-id> <value>` is the normal pane-output stream in
 		// control mode and is not relevant for subscription. Drop silently.

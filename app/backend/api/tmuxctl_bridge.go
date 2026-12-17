@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"hexokit/internal/sessions"
 	"hexokit/internal/tmux"
@@ -16,6 +17,17 @@ func NewSupervisorSubscriber(sup *tmuxctl.Supervisor) WindowChangeSubscriber {
 	return newSupervisorSubscriber(sup)
 }
 
+// HubSinkOptions carries optional non-blocking callbacks wired into each
+// per-socket hubSink built by NewHubSinkFactoryWithOptions.
+type HubSinkOptions struct {
+	// OnWakeSSE wakes the SSE hub for server immediately on @rk_* option
+	// changes.
+	OnWakeSSE func(server string)
+	// OnChatStatsPane notifies the daemon's async ChatStats worker immediately
+	// when a pane's @rk_pane_agent_state or @rk_pane_step_start option changes.
+	OnChatStatsPane func(server, paneID string)
+}
+
 // NewHubSinkFactory returns the per-socket SinkFactory the Supervisor uses to
 // build one tracker-bound EventSink per Client. Each sink records active-window
 // state into the supplied per-socket ActiveWindowTracker (via the
@@ -23,14 +35,24 @@ func NewSupervisorSubscriber(sup *tmuxctl.Supervisor) WindowChangeSubscriber {
 // %sessions-changed, and re-seeds Tier 1 on (re)connect. The generation-counter
 // path (which actually wakes the SSE poll loop) is preserved — the Client bumps
 // it in dispatch after the sink callback returns, so tracking is purely
-// additive. Production callers pass this to tmuxctl.NewSupervisor.
+// additive.
 func NewHubSinkFactory() tmuxctl.SinkFactory {
+	return NewHubSinkFactoryWithOptions(HubSinkOptions{})
+}
+
+// NewHubSinkFactoryWithOptions returns a SinkFactory like NewHubSinkFactory
+// with additional option-change callbacks for instant SSE wakes and instant
+// async ChatStats triggers. Production callers (`xk serve`) pass this to
+// tmuxctl.NewSupervisor.
+func NewHubSinkFactoryWithOptions(opts HubSinkOptions) tmuxctl.SinkFactory {
 	return func(server string, tracker *tmuxctl.ActiveWindowTracker) tmuxctl.EventSink {
 		return &hubSink{
 			server:            server,
 			tracker:           tracker,
 			listSessionGroups: tmux.ListSessionGroups,
 			listActiveByGroup: tmux.ListActiveWindowsByGroup,
+			onWakeSSE:         opts.OnWakeSSE,
+			onChatStatsPane:   opts.OnChatStatsPane,
 		}
 	}
 }
@@ -117,6 +139,10 @@ type hubSink struct {
 	// helpers in NewHubSinkFactory; tests stub them to avoid spawning tmux).
 	listSessionGroups func(ctx context.Context, server string) (map[string]string, error)
 	listActiveByGroup func(ctx context.Context, server string) (map[string]string, error)
+
+	// Non-blocking option-change dispatch callbacks (nil-safe).
+	onWakeSSE       func(server string)
+	onChatStatsPane func(server, paneID string)
 }
 
 // OnSessionWindowChanged records windowID as the active window for the session
@@ -150,6 +176,25 @@ func (h *hubSink) OnSessionsChanged() {
 }
 
 func (h *hubSink) OnLayoutChange(string) {}
+
+// OnOptionChanged reacts to sahil87/tmux `%option-changed` notifications
+// non-blockingly: any `@rk_*` option wakes the SSE hub immediately, and pane-
+// scoped `@rk_pane_agent_state` or `@rk_pane_step_start` writes trigger the
+// daemon's async ChatStats worker immediately for (server, paneID).
+func (h *hubSink) OnOptionChanged(scope, target, name string) {
+	if !strings.HasPrefix(name, "@rk_") {
+		return
+	}
+	if h.onWakeSSE != nil {
+		h.onWakeSSE(h.server)
+	}
+	if scope == "pane" && target != "" && (name == tmux.AgentStateOption || name == tmux.PaneStepStartOption) {
+		if h.onChatStatsPane != nil {
+			h.onChatStatsPane(h.server, target)
+		}
+	}
+}
+
 func (h *hubSink) OnConnectionLost()     {}
 
 // OnConnectionEstablished re-seeds the tracker on initial attach and every

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // testSocketName builds a unified test socket name: rk-test-<role>-<pid>-<ns>.
@@ -479,4 +480,84 @@ func TestIntegration_ProductionDial_BridgeWritableSendKeys(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("typed probe never appeared in capture-pane within 5s")
+}
+
+// TestIntegration_TmuxCustomCapabilities_OptionChangedLatency verifies live
+// sahil87/tmux custom capabilities end-to-end: anchor-free plain-pipe attach
+// (zero _rk-ctl created) and sub-50ms %option-changed delivery on external
+// set-option -p. Auto-skips cleanly when the resolved tmux lacks
+// #{hexokit_features}.
+func TestIntegration_TmuxCustomCapabilities_OptionChangedLatency(t *testing.T) {
+	feats := tmux.ProbeFeatures(context.Background())
+	if !feats.OptionNotify || !feats.NoTarget || !feats.NoPTY {
+		t.Skipf("tmux lacks custom hexokit_features (%+v) — skipping custom-capabilities integration test", feats)
+	}
+
+	socket := testSocketName("tmuxctl-hk")
+	bin := tmux.Binary()
+	_ = exec.Command(bin, "-L", socket, "kill-server").Run()
+
+	if out, err := exec.Command(bin, "-L", socket, "new-session", "-d", "-s", "main").CombinedOutput(); err != nil {
+		t.Fatalf("new-session: %v\n%s", err, string(out))
+	}
+	t.Cleanup(func() {
+		_ = exec.Command(bin, "-L", socket, "kill-server").Run()
+	})
+
+	paneOut, err := exec.Command(bin, "-L", socket, "list-panes", "-t", "=main", "-F", "#{pane_id}").Output()
+	if err != nil {
+		t.Fatalf("list-panes: %v", err)
+	}
+	paneID := strings.SplitN(strings.TrimSpace(string(paneOut)), "\n", 2)[0]
+	if paneID == "" {
+		t.Fatal("no pane id resolved for session main")
+	}
+
+	sink := &recordingSink{}
+	c, err := Open(context.Background(), socket, sink)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer c.Close()
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return sink.established >= 1
+	}, "did not see OnConnectionEstablished within 2s")
+
+	if hasSession(t, socket, tmux.ControlAnchorSessionName) {
+		t.Fatalf("anchor session %s was created despite no-target support", tmux.ControlAnchorSessionName)
+	}
+
+	prev := c.Generation()
+	start := time.Now()
+	if out, err := exec.Command(bin, "-L", socket, "set-option", "-p", "-t", paneID, tmux.AgentStateOption, "idle:1700000000:1234").CombinedOutput(); err != nil {
+		t.Fatalf("set-option: %v\n%s", err, string(out))
+	}
+
+	select {
+	case <-c.Wait(prev):
+		elapsed := time.Since(start)
+		t.Logf("%%option-changed notification arrived in %v", elapsed)
+		if elapsed > 50*time.Millisecond {
+			t.Errorf("%%option-changed took %v, want < 50ms", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("never observed %%option-changed notification within 2s")
+	}
+
+	wantEv := OptionChangedEvent{Scope: "pane", Target: paneID, Name: tmux.AgentStateOption}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	found := false
+	for _, ev := range sink.optionChanged {
+		if ev == wantEv {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("sink.optionChanged = %+v, want entry %+v", sink.optionChanged, wantEv)
+	}
 }

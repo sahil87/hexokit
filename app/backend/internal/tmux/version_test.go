@@ -22,6 +22,7 @@ func TestParseVersion(t *testing.T) {
 		// Exactly 3.8 (and 3.8a) is NOT below the floor — >= comparison.
 		{"tmux 3.8", true, 3, 8, "3.8", false},
 		{"tmux 3.8a", true, 3, 8, "3.8a", false},
+		{"tmux 3.8a-hk1", true, 3, 8, "3.8a-hk1", false},
 		{"tmux 3.9", true, 3, 9, "3.9", false},
 		{"tmux 4.0", true, 4, 0, "4.0", false},
 		{"tmux 2.9a", true, 2, 9, "2.9a", true},
@@ -65,6 +66,7 @@ func TestParseVersionToken(t *testing.T) {
 		wantRaw   string
 	}{
 		{"release with suffix", "3.2a", true, 3, 2, "3.2a"},
+		{"hexokit fork stamp", "3.8a-hk1", true, 3, 8, "3.8a-hk1"},
 		{"plain release", "3.4", true, 3, 4, "3.4"},
 		{"major bump", "4.0", true, 4, 0, "4.0"},
 		{"trailing newline", "3.4\n", true, 3, 4, "3.4"},

@@ -62,20 +62,27 @@ func runOutput(ctx context.Context, args []string, opts RunOpts) ([]byte, error)
 	return out, nil
 }
 
+// ScrubClientEnv returns os.Environ() minus TMUX and TMUX_PANE so child tmux
+// commands cannot attribute work to an unrelated pane on the target server.
+func ScrubClientEnv() []string {
+	parentEnv := os.Environ()
+	env := make([]string, 0, len(parentEnv))
+	for _, entry := range parentEnv {
+		name, _, _ := strings.Cut(entry, "=")
+		if name != "TMUX" && name != "TMUX_PANE" {
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
 // newRunCmd builds the exec.Cmd shared by Run/RunOutput, applying the
 // RunOpts inheritance semantics and resolving the real tmux binary (skipping
 // the rk tmux-guard shim).
 func newRunCmd(ctx context.Context, args []string, opts RunOpts) *exec.Cmd {
 	env := opts.Env
 	if env == nil {
-		parentEnv := os.Environ()
-		env = make([]string, 0, len(parentEnv))
-		for _, entry := range parentEnv {
-			name, _, _ := strings.Cut(entry, "=")
-			if name != "TMUX" && name != "TMUX_PANE" {
-				env = append(env, entry)
-			}
-		}
+		env = ScrubClientEnv()
 	}
 	cmd := exec.CommandContext(ctx, ResolveBinary(opts.Env), args...)
 	cmd.Env = env

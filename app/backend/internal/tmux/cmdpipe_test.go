@@ -527,7 +527,7 @@ func TestListAllWindowsAndPanes_DelimiterAndPaneDegradation(t *testing.T) {
 		pool := newCmdPipePool()
 		pool.enable()
 		pool.probeFn = func(context.Context, string) (string, error) { return "boot", nil }
-		pool.spawnFn = func(_, _ string) (*cmdPipe, error) {
+		pool.spawnFn = func(_, _ string, _ Features) (*cmdPipe, error) {
 			inR, inW, err := os.Pipe()
 			if err != nil {
 				return nil, err
@@ -628,9 +628,9 @@ func TestCmdPipe_ConcurrentRaceAndSinglePipe(t *testing.T) {
 
 	var spawns atomic.Int32
 	origSpawn := pool.spawnFn
-	pool.spawnFn = func(server, bootstrap string) (*cmdPipe, error) {
+	pool.spawnFn = func(server, bootstrap string, feats Features) (*cmdPipe, error) {
 		spawns.Add(1)
-		return origSpawn(server, bootstrap)
+		return origSpawn(server, bootstrap, feats)
 	}
 
 	const workers = 16
@@ -673,7 +673,7 @@ func TestCmdPipe_TimeoutKillsAndRecovers(t *testing.T) {
 
 	var wedgedPID atomic.Int32
 	var callNum atomic.Int32
-	pool.spawnFn = func(server, bootstrap string) (*cmdPipe, error) {
+	pool.spawnFn = func(server, bootstrap string, feats Features) (*cmdPipe, error) {
 		if callNum.Add(1) == 1 {
 			// Spawn a direct `sleep` child (no shell) with a pre-filled initial
 			// attach block ahead of stdoutR so attach drains immediately and the
@@ -714,7 +714,7 @@ func TestCmdPipe_TimeoutKillsAndRecovers(t *testing.T) {
 				exited:  exited,
 			}, nil
 		}
-		return spawnCmdPipe(server, bootstrap)
+		return spawnCmdPipe(server, bootstrap, feats)
 	}
 
 	// Call 1: hits wedged pipe and times out.
@@ -859,4 +859,63 @@ func BenchmarkFetchSessions_SubprocessVsGlobalCmdPipe(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestCmdPipe_NoTargetFlagsAndZeroSessionAttach(t *testing.T) {
+	if got := cmdPipeClientFlags(Features{}); got != "ignore-size,no-output" {
+		t.Errorf("stock flags = %q, want ignore-size,no-output", got)
+	}
+	if got := cmdPipeClientFlags(Features{NoTarget: true}); got != "ignore-size,no-target,no-output" {
+		t.Errorf("no-target flags = %q, want ignore-size,no-target,no-output", got)
+	}
+
+	gotStock := cmdPipeAttachArgs("runkit", "main", Features{})
+	wantStock := []string{"-L", "runkit", "-C", "attach-session", "-t", "=main", "-f", "ignore-size,no-output"}
+	if !reflect.DeepEqual(gotStock, wantStock) {
+		t.Errorf("stock attach args = %v, want %v", gotStock, wantStock)
+	}
+
+	gotZero := cmdPipeAttachArgs("runkit", "", Features{NoTarget: true})
+	wantZero := []string{"-L", "runkit", "-C", "attach-session", "-f", "ignore-size,no-target,no-output"}
+	if !reflect.DeepEqual(gotZero, wantZero) {
+		t.Errorf("zero-session no-target attach args = %v, want %v", gotZero, wantZero)
+	}
+
+	// Stock tmux declines errNoSessions (falls back to subprocess).
+	stockPool := newCmdPipePool()
+	stockPool.enable()
+	stockPool.serverFeaturesFn = func(context.Context, string) Features { return Features{} }
+	stockPool.probeFn = func(context.Context, string) (string, error) { return "", errNoSessions }
+	spawned := false
+	stockPool.spawnFn = func(_, _ string, _ Features) (*cmdPipe, error) {
+		spawned = true
+		return nil, errors.New("should not spawn")
+	}
+	if _, handled, err := stockPool.exec(context.Background(), "srv", []string{"list-sessions"}); handled || err != nil {
+		t.Fatalf("stock zero-session exec = (handled=%v, err=%v), want (false, nil)", handled, err)
+	}
+	if spawned {
+		t.Fatal("stock pool attempted spawn on zero-session server")
+	}
+
+	// With NoTarget, errNoSessions proceeds to spawn with empty bootstrap.
+	customPool := newCmdPipePool()
+	customPool.enable()
+	customPool.serverFeaturesFn = func(context.Context, string) Features { return Features{NoTarget: true} }
+	customPool.probeFn = func(context.Context, string) (string, error) { return "", errNoSessions }
+	var gotBootstrap string
+	var gotFeats Features
+	customPool.spawnFn = func(_ string, bootstrap string, feats Features) (*cmdPipe, error) {
+		spawned = true
+		gotBootstrap = bootstrap
+		gotFeats = feats
+		return nil, errors.New("fake spawn stop")
+	}
+	_, _, _ = customPool.exec(context.Background(), "srv", []string{"list-sessions"})
+	if !spawned {
+		t.Fatal("no-target pool did not attempt zero-session spawn")
+	}
+	if gotBootstrap != "" || !gotFeats.NoTarget {
+		t.Errorf("spawn args = (bootstrap=%q, feats=%+v), want (\"\", NoTarget=true)", gotBootstrap, gotFeats)
+	}
 }

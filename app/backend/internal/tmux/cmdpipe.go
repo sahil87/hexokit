@@ -27,6 +27,11 @@ var (
 	// fall back transparently to RunOutput.
 	errPipeUnavailable = errors.New("tmux command pipe unavailable")
 
+	// errNoSessions signals that list-sessions succeeded (server alive) but
+	// reported zero sessions. Stock tmux cannot attach-session without a
+	// target, whereas sahil87/tmux with no-target can attach target-free.
+	errNoSessions = errors.New("tmux server has no sessions")
+
 	// errPipeClosedBeforeBegin signals that an existing cached pipe ended
 	// (EOF / %exit / EPIPE) before tmux began executing the command, making a
 	// single subprocess fallback safe.
@@ -72,15 +77,17 @@ type cmdPipePool struct {
 	slots map[string]*cmdPipeSlot
 
 	// Test seams (default to production implementations).
-	probeFn func(ctx context.Context, server string) (string, error)
-	spawnFn func(server, bootstrap string) (*cmdPipe, error)
+	probeFn          func(ctx context.Context, server string) (string, error)
+	serverFeaturesFn func(ctx context.Context, server string) Features
+	spawnFn          func(server, bootstrap string, feats Features) (*cmdPipe, error)
 }
 
 func newCmdPipePool() *cmdPipePool {
 	return &cmdPipePool{
-		slots:   make(map[string]*cmdPipeSlot),
-		probeFn: probePipeBootstrap,
-		spawnFn: spawnCmdPipe,
+		slots:            make(map[string]*cmdPipeSlot),
+		probeFn:          probePipeBootstrap,
+		serverFeaturesFn: ServerFeatures,
+		spawnFn:          spawnCmdPipe,
 	}
 }
 
@@ -208,11 +215,18 @@ func (p *cmdPipePool) ensurePipe(ctx context.Context, slot *cmdPipeSlot) (*cmdPi
 	probeCtx, cancel := context.WithTimeout(ctx, cmdPipeProbeTimeout)
 	defer cancel()
 	bootstrap, err := p.probeFn(probeCtx, slot.server)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoSessions) {
 		return nil, errPipeUnavailable
 	}
+	feats := p.serverFeaturesFn(probeCtx, slot.server)
+	if errors.Is(err, errNoSessions) {
+		if !feats.NoTarget {
+			return nil, errPipeUnavailable
+		}
+		bootstrap = ""
+	}
 
-	pipe, err := p.spawnFn(slot.server, bootstrap)
+	pipe, err := p.spawnFn(slot.server, bootstrap, feats)
 	if err != nil {
 		return nil, errPipeUnavailable
 	}
@@ -398,16 +412,38 @@ func probePipeBootstrap(ctx context.Context, server string) (string, error) {
 		}
 	}
 	if first == "" {
-		return "", errPipeUnavailable
+		return "", errNoSessions
 	}
 	return first, nil
 }
 
+// cmdPipeClientFlags builds the `-f` client flag list for the persistent `-C`
+// command pipe. Always writable (`ignore-size`, never `-r`) and `no-output` to
+// avoid idle pane buffering; includes `no-target` on sahil87/tmux so the pipe
+// never interferes with recency-based target-client lookup and supports
+// anchor-free zero-session servers.
+func cmdPipeClientFlags(feats Features) string {
+	if feats.NoTarget {
+		return "ignore-size,no-target,no-output"
+	}
+	return "ignore-size,no-output"
+}
+
+// cmdPipeAttachArgs builds the tmux argv for spawnCmdPipe. When bootstrap is
+// empty (zero-session attach with no-target), omits `-t`.
+func cmdPipeAttachArgs(server, bootstrap string, feats Features) []string {
+	args := append(serverArgs(server), "-C", "attach-session")
+	if bootstrap != "" {
+		args = append(args, "-t", "="+bootstrap)
+	}
+	args = append(args, "-f", cmdPipeClientFlags(feats))
+	return args
+}
+
 // spawnCmdPipe launches a persistent `tmux -C` control-mode client attached to
-// bootstrap with `-f ignore-size,no-output` (writable — NEVER `-r` / read-only,
-// preserving the tmux >= 3.7 send-keys target-client invariant; `no-output` is
-// supported since tmux 3.2 and prevents idle pane %output buffering).
-func spawnCmdPipe(server, bootstrap string) (*cmdPipe, error) {
+// bootstrap (or target-free when bootstrap == "" under no-target) with
+// `-f ignore-size[,no-target],no-output`.
+func spawnCmdPipe(server, bootstrap string, feats Features) (*cmdPipe, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -420,7 +456,7 @@ func spawnCmdPipe(server, bootstrap string) (*cmdPipe, error) {
 	}
 
 	pipeCtx, cancel := context.WithCancel(context.Background())
-	args := append(serverArgs(server), "-C", "attach-session", "-t", "="+bootstrap, "-f", "ignore-size,no-output")
+	args := cmdPipeAttachArgs(server, bootstrap, feats)
 	cmd := newRunCmd(pipeCtx, args, RunOpts{})
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW

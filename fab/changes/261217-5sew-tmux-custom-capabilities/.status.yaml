@@ -1,0 +1,57 @@
+id: 5sew
+name: 261217-5sew-tmux-custom-capabilities
+created: 2026-12-17T00:19:52Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 15
+    acceptance_completed: 15
+confidence:
+    certain: 6
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 92.5
+        competence: 93.3
+        disambiguation: 90.8
+stage_metrics:
+    intake: {started_at: "2026-12-17T00:19:52Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T00:26:31Z", first_started_at: "2026-12-17T00:19:52Z", active_s: 117}
+    apply: {started_at: "2026-12-17T00:45:58Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T00:48:36Z", first_started_at: "2026-12-17T00:26:31Z", active_s: 795}
+    review: {started_at: "2026-12-17T00:48:36Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T00:51:17Z", first_started_at: "2026-12-17T00:37:08Z", active_s: 691}
+    hydrate: {started_at: "2026-12-17T00:51:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T00:52:53Z", first_started_at: "2026-12-17T00:51:17Z", active_s: 96}
+    ship: {started_at: "2026-12-17T00:52:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T00:53:28Z", first_started_at: "2026-12-17T00:52:53Z", active_s: 35}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1454
+base_branch: main
+true_impact:
+    added: 1521
+    deleted: 69
+    net: 1452
+    excluding:
+        added: 1011
+        deleted: 58
+        net: 953
+    tests:
+        added: 547
+        deleted: 5
+        net: 542
+    computed_at: "2026-12-17T00:53:28Z"
+    computed_at_stage: ship
+summary: Feature-detect sahil87/tmux capabilities (#{hexokit_features}), handle %option-changed for instant SSE wake and ChatStats, and dial control mode over plain pipes without _rk-ctl anchors when supported
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-17T00:53:28Z

@@ -262,11 +262,13 @@ func (c *Client) readLoop(initialCmd *exec.Cmd, initialPty io.ReadWriteCloser) {
 		}
 
 		// Drive the read loop until disconnect.
-		// A watcher goroutine closes the PTY when the parent context is
+		// A watcher goroutine closes the PTY/pipe when the parent context is
 		// cancelled, so a blocked bufio.Scanner.Read returns EOF instead
 		// of hanging forever during Close().
 		stopWatcher := make(chan struct{})
+		watcherDone := make(chan struct{})
 		go func(p io.Closer) {
+			defer close(watcherDone)
 			select {
 			case <-c.ctx.Done():
 				_ = p.Close()
@@ -312,9 +314,10 @@ func (c *Client) readLoop(initialCmd *exec.Cmd, initialPty io.ReadWriteCloser) {
 		}
 
 		// Read loop ended — either ctx cancelled (Close called) or EOF /
-		// scanner error. Tear down the subprocess and (if not closing)
-		// reconnect.
+		// scanner error. Wait for the watcher goroutine before closing and
+		// reaping so pipe fds are never closed concurrently with cmd.Wait().
 		close(stopWatcher)
+		<-watcherDone
 		_ = ptmx.Close()
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -359,6 +362,11 @@ func (c *Client) dispatch(ev Event) {
 		// events) does exactly that.
 	case LayoutChangeEvent:
 		c.sink.OnLayoutChange(v.WindowID)
+	case OptionChangedEvent:
+		c.sink.OnOptionChanged(v.Scope, v.Target, v.Name)
+		if !strings.HasPrefix(v.Name, "@rk_") {
+			return
+		}
 	case UnknownEvent, MalformedEvent:
 		// No sink callback for unknowns — already logged by parser.
 		return
@@ -404,22 +412,96 @@ func (g writeGuardedPTY) Read(p []byte) (int, error)  { return g.rwc.Read(p) }
 func (g writeGuardedPTY) Close() error                { return g.rwc.Close() }
 func (g writeGuardedPTY) Write(p []byte) (int, error) { return 0, errBridgeWriteForbidden }
 
-// productionDial is the dialFn used by Open in production. It resolves a
-// bootstrap session (existing first session OR creates `_rk-ctl` anchor) and
-// then runs `tmux -CC -L <socket> attach-session -t =<bootstrap> -f ignore-size`
-// via creack/pty. The client deliberately attaches writable (`ignore-size`
-// alone — NOT `-r`, which aliases `read-only,ignore-size`): see
-// errBridgeWriteForbidden for why read-only enforcement lives in Go.
+// pipeReadWriteCloser adapts a plain-pipe control-mode child's stdout (read)
+// and stdin (closed on teardown, write-guarded) to io.ReadWriteCloser without
+// allocating a PTY.
+type pipeReadWriteCloser struct {
+	stdoutR   io.ReadCloser
+	stdinW    io.WriteCloser
+	closeOnce sync.Once
+}
+
+func newPipeReadWriteCloser(stdoutR io.ReadCloser, stdinW io.WriteCloser) *pipeReadWriteCloser {
+	return &pipeReadWriteCloser{stdoutR: stdoutR, stdinW: stdinW}
+}
+
+func (p *pipeReadWriteCloser) Read(b []byte) (int, error) { return p.stdoutR.Read(b) }
+func (p *pipeReadWriteCloser) Write([]byte) (int, error)  { return 0, errBridgeWriteForbidden }
+func (p *pipeReadWriteCloser) Close() error {
+	var firstErr error
+	p.closeOnce.Do(func() {
+		if p.stdinW != nil {
+			if err := p.stdinW.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if p.stdoutR != nil {
+			if err := p.stdoutR.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	})
+	return firstErr
+}
+
+// Feature-probe seams behind productionDial so tests can exercise custom vs
+// stock dial paths deterministically without requiring sahil87/tmux on PATH.
+var (
+	probeServerFeaturesFn = tmux.ServerFeatures
+	probeBinaryFeaturesFn = tmux.ProbeFeatures
+)
+
+// controlClientFlags builds the `-f` client flag list matching the running
+// server's advertised hexokit capabilities.
+func controlClientFlags(feats tmux.Features) string {
+	flags := []string{"ignore-size"}
+	if feats.NoTarget {
+		flags = append(flags, "no-target")
+	}
+	if feats.OptionNotify {
+		flags = append(flags, "option-notify")
+	}
+	return strings.Join(flags, ",")
+}
+
+// buildControlAttachArgs constructs the tmux control-mode attach argv.
+// When noPTY is true, uses `-C` (plain stdin/stdout pipes); otherwise `-CC`
+// (PTY). When target is empty (anchor-free zero-session no-target attach),
+// omits `-t`.
+func buildControlAttachArgs(socket, target, flags string, noPTY bool) []string {
+	args := []string{}
+	if socket != "default" && socket != "" {
+		args = append(args, "-L", socket)
+	}
+	modeFlag := "-CC"
+	if noPTY {
+		modeFlag = "-C"
+	}
+	args = append(args, modeFlag, "attach-session")
+	if target != "" {
+		args = append(args, "-t", "="+target)
+	}
+	args = append(args, "-f", flags)
+	return args
+}
+
+// productionDial is the dialFn used by Open in production.
+//
+// When the target server and client binary advertise sahil87/tmux custom
+// capabilities (`option-notify`, `no-target`, `no-pty`), it attaches with
+// `-f ignore-size[,no-target][,option-notify]`, skips creating `_rk-ctl`
+// anchor sessions (attaching without `-t` on zero-session servers while still
+// refusing dead sockets via errServerDead), and dials `-C` over plain
+// stdin/stdout pipes without PTY allocation.
+//
+// On stock tmux (all custom features false), it preserves the existing
+// `_rk-ctl` bootstrap anchor + `-CC attach-session -t =<bootstrap> -f ignore-size`
+// via creack/pty path unchanged.
 func productionDial(ctx context.Context, socket string) (*exec.Cmd, io.ReadWriteCloser, error) {
 	// Backstop FIRST, on every dial AND every reconnect (this dialFn is the
-	// reconnect FSM's dial too). Setting `exit-empty off` BEFORE the anchor is
-	// created closes the reapable zero-session sliver during the
-	// close-then-reopen restart window: the old -CC client is gone, and if the
-	// server's real sessions also closed in that gap, tmux would reap the whole
-	// server before resolveBootstrap installs the `_rk-ctl` floor. Non-fatal —
-	// the anchor floor (below) is the primary guarantee; a momentarily
-	// unreachable foreign server must not abort the dial.
-	// Change: 260602-a1wo-prevent-exit-empty-server-death.
+	// reconnect FSM's dial too). Setting `exit-empty off` BEFORE attach closes
+	// the reapable zero-session sliver on stock tmux and keeps anchor-free
+	// empty servers alive on sahil87/tmux. Non-fatal on error.
 	if err := tmux.SetExitEmptyOff(ctx, socket); err != nil {
 		slog.Debug("tmuxctl: set exit-empty off failed (non-fatal)", "socket", socket, "err", err)
 	}
@@ -429,21 +511,54 @@ func productionDial(ctx context.Context, socket string) (*exec.Cmd, io.ReadWrite
 	// pane-side `rk url`/`rk notify` resolve the covering deployment. Skipped
 	// when no origin was injected or the socket fails the deployment's
 	// allowlist; non-fatal on write error.
-	// Change: 260814-qb8z-server-url-tmux-option.
 	stampServerOrigin(ctx, socket)
 
-	bootstrap, err := resolveBootstrap(ctx, socket)
-	if err != nil {
-		return nil, nil, fmt.Errorf("resolve bootstrap: %w", err)
+	serverFeats := probeServerFeaturesFn(ctx, socket)
+	binFeats := probeBinaryFeaturesFn(ctx)
+	flags := controlClientFlags(serverFeats)
+	anchorFree := serverFeats.NoTarget
+	useNoPTY := serverFeats.NoPTY && binFeats.NoPTY
+
+	var target string
+	if anchorFree {
+		alive, first, err := probeAndFirstSession(ctx, socket)
+		if err != nil {
+			return nil, nil, fmt.Errorf("probe server: %w", err)
+		}
+		if !alive {
+			return nil, nil, errServerDead
+		}
+		target = first
+	} else {
+		bootstrap, err := resolveBootstrap(ctx, socket)
+		if err != nil {
+			return nil, nil, fmt.Errorf("resolve bootstrap: %w", err)
+		}
+		target = bootstrap
 	}
 
-	args := []string{}
-	if socket != "default" && socket != "" {
-		args = append(args, "-L", socket)
-	}
-	args = append(args, "-CC", "attach-session", "-t", "=" + bootstrap, "-f", "ignore-size")
-
+	args := buildControlAttachArgs(socket, target, flags, useNoPTY)
 	cmd := exec.CommandContext(ctx, tmux.Binary(), args...)
+	if useNoPTY {
+		cmd.Env = tmux.ScrubClientEnv()
+		cmd.Stderr = io.Discard
+		stdinW, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, nil, fmt.Errorf("stdin pipe: %w", err)
+		}
+		stdoutR, err := cmd.StdoutPipe()
+		if err != nil {
+			_ = stdinW.Close()
+			return nil, nil, fmt.Errorf("stdout pipe: %w", err)
+		}
+		if err := cmd.Start(); err != nil {
+			_ = stdinW.Close()
+			_ = stdoutR.Close()
+			return nil, nil, fmt.Errorf("start no-pty control client: %w", err)
+		}
+		return cmd, newPipeReadWriteCloser(stdoutR, stdinW), nil
+	}
+
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pty.Start: %w", err)
