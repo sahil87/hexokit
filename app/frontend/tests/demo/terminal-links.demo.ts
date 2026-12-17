@@ -157,7 +157,7 @@ test("terminal links open once in Web Tile with adaptive hover card and mobile b
     const localUrl = `http://localhost:${previewPort}/preview`;
     sendLine(
       `=${session}:Links`,
-      `printf '\\nLocal preview: %s\\n\\nTOP \\033]8;;https://hexokit.com/docs/top/\\033\\\\https://hexokit.com/docs/upper-adjacent-link-right-above\\033]8;;\\033\\\\\\nBOT \\033]8;;https://hexokit.com/docs/bottom/\\033\\\\https://hexokit.com/docs/lower-adjacent-link-target-row\\033]8;;\\033\\\\\\n' '${localUrl}'`,
+      `printf '\\n\\nTOP \\033]8;;https://hexokit.com/docs/top/\\033\\\\https://hexokit.com/docs/upper-adjacent-link-right-above\\033]8;;\\033\\\\\\nBOT \\033]8;;https://hexokit.com/docs/bottom/\\033\\\\https://hexokit.com/docs/lower-adjacent-link-target-row\\033]8;;\\033\\\\\\n\\nLocal preview: %s\\n' '${localUrl}'`,
     );
     await beat(page, 1_000);
 
@@ -173,8 +173,8 @@ test("terminal links open once in Web Tile with adaptive hover card and mobile b
       if (copyBox) {
         const tx = copyBox.x + copyBox.width / 2;
         const ty = copyBox.y + copyBox.height / 2;
-        await page.mouse.move(tx, ty, { steps: 12 });
-        await beat(page, 1_200);
+        await page.mouse.move(tx, ty, { steps: 6 });
+        await beat(page, 1_000);
         await page.mouse.click(tx, ty);
         await beat(page, 1_200);
       }
