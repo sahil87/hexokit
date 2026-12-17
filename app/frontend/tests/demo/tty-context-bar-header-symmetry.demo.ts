@@ -5,8 +5,8 @@
  * 1. Solo TTY (`@1`, 25% · 253k/1M · 29t/s, `medium` effort): Before shows
  *    `Pi · gemini-4-neon` and `25% · 29 t/s`; After shows `Pi · gemini-4-neon · medium`
  *    and `[===-----] 25% · 253k/1M · 29t/s`, opening Agent details on click.
- * 2. Split TTY (`@2`, `h(tty,web)` with sidebar collapsed so the split TTY tile
- *    exceeds 720px; 89% · 178k/200k · 44t/s, `high` effort): After shows the
+ * 2. Split TTY (`@2`, `v(tty,web)` so the split TTY tile gets full width at
+ *    1280×800; 89% · 178k/200k · 44t/s, `high` effort): After shows the
  *    matching red progress bar + `89% · 178k/200k · 44t/s` in the TTY tile
  *    header while Row 2 delegates telemetry cleanly.
  */
@@ -62,7 +62,7 @@ const sessionsPayload = JSON.stringify([
         agentProvider: "claude",
         agentState: "waiting",
         agentIdleDuration: "2m",
-        layout: "h(tty,web):62,38",
+        layout: "v(tty,web)",
         webTabs: ["https://example.com"],
         webActive: 1,
         contextUsage: {
@@ -120,9 +120,7 @@ test("TTY context bar & header telemetry symmetry across solo Row 2 and split TT
     await page.keyboard.press("Escape");
     await beat(page, 400);
 
-    // 2. Split TTY (`h(tty,web):62,38` with sidebar collapsed so the TTY tile is >720px)
-    await page.getByRole("button", { name: "Toggle navigation" }).click();
-    await beat(page, 350);
+    // 2. Split TTY (`v(tty,web)` gives the split TTY tile full width at 1280×800)
     await page.goto(`/${SERVER}/%402`);
     await expect(page.getByTestId("surface-tile-tty")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: 15_000 });
