@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
 import { TerminalLinkCard } from "./terminal-link-card";
-import type { HoveredTerminalLink, TerminalLinkClassification } from "@/lib/terminal-links";
+import {
+  TERMINAL_LINK_CARD_GAP_PX,
+  type HoveredTerminalLink,
+  type TerminalLinkClassification,
+} from "@/lib/terminal-links";
 
 const copyToClipboardMock = vi.fn().mockResolvedValue(true);
 vi.mock("@/lib/clipboard", () => ({
@@ -135,5 +139,50 @@ describe("TerminalLinkCard (Option A Adaptive)", () => {
       vi.advanceTimersByTime(950);
     });
     expect(copyBtn.textContent).toBe("Copy");
+  });
+
+  it("bridges the visual gap with padding toward the anchor row for both above and below placements", () => {
+    const containerEl = document.createElement("div");
+    Object.defineProperty(containerEl, "clientWidth", { value: 640 });
+    Object.defineProperty(containerEl, "clientHeight", { value: 400 });
+    const containerRef = { current: containerEl };
+    const ext: TerminalLinkClassification = { kind: "external", chip: "external" };
+
+    const { rerender } = render(
+      <TerminalLinkCard
+        link={makeLink({ anchor: { left: 40, top: 120, width: 200, height: 18 } })}
+        classification={ext}
+        platform="mac"
+        containerRef={containerRef}
+        onOpenInternal={vi.fn()}
+        onOpenExternal={vi.fn()}
+        onMouseEnter={vi.fn()}
+        onMouseLeave={vi.fn()}
+      />,
+    );
+
+    const wrapper = screen.getByTestId("terminal-link-card");
+    expect(wrapper.getAttribute("data-placement")).toBe("above");
+    expect(wrapper.style.paddingBottom).toBe(`${TERMINAL_LINK_CARD_GAP_PX}px`);
+    expect(wrapper.style.paddingTop).toBe("");
+
+    rerender(
+      <TerminalLinkCard
+        link={makeLink({ anchor: { left: 40, top: 10, width: 200, height: 18 } })}
+        classification={ext}
+        platform="mac"
+        containerRef={containerRef}
+        onOpenInternal={vi.fn()}
+        onOpenExternal={vi.fn()}
+        onMouseEnter={vi.fn()}
+        onMouseLeave={vi.fn()}
+      />,
+    );
+
+    expect(wrapper.getAttribute("data-placement")).toBe("below");
+    expect(wrapper.style.paddingTop).toBe(`${TERMINAL_LINK_CARD_GAP_PX}px`);
+    expect(wrapper.style.paddingBottom).toBe("");
+    // Top of the wrapper sits flush with the bottom of the anchor row (top + height = 28px).
+    expect(wrapper.style.top).toBe("28px");
   });
 });

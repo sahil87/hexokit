@@ -106,15 +106,19 @@ test.afterAll(async () => {
 
 /**
  * Proves: hovering and clicking terminal links on desktop shows the Option-A
- * Adaptive Hover Card and opens plain clicks cleanly inside the integrated Web
- * Tile; on mobile, tapping a link shows the docked M2 Link Action Bar above
- * the bottom bar.
+ * Adaptive Hover Card, keeps the lower link's card open when moving upward
+ * across an adjacent upper link (bridged gap, retarget delay, cursor-covering
+ * anchor), and opens plain clicks cleanly inside the integrated Web Tile; on
+ * mobile, tapping a link shows the docked M2 Link Action Bar above the bottom
+ * bar.
  *
  * Steps:
- * 1. Create a session and print both a bare local preview URL and an OSC 8
- *    masked link.
- * 2. On desktop: hover the OSC 8 link (2-line card reveals URI), then hover
- *    the bare URL (1-line card) and plain-click it to open the Web Tile.
+ * 1. Create a session and print two stacked OSC 8 links on consecutive rows
+ *    (`TOP` immediately above `BOT`) plus a bare local preview URL.
+ * 2. On desktop: hover the right half of `BOT`, move smoothly upward into its
+ *    hover card's `Copy` button and click it (Before: hijacked by `TOP`;
+ *    After: stays on `BOT` and flashes `Copied ✓`), then hover and plain-click
+ *    the bare URL to open the Web Tile.
  * 3. On mobile: tap the bare URL to reveal the docked M2 bar, then tap Web tile.
  */
 test("terminal links open once in Web Tile with adaptive hover card and mobile bar", async ({ page }, testInfo) => {
@@ -153,18 +157,31 @@ test("terminal links open once in Web Tile with adaptive hover card and mobile b
     const localUrl = `http://localhost:${previewPort}/preview`;
     sendLine(
       `=${session}:Links`,
-      `printf '\\nLocal preview: %s\\nDocs link: \\033]8;;https://hexokit.com/docs/boards/\\033\\\\HexoKit Boards Docs\\033]8;;\\033\\\\\\n' '${localUrl}'`,
+      `printf '\\n\\nTOP \\033]8;;https://hexokit.com/docs/top/\\033\\\\https://hexokit.com/docs/upper-adjacent-link-right-above\\033]8;;\\033\\\\\\nBOT \\033]8;;https://hexokit.com/docs/bottom/\\033\\\\https://hexokit.com/docs/lower-adjacent-link-target-row\\033]8;;\\033\\\\\\n\\nLocal preview: %s\\n' '${localUrl}'`,
     );
     await beat(page, 1_000);
 
     if (!mobile) {
-      const oscPt = await findTextPoint(page, win.windowId, "HexoKit Boards Docs", "Docs link: ");
-      await page.mouse.move(oscPt.x, oscPt.y);
-      await beat(page, 1_500);
+      // Hover near the right half of the lower stacked link and glide upward
+      // into its Copy button across the adjacent upper link row.
+      const botPt = await findTextPoint(page, win.windowId, "target-row", "BOT ");
+      await page.mouse.move(botPt.x, botPt.y);
+      await beat(page, 1_200);
+
+      const copyBtn = page.getByTestId("terminal-link-copy");
+      const copyBox = await copyBtn.boundingBox().catch(() => null);
+      if (copyBox) {
+        const tx = copyBox.x + copyBox.width / 2;
+        const ty = copyBox.y + copyBox.height / 2;
+        await page.mouse.move(tx, ty, { steps: 6 });
+        await beat(page, 1_000);
+        await page.mouse.click(tx, ty);
+        await beat(page, 1_200);
+      }
 
       const barePt = await findTextPoint(page, win.windowId, localUrl, "Local preview: ");
       await page.mouse.move(barePt.x, barePt.y);
-      await beat(page, 1_500);
+      await beat(page, 1_200);
 
       await page.mouse.click(barePt.x, barePt.y);
       await beat(page, 2_500);

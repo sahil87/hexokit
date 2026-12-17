@@ -2,10 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OpenExternalGlyph } from "@/components/top-bar-icons";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
+  TERMINAL_LINK_CARD_GAP_PX,
+  TERMINAL_LINK_CARD_PAD_PX,
   clampLinkCardPosition,
   externalLinkModifierLabel,
   shouldShowLinkCardUriHeader,
   type HoveredTerminalLink,
+  type TerminalLinkCardPosition,
   type TerminalLinkClassification,
   type TerminalLinkPlatform,
 } from "@/lib/terminal-links";
@@ -51,8 +54,15 @@ export function TerminalLinkCard({
   onMouseLeave,
 }: TerminalLinkCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number }>(() =>
-    clampLinkCardPosition(link.anchor, { width: 240, height: 34 }, { width: 640, height: 400 }),
+  const [pos, setPos] = useState<TerminalLinkCardPosition>(() =>
+    clampLinkCardPosition(
+      link.anchor,
+      { width: 240, height: 34 },
+      { width: 640, height: 400 },
+      TERMINAL_LINK_CARD_GAP_PX,
+      TERMINAL_LINK_CARD_PAD_PX,
+      link.pointerX,
+    ),
   );
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -81,6 +91,9 @@ export function TerminalLinkCard({
         link.anchor,
         { width: cardW, height: cardH },
         { width: containerW, height: containerH },
+        TERMINAL_LINK_CARD_GAP_PX,
+        TERMINAL_LINK_CARD_PAD_PX,
+        link.pointerX,
       ),
     );
   }, [link, classification.kind, containerRef]);
@@ -88,6 +101,14 @@ export function TerminalLinkCard({
   const showHeader = shouldShowLinkCardUriHeader(link, classification);
   const primaryLabel = classification.kind === "tab" ? "Jump to tab" : "Web tile";
   const modKey = externalLinkModifierLabel(platform);
+
+  // Invisible hit-bridge spanning the gap between the link row and the visible
+  // card so moving straight toward the card never drops mousemove onto xterm
+  // on the adjacent row.
+  const wrapperTop =
+    pos.placement === "below" ? Math.max(0, pos.top - TERMINAL_LINK_CARD_GAP_PX) : pos.top;
+  const topBridgePx = pos.placement === "below" ? pos.top - wrapperTop : 0;
+  const bottomBridgePx = pos.placement === "above" ? TERMINAL_LINK_CARD_GAP_PX : 0;
 
   const stopMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -107,16 +128,25 @@ export function TerminalLinkCard({
 
   return (
     <div
-      ref={cardRef}
       role="dialog"
       aria-label="Terminal link actions"
       data-testid="terminal-link-card"
-      className="xterm-hover absolute z-30 max-w-[min(390px,calc(100%-16px))] overflow-hidden rounded-md border border-border bg-bg-card font-mono text-[11px] text-text-primary shadow-lg"
-      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
+      data-placement={pos.placement}
+      className="xterm-hover absolute z-30 max-w-[min(390px,calc(100%-16px))]"
+      style={{
+        left: `${pos.left}px`,
+        top: `${wrapperTop}px`,
+        paddingTop: topBridgePx > 0 ? `${topBridgePx}px` : undefined,
+        paddingBottom: bottomBridgePx > 0 ? `${bottomBridgePx}px` : undefined,
+      }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseDown={stopMouseDown}
     >
+      <div
+        ref={cardRef}
+        className="overflow-hidden rounded-md border border-border bg-bg-card font-mono text-[11px] text-text-primary shadow-lg"
+      >
       {showHeader && (
         <div
           data-testid="terminal-link-card-uri"
@@ -172,6 +202,7 @@ export function TerminalLinkCard({
         >
           {copied ? "Copied ✓" : "Copy"}
         </button>
+      </div>
       </div>
     </div>
   );

@@ -30,10 +30,12 @@ import {
   TERMINAL_LINK_DRAG_THRESHOLD_PX,
   TERMINAL_LINK_HOVER_CLOSE_GRACE_MS,
   TERMINAL_LINK_HOVER_OPEN_DELAY_MS,
+  TERMINAL_LINK_HOVER_RETARGET_DELAY_MS,
   TERMINAL_LINK_HOVER_WARM_MS,
   classifyTerminalLink,
   dispatchTerminalLink,
   isExternalLinkClick,
+  isSameTerminalLink,
   type HoveredTerminalLink,
   type TerminalLinkBufferRange,
   type TerminalLinkKind,
@@ -441,6 +443,7 @@ export function TerminalClient({
   scrollLockedRef.current = scrollLocked;
 
   const hoveredLinkRef = useRef<HoveredTerminalLink | null>(null);
+  const pointerInCardRef = useRef(false);
   const [cardLink, setCardLink] = useState<HoveredTerminalLink | null>(null);
   const cardLinkRef = useRef<HoveredTerminalLink | null>(null);
   cardLinkRef.current = cardLink;
@@ -462,6 +465,7 @@ export function TerminalClient({
   }, []);
 
   const dismissLinkCard = useCallback(() => {
+    pointerInCardRef.current = false;
     clearHoverTimers();
     hoveredLinkRef.current = null;
     setCardLink(null);
@@ -472,9 +476,20 @@ export function TerminalClient({
     hoverCloseTimerRef.current = setTimeout(() => {
       hoverCloseTimerRef.current = null;
       hoverWarmUntilRef.current = Date.now() + TERMINAL_LINK_HOVER_WARM_MS;
+      pointerInCardRef.current = false;
       setCardLink(null);
     }, TERMINAL_LINK_HOVER_CLOSE_GRACE_MS);
   }, [clearHoverTimers]);
+
+  const handleCardMouseEnter = useCallback(() => {
+    pointerInCardRef.current = true;
+    clearHoverTimers();
+  }, [clearHoverTimers]);
+
+  const handleCardMouseLeave = useCallback(() => {
+    pointerInCardRef.current = false;
+    scheduleLinkCardClose();
+  }, [scheduleLinkCardClose]);
 
   const openTerminalLink = useCallback(
     (uri: string, mode: TerminalLinkOpenMode) => {
@@ -493,6 +508,15 @@ export function TerminalClient({
 
   const handleLinkHover = useCallback(
     (event: MouseEvent, uri: string, range: TerminalLinkBufferRange, kind: TerminalLinkKind) => {
+      const cRect = containerRef.current?.getBoundingClientRect();
+      const pointerX =
+        cRect &&
+        cRect.width > 0 &&
+        (event.clientX !== 0 || event.clientY !== 0) &&
+        event.clientX >= cRect.left &&
+        event.clientX <= cRect.right
+          ? event.clientX - cRect.left
+          : undefined;
       const next: HoveredTerminalLink = {
         uri,
         text: uri,
@@ -500,11 +524,27 @@ export function TerminalClient({
         wrapped: range.start.y !== range.end.y,
         range,
         anchor: computeLinkAnchor(containerRef.current, xtermRef.current, range, event),
+        pointerX,
       };
       hoveredLinkRef.current = next;
       if (evaluateMediaQuery(COARSE_POINTER_QUERY)) return;
       clearHoverTimers();
-      const warm = cardLinkRef.current !== null || Date.now() < hoverWarmUntilRef.current;
+      const openCard = cardLinkRef.current;
+      if (openCard) {
+        // Keep the open card anchored when re-entering its own link; defer
+        // retargeting to another link so diagonal travel across an adjacent
+        // link row into the card does not hijack it (entering the card clears
+        // this timer).
+        if (isSameTerminalLink(openCard, next)) return;
+        hoverOpenTimerRef.current = setTimeout(() => {
+          hoverOpenTimerRef.current = null;
+          if (isSameTerminalLink(hoveredLinkRef.current, next)) {
+            setCardLink(next);
+          }
+        }, TERMINAL_LINK_HOVER_RETARGET_DELAY_MS);
+        return;
+      }
+      const warm = Date.now() < hoverWarmUntilRef.current;
       const delay = warm ? 0 : TERMINAL_LINK_HOVER_OPEN_DELAY_MS;
       if (delay === 0) {
         setCardLink(next);
@@ -512,7 +552,7 @@ export function TerminalClient({
       }
       hoverOpenTimerRef.current = setTimeout(() => {
         hoverOpenTimerRef.current = null;
-        if (hoveredLinkRef.current?.uri === next.uri) {
+        if (isSameTerminalLink(hoveredLinkRef.current, next)) {
           setCardLink(next);
         }
       }, delay);
@@ -525,6 +565,11 @@ export function TerminalClient({
   const handleLinkLeave = useCallback(() => {
     hoveredLinkRef.current = null;
     if (evaluateMediaQuery(COARSE_POINTER_QUERY)) return;
+    // Moving directly from link cells into the bridged card fires React's
+    // delegated `mouseover` (`onMouseEnter`) BEFORE xterm's native `mouseleave`
+    // per UI Events order; skip scheduling close while the pointer is already
+    // inside the card.
+    if (pointerInCardRef.current) return;
     scheduleLinkCardClose();
   }, [scheduleLinkCardClose]);
   const handleLinkLeaveRef = useRef(handleLinkLeave);
@@ -1888,8 +1933,8 @@ export function TerminalClient({
           containerRef={containerRef}
           onOpenInternal={(uri) => openTerminalLink(uri, "internal")}
           onOpenExternal={(uri) => openTerminalLink(uri, "external")}
-          onMouseEnter={clearHoverTimers}
-          onMouseLeave={scheduleLinkCardClose}
+          onMouseEnter={handleCardMouseEnter}
+          onMouseLeave={handleCardMouseLeave}
         />
       )}
       {mobileLinkUri && mobileClassification && (
