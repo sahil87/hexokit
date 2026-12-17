@@ -7,7 +7,6 @@ import (
 
 	"hexokit/internal/gitinfo"
 	"hexokit/internal/prstatus"
-	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
 )
 
@@ -147,5 +146,3 @@ func resolveWtTargetCwd(ctx context.Context, ops TmuxOps, server, session, windo
 	}
 	return windowCwd(win)
 }
-
-var _ = tmux.WindowInfo{}

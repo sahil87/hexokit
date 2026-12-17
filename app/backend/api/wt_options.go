@@ -37,6 +37,13 @@ func (p wtSpawnParams) hasExplicitWorktreeTarget() bool {
 		p.WorktreeInit
 }
 
+func (p wtSpawnParams) hasExplicitStartPoint() bool {
+	return (p.WorktreeBase != "" && p.WorktreeBase != "HEAD") ||
+		p.CheckoutBranch != "" ||
+		p.WorktreePR != "" ||
+		p.WorktreeTemp != ""
+}
+
 // validateWtSpawnParams validates worktree target flags and cwd reuse before
 // any tmux/git/wt subprocess executes (Constitution §I).
 func validateWtSpawnParams(where string, p wtSpawnParams) string {

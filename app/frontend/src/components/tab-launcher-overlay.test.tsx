@@ -660,4 +660,168 @@ describe("TabLauncherOverlay", () => {
     expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("off HEAD");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("preserves popover input focus and does not re-fetch wt targets on parent re-render", async () => {
+    const sampleTargets: WtTargetsResponse = {
+      inGitRepo: true,
+      repoRoot: "/home/u/repo",
+      head: { branch: "main", sha: "1111111", detached: false, ahead: 0, behind: 0 },
+      defaultBase: "origin/main",
+      branches: [{ name: "origin/main", kind: "remote", sha: "2222222" }],
+      tags: [{ name: "v3.26.0", sha: "4444444" }],
+      prs: [],
+    };
+    const fetch1 = vi.fn().mockResolvedValue(sampleTargets);
+    const fetch2 = vi.fn().mockResolvedValue(sampleTargets);
+    const controllerRef = createRef<TabLauncherController>();
+    const onLaunch = vi.fn();
+    const getLayoutSnapshot = () => ({
+      tree: { leaf: "tty" } as Layout,
+      focusedLeafId: "tty",
+      box: { x: 0, y: 0, w: 1000, h: 600 } as Rect,
+      measured: true,
+      sizes: undefined,
+      zoomed: false,
+    });
+
+    const { rerender } = render(
+      <TabLauncherOverlay
+        controllerRef={controllerRef}
+        sessionName="alpha"
+        inGitRepo={true}
+        canFork={true}
+        fetchWtTargets={fetch1}
+        getLayoutSnapshot={getLayoutSnapshot}
+        onLaunch={onLaunch}
+        onSplitRefused={vi.fn()}
+      />,
+    );
+
+    act(() => {
+      controllerRef.current!.openBloomed("tab");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetch1).toHaveBeenCalledTimes(1);
+
+    // Open W popover and focus new-branch input.
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    const newBranchInput = screen.getByTestId("launcher-wt-new-branch");
+    act(() => {
+      newBranchInput.focus();
+    });
+    expect(document.activeElement).toBe(newBranchInput);
+
+    // Re-render parent with a new fetchWtTargets callback identity while bloomed.
+    rerender(
+      <TabLauncherOverlay
+        controllerRef={controllerRef}
+        sessionName="alpha"
+        inGitRepo={true}
+        canFork={true}
+        fetchWtTargets={fetch2}
+        getLayoutSnapshot={getLayoutSnapshot}
+        onLaunch={onLaunch}
+        onSplitRefused={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(newBranchInput);
+    expect(fetch1).toHaveBeenCalledTimes(1);
+    expect(fetch2).not.toHaveBeenCalled();
+
+    // Also verify search input retains focus across re-renders.
+    const searchInput = screen.getByTestId("launcher-wt-search");
+    act(() => {
+      searchInput.focus();
+    });
+    rerender(
+      <TabLauncherOverlay
+        controllerRef={controllerRef}
+        sessionName="alpha"
+        inGitRepo={true}
+        canFork={true}
+        fetchWtTargets={() => Promise.resolve(sampleTargets)}
+        getLayoutSnapshot={getLayoutSnapshot}
+        onLaunch={onLaunch}
+        onSplitRefused={vi.fn()}
+      />,
+    );
+    expect(document.activeElement).toBe(searchInput);
+  });
+
+  it("resets fetch on local Temp ref pick and commits highlighted query on Apply click", async () => {
+    const sampleTargets: WtTargetsResponse = {
+      inGitRepo: true,
+      repoRoot: "/home/u/repo",
+      head: { branch: "main", sha: "1111111", detached: false, ahead: 0, behind: 0 },
+      defaultBase: "origin/main",
+      branches: [{ name: "origin/main", kind: "remote", sha: "2222222" }],
+      tags: [{ name: "v3.26.0", sha: "4444444" }],
+      prs: [],
+    };
+    const fetchWtTargets = vi.fn().mockResolvedValue(sampleTargets);
+    const { controller, onLaunch } = renderOverlay({ fetchWtTargets });
+
+    act(() => {
+      controller.openBloomed("tab");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Auto has fetch: true from origin/main.
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
+
+    // Pick local Temp ref (HEAD~1) -> fetch must reset to false and omit worktreeFetch on launch.
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-tab-temp"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-item-temp-HEAD~1"));
+    });
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("temp HEAD~1");
+    act(() => {
+      fireEvent.keyDown(window, { key: "4" });
+    });
+    expect(onLaunch).toHaveBeenCalledWith("term-wt", "tab", undefined, {
+      where: "worktree",
+      opts: { worktreeTemp: "HEAD~1" },
+    });
+
+    // Reopen, type #1500 in search, and click Apply button -> commits PR #1500!
+    onLaunch.mockClear();
+    act(() => {
+      controller.openBloomed("tab");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    act(() => {
+      fireEvent.change(screen.getByTestId("launcher-wt-search"), { target: { value: "#1500" } });
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-apply"));
+    });
+    expect(screen.queryByTestId("launcher-wt-popover")).toBeNull();
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("PR #1500");
+    act(() => {
+      fireEvent.keyDown(window, { key: "5" });
+    });
+    expect(onLaunch).toHaveBeenCalledWith("agent-wt", "tab", undefined, {
+      where: "worktree",
+      opts: { worktreePr: "1500" },
+    });
+  });
 });

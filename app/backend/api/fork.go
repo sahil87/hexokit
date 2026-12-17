@@ -328,9 +328,8 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		opts.Where = forkWhereWorktree
 		opts.RepoRoot = gitRoot
 		opts.WorktreeSubdir = subdir
-		if wtParams.hasExplicitWorktreeTarget() {
-			applyWtSpawnParams(engineCtx, gitRoot, &opts, wtParams)
-		} else {
+		applyWtSpawnParams(engineCtx, gitRoot, &opts, wtParams)
+		if !wtParams.hasExplicitStartPoint() {
 			// Branch the new worktree from the commit the source checkout is on, so
 			// the forked agent sees the code its conversation was about — not wt's
 			// default start point. Resolved here (not `--base HEAD`) because wt may

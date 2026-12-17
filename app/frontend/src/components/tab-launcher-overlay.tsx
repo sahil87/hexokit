@@ -150,6 +150,7 @@ type WtPopItem =
       groupLabel: string;
       ref: string;
       sub: string;
+      isRemote?: boolean;
     };
 
 const WT_MODE_TABS: ReadonlyArray<{ id: WtMode; label: string }> = [
@@ -269,6 +270,9 @@ export function TabLauncherOverlay({
   const wtPopOpenRef = useRef(false);
   const wtPopTabRef = useRef<WtMode>("base");
   const wtPopIndexRef = useRef(0);
+  const wtPopNavigatedRef = useRef(false);
+  const fetchWtTargetsRef = useRef(fetchWtTargets);
+  fetchWtTargetsRef.current = fetchWtTargets;
   const wtFetchGenRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -369,6 +373,7 @@ export function TabLauncherOverlay({
 
   const resetWtPicker = useCallback(() => {
     wtFetchGenRef.current++;
+    wtPopNavigatedRef.current = false;
     setWtTargets(null);
     setWtState(initialWtState(null));
     setWtPopOpen(false);
@@ -628,15 +633,23 @@ export function TabLauncherOverlay({
   // Occlude native Electron web guests while the overlay is visibly painted.
   useOccludes("modal", phase === "holding" || phase === "bloomed");
 
-  // Focus the dialog when it blooms so keyboard navigation stays trapped cleanly,
-  // and fetch local-only git targets asynchronously without blocking open.
+  // Focus the dialog only when entering the bloomed phase — never re-focus on
+  // prop identity changes while already bloomed.
   useEffect(() => {
-    if (phase !== "bloomed") return;
-    dialogRef.current?.focus();
-    if (!inGitRepo || !fetchWtTargets) return;
+    if (phase === "bloomed") {
+      dialogRef.current?.focus();
+    }
+  }, [phase]);
+
+  // Fetch local-only git targets once per bloomed open without tying to
+  // callback identity.
+  useEffect(() => {
+    if (phase !== "bloomed" || !inGitRepo) return;
+    const fetcher = fetchWtTargetsRef.current;
+    if (!fetcher) return;
     const gen = ++wtFetchGenRef.current;
     let active = true;
-    void fetchWtTargets()
+    void fetcher()
       .then((data) => {
         if (!active || wtFetchGenRef.current !== gen || phaseRef.current !== "bloomed") {
           return;
@@ -652,7 +665,7 @@ export function TabLauncherOverlay({
     return () => {
       active = false;
     };
-  }, [phase, inGitRepo, fetchWtTargets, setWtTargets, setWtState]);
+  }, [phase, inGitRepo, setWtTargets, setWtState]);
 
   // Focus the search input whenever the preset popover opens.
   useEffect(() => {
@@ -885,7 +898,7 @@ export function TabLauncherOverlay({
       { ref: "HEAD~5", sub: "5 commits back from HEAD" },
     ]) {
       if (!q || quick.ref.toLowerCase().includes(q)) {
-        items.push({ kind: "temp-ref", groupLabel: "Quick refs", ref: quick.ref, sub: quick.sub });
+        items.push({ kind: "temp-ref", groupLabel: "Quick refs", ref: quick.ref, sub: quick.sub, isRemote: false });
       }
     }
     if (gitData) {
@@ -896,6 +909,7 @@ export function TabLauncherOverlay({
           groupLabel: "Tags",
           ref: t.name,
           sub: t.subject || t.sha,
+          isRemote: false,
         });
       }
       for (const b of gitData.branches) {
@@ -905,6 +919,7 @@ export function TabLauncherOverlay({
           groupLabel: "Branches",
           ref: b.name,
           sub: b.subject || b.sha,
+          isRemote: b.kind === "remote",
         });
       }
     }
@@ -914,6 +929,7 @@ export function TabLauncherOverlay({
         groupLabel: "Custom ref",
         ref: rawTrimmed,
         sub: "Detached temp worktree",
+        isRemote: false,
       });
     }
     return items;
@@ -927,6 +943,7 @@ export function TabLauncherOverlay({
   }, [clampedWtPopIndex]);
 
   const closeWtPopover = useCallback(() => {
+    wtPopNavigatedRef.current = false;
     setWtPopOpen(false);
     setWtSearch("");
     setWtPopIndex(0);
@@ -967,6 +984,7 @@ export function TabLauncherOverlay({
           explicit: true,
           mode: "temp",
           tempRef: item.ref,
+          fetch: Boolean(item.isRemote),
           checkoutExisting: null,
         }));
       }
@@ -974,6 +992,24 @@ export function TabLauncherOverlay({
     },
     [setWtState, closeWtPopover],
   );
+
+  const commitWtPopover = useCallback(() => {
+    const picked = wtPopItems[wtPopIndexRef.current];
+    const shouldApplyPicked =
+      picked !== undefined &&
+      !(picked.kind === "pr" && picked.isFork) &&
+      (wtSearch.trim() !== "" ||
+        wtStateRef.current.mode !== wtPopTabRef.current ||
+        wtPopNavigatedRef.current);
+    if (shouldApplyPicked) {
+      applyWtPopItem(picked);
+      return;
+    }
+    if (wtPopTabRef.current === "base" && sanitizeNewBranchName(wtStateRef.current.newBranch)) {
+      setWtState((prev) => ({ ...prev, explicit: true, mode: "base" }));
+    }
+    closeWtPopover();
+  }, [wtPopItems, wtSearch, applyWtPopItem, setWtState, closeWtPopover]);
 
   const resetWtToAuto = useCallback(() => {
     setWtState(initialWtState(wtTargetsRef.current));
@@ -1061,6 +1097,7 @@ export function TabLauncherOverlay({
           e.preventDefault();
           e.stopPropagation();
           if (wtPopItems.length > 0) {
+            wtPopNavigatedRef.current = true;
             setWtPopIndex((wtPopIndexRef.current + 1) % wtPopItems.length);
           }
           return;
@@ -1069,6 +1106,7 @@ export function TabLauncherOverlay({
           e.preventDefault();
           e.stopPropagation();
           if (wtPopItems.length > 0) {
+            wtPopNavigatedRef.current = true;
             setWtPopIndex((wtPopIndexRef.current - 1 + wtPopItems.length) % wtPopItems.length);
           }
           return;
@@ -1083,6 +1121,9 @@ export function TabLauncherOverlay({
             e.stopPropagation();
             setWtState((prev) => ({ ...prev, explicit: true, mode: "base" }));
             closeWtPopover();
+            return;
+          }
+          if (target instanceof HTMLButtonElement) {
             return;
           }
           if (target instanceof HTMLInputElement || target === dialogRef.current || wtPopItems.length > 0) {
@@ -1122,6 +1163,7 @@ export function TabLauncherOverlay({
           setPopoverOpen(false);
           setSearch("");
           setPopIndex(0);
+          wtPopNavigatedRef.current = false;
           setWtPopTab(wtStateRef.current.mode);
           setWtPopIndex(0);
           setWtPopOpen(true);
@@ -1725,6 +1767,7 @@ export function TabLauncherOverlay({
                         aria-selected={active}
                         data-testid={`launcher-wt-tab-${tab.id}`}
                         onClick={() => {
+                          wtPopNavigatedRef.current = false;
                           setWtPopTab(tab.id);
                           setWtPopIndex(0);
                           wtSearchInputRef.current?.focus();
@@ -2048,12 +2091,7 @@ export function TabLauncherOverlay({
                     <button
                       type="button"
                       data-testid="launcher-wt-apply"
-                      onClick={() => {
-                        if (wtPopTab === "base" && sanitizeNewBranchName(wtState.newBranch)) {
-                          setWtState((prev) => ({ ...prev, explicit: true, mode: "base" }));
-                        }
-                        closeWtPopover();
-                      }}
+                      onClick={commitWtPopover}
                       className="rounded border border-signal-blue bg-signal-blue/15 px-2 py-0.5 text-[10px] font-semibold text-text-primary hover:bg-signal-blue/25"
                     >
                       Apply ↵
@@ -2084,6 +2122,7 @@ export function TabLauncherOverlay({
                             setPopoverOpen(false);
                             setSearch("");
                             setPopIndex(0);
+                            wtPopNavigatedRef.current = false;
                             setWtPopTab(wtState.mode);
                             setWtPopIndex(0);
                             setWtPopOpen(true);

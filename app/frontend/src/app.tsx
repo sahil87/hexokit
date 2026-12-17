@@ -4170,6 +4170,12 @@ function AppShell() {
   sessionNameRef.current = launcherSessionName;
   const launcherWindowRef = useRef(launcherWindow);
   launcherWindowRef.current = launcherWindow;
+  const displaySessionRef = useRef(sessionName ?? "");
+  displaySessionRef.current = sessionName ?? "";
+  const fetchLauncherWtTargets = useCallback(() => {
+    const targetSession = sessionNameRef.current ?? displaySessionRef.current;
+    return getWtTargets(server, targetSession, launcherWindowRef.current?.windowId);
+  }, [server]);
   const focusedLeafIdRef = useRef(focusedLeafId);
   focusedLeafIdRef.current = focusedLeafId;
 
@@ -7907,12 +7913,7 @@ function AppShell() {
                     }
                     fetchWtTargets={
                       inGitRepo && (launcherSessionName ?? displaySession)
-                        ? () =>
-                            getWtTargets(
-                              server,
-                              launcherSessionName ?? displaySession,
-                              launcherWindow?.windowId,
-                            )
+                        ? fetchLauncherWtTargets
                         : undefined
                     }
                     getLayoutSnapshot={() => {

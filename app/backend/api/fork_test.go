@@ -899,6 +899,31 @@ func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
 		}
 	})
 
+	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve forkHeadCommit pin", func(t *testing.T) {
+		const pinnedSHA = "b3c1e28c0000000000000000000000000000abcd"
+		stubForkHead(t, pinnedSHA, nil)
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@18"}}
+		rec := postForkQuery(t, sf, e1, "@7", "where=worktree&worktreeNoInit=true&worktreeBranch=feat/forked")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("modifier-only: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e1.gotOpts.WorktreeBase != pinnedSHA || !e1.gotOpts.WorktreeNoInit || e1.gotOpts.WorktreeBranch != "feat/forked" {
+			t.Errorf("modifier-only gotOpts = %+v, want WorktreeBase=%s", e1.gotOpts, pinnedSHA)
+		}
+
+		e2 := &mockRiffEngine{result: riff.Result{WindowID: "@19"}}
+		rec = postForkQuery(t, sf, e2, "@7", "where=worktree&worktreeBase=HEAD")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("literal HEAD: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e2.gotOpts.WorktreeBase != pinnedSHA {
+			t.Errorf("literal HEAD gotOpts = %+v, want WorktreeBase=%s", e2.gotOpts, pinnedSHA)
+		}
+	})
+
 	t.Run("rejects conflicting query params with 400", func(t *testing.T) {
 		sf := &mockSessionFetcher{}
 		engine := &mockRiffEngine{}

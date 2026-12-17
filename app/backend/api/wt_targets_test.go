@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -199,7 +198,4 @@ func TestWtTargets_GitRepoWithWindowFocusWorktreeFilterAndCachedPRs(t *testing.T
 	if outsideBranch == nil || outsideBranch.hasWT {
 		t.Errorf("feat/outside worktree = %+v, want nil (filtered out outside $HOME)", outsideBranch)
 	}
-
-	// Ensure context cancellation works cleanly without hanging.
-	_ = context.Background()
 }

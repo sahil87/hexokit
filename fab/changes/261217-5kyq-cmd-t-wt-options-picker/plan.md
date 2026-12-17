@@ -147,47 +147,56 @@ The server SHALL expose `GET /api/git/wt-targets?server=<srv>&session=<ses>[&win
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ValidateGitRef` and `ValidatePRNumber` reject flag-injection/invalid inputs and accept valid git refs and positive PR numbers, verified by unit tests
-- [ ] A-002 R2: `internal/riff` supports `WorktreePR`, `WorktreeTemp`, `WorktreeNoInit`, and `WorktreeInit` in `buildWtCreateArgs` and `Spawn`/`SpawnObserved`, blanked in checkout mode
-- [ ] A-003 R3: `GET /api/git/wt-targets` returns local-only HEAD, `defaultBase`, branches joined with live worktrees, recent tags, and cached open PRs (and `{inGitRepo:false}` outside git repos)
-- [ ] A-004 R4: `POST /api/riff` accepts, validates, and forwards all worktree target options (including with `kind: "shell"`), sets `WorktreeNoUpstream` for remote bases, and supports repo-worktree-verified `cwd` reuse in checkout mode
-- [ ] A-005 R5: `POST /api/windows/{windowId}/fork` preserves `HEAD`-pinned default when no worktree override is passed, honors explicit worktree target params when passed, and supports repo-worktree-verified `cwd` reuse
-- [ ] A-006 R6: Pure model in `tab-launcher.ts` implements Smart Auto default (1b: `origin/<default> ↻` for fresh `4`/`5`, `HEAD` for `fork-wt` `6`) and existing-worktree reuse payload (2a)
-- [ ] A-007 R7: `TabLauncherOverlay` renders W1 Column-2 header pill (`0 px` extra height at rest) and the 4-tab searchable `W` popover (`New off base`, `Checkout`, `PR #`, `Temp`) with `Reset Auto`, `F` fetch toggle, `#N` auto-switch, and clean dismiss reset
+- [x] A-001 R1: `ValidateGitRef` and `ValidatePRNumber` reject flag-injection/invalid inputs and accept valid git refs and positive PR numbers, verified by unit tests
+- [x] A-002 R2: `internal/riff` supports `WorktreePR`, `WorktreeTemp`, `WorktreeNoInit`, and `WorktreeInit` in `buildWtCreateArgs` and `Spawn`/`SpawnObserved`, blanked in checkout mode
+- [x] A-003 R3: `GET /api/git/wt-targets` returns local-only HEAD, `defaultBase`, branches joined with live worktrees, recent tags, and cached open PRs (and `{inGitRepo:false}` outside git repos)
+- [x] A-004 R4: `POST /api/riff` accepts, validates, and forwards all worktree target options (including with `kind: "shell"`), sets `WorktreeNoUpstream` for remote bases, and supports repo-worktree-verified `cwd` reuse in checkout mode
+- [x] A-005 R5: `POST /api/windows/{windowId}/fork` preserves `HEAD`-pinned default when no worktree override is passed, honors explicit worktree target params when passed, and supports repo-worktree-verified `cwd` reuse
+- [x] A-006 R6: Pure model in `tab-launcher.ts` implements Smart Auto default (1b: `origin/<default> ↻` for fresh `4`/`5`, `HEAD` for `fork-wt` `6`) and existing-worktree reuse payload (2a)
+- [x] A-007 R7: `TabLauncherOverlay` renders W1 Column-2 header pill (`0 px` extra height at rest) and the 4-tab searchable `W` popover (`New off base`, `Checkout`, `PR #`, `Temp`) with `Reset Auto`, `F` fetch toggle, `#N` auto-switch, and clean dismiss reset
 
 ### Behavioral Correctness
 
-- [ ] A-008 R6: Launching `4` or `5` under Auto inside a feature worktree sends `worktreeBase: "origin/<default>"` + `worktreeFetch: true` instead of silently branching off the feature branch, while `6` (`fork-wt`) keeps source `HEAD`
-- [ ] A-009 R7: Selecting an already-checked-out branch in Checkout shows `in <wt-name>`, updates Column 2 header to `Existing WT · <name>`, and launches with `where: "checkout"` + verified `cwd`
-- [ ] A-010 R7: Opening `W` closes `P` (and vice versa), typing inside search or branch-name inputs never fires `1`–`6`/`P`/`W`/`F`/`Tab`, and pressing `Esc` closes the popover back to `dialogRef` before dismissing the launcher
+- [x] A-008 R6: Launching `4` or `5` under Auto inside a feature worktree sends `worktreeBase: "origin/<default>"` + `worktreeFetch: true` instead of silently branching off the feature branch, while `6` (`fork-wt`) keeps source `HEAD`
+- [x] A-009 R7: Selecting an already-checked-out branch in Checkout shows `in <wt-name>`, updates Column 2 header to `Existing WT · <name>`, and launches with `where: "checkout"` + verified `cwd`
+- [x] A-010 R7: Opening `W` closes `P` (and vice versa), typing inside search or branch-name inputs never fires `1`–`6`/`P`/`W`/`F`/`Tab`, and pressing `Esc` closes the popover back to `dialogRef` before dismissing the launcher
 
 ### Scenario Coverage
 
-- [ ] A-011 R8: Playwright e2e (`tab-launcher-wt.spec.ts`) exercises W1 pill, 4-tab switching, `#N` PR entry, existing-worktree reuse, `Reset Auto`, and non-git hiding with `Proves:`/`Steps:` JSDoc comments
-- [ ] A-012 R8: `docs/specs/index.md` indexes `docs/wiki/cmd-t-wt-options-studies.html`, and `app/frontend/tests/demo/cmd-t-wt-options.demo.ts` exists and passes
+- [x] A-011 R8: Playwright e2e (`tab-launcher-wt.spec.ts`) exercises W1 pill, 4-tab switching, `#N` PR entry, existing-worktree reuse, `Reset Auto`, and non-git hiding with `Proves:`/`Steps:` JSDoc comments
+- [x] A-012 R8: `docs/specs/index.md` indexes `docs/wiki/cmd-t-wt-options-studies.html`, and `app/frontend/tests/demo/cmd-t-wt-options.demo.ts` exists and passes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R3: Repositories with no `origin/HEAD` remote default branch gracefully fall back to `HEAD` (fetch off) with zero errors
-- [ ] A-014 R4: Mutually exclusive worktree flags (e.g., `worktreeBase` + `checkoutBranch`, `worktreeTemp` + `worktreeNoInit`, `worktreeFetch` + `worktreePr`, worktree flags with `where: "checkout"`) return HTTP `400` before any subprocess runs
-- [ ] A-015 R7: Fork PRs in the `PR #` tab render disabled with a `fork (use checkout)` hint; `GET /api/git/wt-targets` failure degrades silently to `HEAD` without blocking launcher open
+- [x] A-013 R3: Repositories with no `origin/HEAD` remote default branch gracefully fall back to `HEAD` (fetch off) with zero errors
+- [x] A-014 R4: Mutually exclusive worktree flags (e.g., `worktreeBase` + `checkoutBranch`, `worktreeTemp` + `worktreeNoInit`, `worktreeFetch` + `worktreePr`, worktree flags with `where: "checkout"`) return HTTP `400` before any subprocess runs
+- [x] A-015 R7: Fork PRs in the `PR #` tab render disabled with a `fork (use checkout)` hint; `GET /api/git/wt-targets` failure degrades silently to `HEAD` without blocking launcher open
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: Go and TypeScript code match surrounding conventions (thin handlers, `exec.CommandContext` with explicit timeouts, discriminated unions/narrowing over `as` casts, no magic strings)
-- [ ] A-017 No unnecessary duplication: `riff.go` and `fork.go` share worktree-option validation/mapping; `gitinfo.ListWorktrees` and `resolveWorkingDir` are reused
-- [ ] A-018 Verification gates pass: `just lint`, `just test-backend`, `tsc --noEmit`, `just test-frontend`, and targeted Playwright e2e pass cleanly
+- [x] A-016 Pattern consistency: Go and TypeScript code match surrounding conventions (thin handlers, `exec.CommandContext` with explicit timeouts, discriminated unions/narrowing over `as` casts, no magic strings)
+- [x] A-017 No unnecessary duplication: `riff.go` and `fork.go` share worktree-option validation/mapping; `gitinfo.ListWorktrees` and `resolveWorkingDir` are reused
+- [x] A-018 Verification gates pass: `just lint`, `just test-backend`, `tsc --noEmit`, `just test-frontend`, and targeted Playwright e2e pass cleanly
 
 ### Security
 
-- [ ] A-019 R1: No shell-string construction anywhere; every `git` and `wt` subprocess uses `exec.CommandContext` with explicit argument slices and bounded timeouts
-- [ ] A-020 R4: Client-supplied `cwd` on `POST /api/riff` and `POST /api/windows/{windowId}/fork` is strictly rejected with `400` unless it resolves to a live worktree path of the target repository
+- [x] A-019 R1: No shell-string construction anywhere; every `git` and `wt` subprocess uses `exec.CommandContext` with explicit argument slices and bounded timeouts
+- [x] A-020 R4: Client-supplied `cwd` on `POST /api/riff` and `POST /api/windows/{windowId}/fork` is strictly rejected with `400` unless it resolves to a live worktree path of the target repository
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/gitinfo/refs.go:285` (`ParseOriginNWO`) — overlaps with existing origin-URL parsers `ghhooks.ParseOriginURL` (`app/backend/internal/ghhooks/origin.go:13`) and `prstatus.parseOriginRepo` (`app/backend/internal/prstatus/prstatus_branch.go:313`); candidate for consolidation into a single shared helper
+
+## Deferred Findings
+
+- should-fix — `app/backend/internal/gitinfo/refs.go:285-320` — Parsimony (`reuse-existing-utility`): `ParseOriginNWO` duplicates hosted git remote URL parsing already present in `app/backend/internal/ghhooks/origin.go:13` (`ParseOriginURL`) and `app/backend/internal/prstatus/prstatus_branch.go:313` (`parseOriginRepo`), and drops the host so a non-GitHub origin with the same `owner/name` could match a GitHub viewer PR.
+- should-fix — `app/frontend/src/components/tab-launcher-overlay.tsx:219-2225` — `TabLauncherOverlay` grew to ~2225 lines in a single component function; extracting the W1 popover UI and `wtPopItems` builder into a dedicated subcomponent/helper aligns with `fab/project/code-quality.md`.
 
 ## Assumptions
 
