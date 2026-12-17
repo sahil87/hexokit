@@ -71,6 +71,7 @@ type SessionFetcher interface {
 type TmuxOps interface {
 	CreateSession(name, cwd, server string) error
 	CreateSessionWithID(name, cwd, server string) (string, error)
+	CreateSessionWithCommandID(name, cwd, server string, cmdArgv []string) (string, error)
 	KillSession(session, server string) error
 	KillSessionCtx(ctx context.Context, server, session string) error
 	RenameSession(session, name, server string) error
@@ -641,6 +642,9 @@ func (p *prodTmuxOps) CreateSession(name, cwd, server string) error {
 }
 func (p *prodTmuxOps) CreateSessionWithID(name, cwd, server string) (string, error) {
 	return tmux.CreateSessionWithID(name, cwd, server)
+}
+func (p *prodTmuxOps) CreateSessionWithCommandID(name, cwd, server string, cmdArgv []string) (string, error) {
+	return tmux.CreateSessionWithCommandID(name, cwd, server, cmdArgv)
 }
 func (p *prodTmuxOps) KillSession(session, server string) error {
 	return tmux.KillSession(session, server)
@@ -1399,6 +1403,8 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/hop/scan", s.handleHopScan)
 	r.Post("/api/hop/add", s.handleHopAdd)
 	r.Post("/api/hop/clone", s.handleHopClone)
+	r.Post("/api/hop/rm", s.handleHopRm)
+	r.Post("/api/hop/clone-workspace", s.handleHopCloneWorkspace)
 
 	// Server management routes
 	r.Get("/api/servers", s.handleServersList)

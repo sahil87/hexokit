@@ -1,7 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  cloneHopRepo,
   createSession,
   createWindow,
   getHopRepos,
@@ -18,7 +17,7 @@ import { projectRoots } from "@/components/folder-path-input";
 import { controlClass } from "@/components/control";
 import { useCreateGroup } from "@/hooks/use-create-group";
 import { useCreateTab } from "@/hooks/use-create-tab";
-import { useCreateWorkspace } from "@/hooks/use-create-workspace";
+import { useCloneHopWorkspace, useCreateWorkspace } from "@/hooks/use-create-workspace";
 import { useWorkspaceColors } from "@/hooks/use-workspace-colors";
 import { useToast } from "@/components/toast";
 import { useHostMetrics, useHostServices, useSessionContext } from "@/contexts/session-context";
@@ -91,6 +90,7 @@ export function HostOverviewPage() {
   const { theme } = useTheme();
   const serverColors = useWorkspaceColors();
   const createWorkspace = useCreateWorkspace();
+  const cloneHopWorkspace = useCloneHopWorkspace();
   const { createGroup } = useCreateGroup();
   const createTab = useCreateTab();
 
@@ -105,8 +105,10 @@ export function HostOverviewPage() {
 
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [hopData, setHopData] = useState<HopReposResponse>({ status: "missing", repos: [] });
+  const [hopScanOpen, setHopScanOpen] = useState(false);
   const [hopScanDir, setHopScanDir] = useState("~/code");
   const [hopScanning, setHopScanning] = useState(false);
+  const [hopScanPreview, setHopScanPreview] = useState<string | null>(null);
   const [hopFilter, setHopFilter] = useState("");
   useEffect(() => {
     let cancelled = false;
@@ -304,42 +306,43 @@ export function HostOverviewPage() {
     (repo: HopRepo) => {
       const targetName = nextWorkspaceNameForRepo(repo, serverNames);
       if (!repo.cloned) {
-        addToast(`Cloning ${repo.name} via hop…`);
-        void cloneHopRepo(repo.name)
-          .then(() => {
-            createWorkspace(targetName, repo.path);
-          })
-          .catch((err: unknown) => {
-            addToast(
-              err instanceof Error ? err.message : "Failed to clone repository",
-            );
-          });
+        cloneHopWorkspace({ server: targetName, name: repo.name });
         return;
       }
       createWorkspace(targetName, repo.path);
     },
-    [serverNames, addToast, createWorkspace],
+    [serverNames, cloneHopWorkspace, createWorkspace],
   );
 
-  const handleHopScan = useCallback(() => {
-    if (hopScanning) return;
-    const dir = hopScanDir.trim() || "~/code";
-    setHopScanning(true);
-    void scanHopRepos(dir)
-      .then((res) => {
-        setHopScanning(false);
-        setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
-        addToast(
-          res.repos.length > 0
-            ? `Registered ${res.repos.length} repos with hop`
-            : "hop scan complete — no repositories found",
-        );
-      })
-      .catch((err: unknown) => {
-        setHopScanning(false);
-        addToast(err instanceof Error ? err.message : "Failed to run hop scan");
-      });
-  }, [hopScanning, hopScanDir, addToast]);
+  const handleHopScan = useCallback(
+    (dryRun = false) => {
+      if (hopScanning) return;
+      const dir = hopScanDir.trim() || "~/code";
+      setHopScanning(true);
+      if (!dryRun) setHopScanPreview(null);
+      void scanHopRepos(dir, dryRun ? { dryRun: true } : undefined)
+        .then((res) => {
+          setHopScanning(false);
+          if (dryRun) {
+            setHopScanPreview(res.output || "(no changes)");
+            return;
+          }
+          setHopScanPreview(null);
+          setHopScanOpen(false);
+          setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
+          addToast(
+            res.repos.length > 0
+              ? `Registered ${res.repos.length} repos with hop`
+              : "hop scan complete — no repositories found",
+          );
+        })
+        .catch((err: unknown) => {
+          setHopScanning(false);
+          addToast(err instanceof Error ? err.message : "Failed to run hop scan");
+        });
+    },
+    [hopScanning, hopScanDir, addToast],
+  );
 
   const canOpenInTab = useMemo(
     () => servers.some((s) => s.name !== DAEMON_SERVER),
@@ -640,7 +643,7 @@ export function HostOverviewPage() {
                     <button
                       type="button"
                       disabled={hopScanning}
-                      onClick={handleHopScan}
+                      onClick={() => handleHopScan(false)}
                       className={controlClass({ variant: "wide" })}
                     >
                       {hopScanning ? "Scanning…" : "Scan with hop"}
@@ -654,8 +657,22 @@ export function HostOverviewPage() {
               <section aria-label="Repos (hop)" data-testid="host-hop-section" className="mb-6">
                 <SectionHeading label="Repos (hop)" className="mb-2" />
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-mono text-text-secondary">
-                    {hopData.repos.length} repo{hopData.repos.length !== 1 ? "s" : ""}
+                  <div className="flex items-center gap-2 text-xs font-mono text-text-secondary">
+                    <span>
+                      {hopData.repos.length} repo{hopData.repos.length !== 1 ? "s" : ""}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="host-hop-scan-toggle"
+                      onClick={() => setHopScanOpen((v) => !v)}
+                      className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
+                        hopScanOpen
+                          ? "border-accent-green bg-accent-green/15 text-accent-green"
+                          : "border-border bg-bg-card text-text-secondary hover:border-accent-green hover:text-text-primary"
+                      }`}
+                    >
+                      ↻ Scan
+                    </button>
                   </div>
                   {hopData.repos.length > 6 && (
                     <input
@@ -668,6 +685,62 @@ export function HostOverviewPage() {
                     />
                   )}
                 </div>
+                {hopScanOpen && (
+                  <div
+                    data-testid="host-hop-scan-bar"
+                    className="mb-3 flex flex-col gap-2 rounded border border-border bg-bg-card p-3 font-mono text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={hopScanDir}
+                        onChange={(e) => setHopScanDir(e.target.value)}
+                        aria-label="Hop scan directory"
+                        className="min-w-[180px] flex-1 rounded border border-border bg-bg-primary px-2.5 py-1 text-xs text-text-primary outline-none focus:border-accent-green"
+                      />
+                      <button
+                        type="button"
+                        disabled={hopScanning}
+                        onClick={() => handleHopScan(true)}
+                        className="rounded border border-border bg-bg-inset px-2 py-1 text-[11px] text-text-primary hover:border-accent-green disabled:opacity-60"
+                      >
+                        Preview (-p)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={hopScanning}
+                        onClick={() => handleHopScan(false)}
+                        className={controlClass({ variant: "wide" })}
+                      >
+                        {hopScanning ? "Scanning…" : "Scan & Register"}
+                      </button>
+                    </div>
+                    {hopScanPreview !== null && (
+                      <div className="flex flex-col gap-1.5 rounded border border-border bg-bg-inset p-2">
+                        <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap text-[10px] text-text-secondary">
+                          {hopScanPreview}
+                        </pre>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setHopScanPreview(null)}
+                            className="rounded border border-border px-2 py-0.5 text-[10px] text-text-secondary hover:text-text-primary"
+                          >
+                            Discard
+                          </button>
+                          <button
+                            type="button"
+                            disabled={hopScanning}
+                            onClick={() => handleHopScan(false)}
+                            className="rounded border border-accent-green bg-accent-green/20 px-2 py-0.5 text-[10px] font-semibold text-accent-green hover:bg-accent-green/30"
+                          >
+                            Apply now
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredHopRepos.map((repo) => {
                     const openList = getOpenWorkspacesForRepo(repo, hopOpenMap);

@@ -2,18 +2,21 @@ import { test, expect, type Page } from "@playwright/test";
 import { openPalette, seedComposeStrip } from "./_ready";
 import { mockStateSocket } from "./_state-socket-mock";
 
-// Workspace & `hop` Repo Launcher (`⌘N` tap-vs-hold progressive disclosure,
-// Design 2 two-pane launcher, always-create auto-unique workspace semantics,
-// 1-click scan onboarding, Host Overview `REPOS (HOP)`, and `Cmd+K` parity).
+// Workspace & `hop` Repo Launcher v2 (`⌘N` H2 tap-vs-hold progressive
+// disclosure, live measured `<aside aria-label="Sidebar">` spatial overlay,
+// `Shell / Agent` boot modes, pure `1–9` quick-launch with `/` filter focus,
+// Smart Filter git URL / path detection, always-on `↻ Scan` with `-p` preview,
+// inline `×` registry removal, lazy worktree expansion, C1 terminal-first clone,
+// and Host Overview `REPOS (HOP)` parity).
 //
 // Shared setup: fully mocked — no live tmux or host `hop.yaml` required.
 // `mockBackend(page, hopStatus)` intercepts `/api/servers` (GET and POST),
-// `/api/hop/repos`, `/api/hop/scan`, `/api/hop/clone`, `/api/operator/start`,
-// `/api/sessions/*/windows`, `/api/boards`, `/api/directories`, `/api/worktrees`,
-// `/ws/terminals`, and `/ws/state` (serving workspace `hexokit` at
-// `/home/u/code/sahil87/hexokit.worktrees/sunny-merlin`). `spoofMacShell(page)`
-// sets `Navigator.prototype.platform = "MacIntel"` and `window.runkitShell` so
-// `⌘N` (`create-server`) resolves live in Playwright's Chromium browser.
+// `/api/hop/repos` (supporting `?trees=1`), `/api/hop/scan`, `/api/hop/add`,
+// `/api/hop/clone`, `/api/hop/rm`, `/api/hop/clone-workspace`, `/api/boards`,
+// `/api/directories`, `/api/worktrees`, `/ws/terminals`, and `/ws/state`
+// (serving workspace `hexokit` at `/home/u/code/sahil87/hexokit.worktrees/sunny-merlin`).
+// `spoofMacShell(page)` sets `Navigator.prototype.platform = "MacIntel"` and
+// `window.runkitShell` so `⌘N` (`create-server`) resolves live in Chromium.
 
 const SERVER = "hexokit";
 
@@ -24,6 +27,15 @@ const SAMPLE_REPOS = [
     url: "git@github.com:sahil87/hexokit.git",
     group: "sahil87",
     cloned: true,
+    worktrees: [
+      { name: "main", path: "/home/u/code/sahil87/hexokit", dirty: false, unpushed: 0 },
+      {
+        name: "bright-lagoon",
+        path: "/home/u/code/sahil87/hexokit.worktrees/bright-lagoon",
+        dirty: true,
+        unpushed: 1,
+      },
+    ],
   },
   {
     name: "fab-kit",
@@ -83,10 +95,11 @@ async function mockBackend(
   initialHopStatus: "ready" | "unconfigured" | "missing" = "ready",
 ) {
   let hopStatus = initialHopStatus;
+  let repos = initialHopStatus === "ready" ? [...SAMPLE_REPOS] : [];
   const createdServers: Array<{ name: string; cwd?: string }> = [];
   const scanBodies: Array<Record<string, unknown>> = [];
-  const cloneBodies: Array<Record<string, unknown>> = [];
-  const operatorStarts: Array<Record<string, unknown>> = [];
+  const rmBodies: Array<Record<string, unknown>> = [];
+  const cloneWorkspaceBodies: Array<Record<string, unknown>> = [];
 
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/windows/*/select*", (route) =>
@@ -106,7 +119,7 @@ async function mockBackend(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ directories: [] }),
+      body: JSON.stringify({ directories: ["/home/u/scratch/demo"] }),
     }),
   );
   await page.route("**/api/servers", async (route) => {
@@ -117,199 +130,255 @@ async function mockBackend(
       };
       createdServers.push(body);
       return route.fulfill({
-        status: 200,
+        status: 201,
         contentType: "application/json",
-        body: JSON.stringify({ ok: true, group: "main" }),
+        body: JSON.stringify({ ok: true, group: "main", windowId: "@1" }),
       });
     }
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([{ name: SERVER, sessionCount: 1 }]),
+      body: JSON.stringify([{ name: SERVER, sessionCount: 1, defaultWindowId: "@1" }]),
     });
   });
-  await page.route("**/api/hop/repos*", (route) =>
-    route.fulfill({
+  await page.route("**/api/hop/repos*", (route) => {
+    const reqUrl = new URL(route.request().url());
+    const withTrees = reqUrl.searchParams.get("trees") === "1";
+    const list = repos.map((r) =>
+      withTrees ? r : { name: r.name, path: r.path, url: r.url, group: r.group, cloned: r.cloned },
+    );
+    return route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
         status: hopStatus,
-        repos: hopStatus === "ready" ? SAMPLE_REPOS : [],
+        repos: hopStatus === "ready" ? list : [],
       }),
-    }),
-  );
+    });
+  });
   await page.route("**/api/hop/scan*", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
     scanBodies.push(body);
+    if (body.dryRun) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: hopStatus,
+          repos,
+          output: "+ would add: acme/rocket",
+          dryRun: true,
+        }),
+      });
+    }
     hopStatus = "ready";
+    repos = [...SAMPLE_REPOS];
     return route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
         status: "ready",
-        repos: SAMPLE_REPOS,
+        repos,
         output: "registered 4",
       }),
     });
   });
-  await page.route("**/api/hop/clone*", async (route) => {
-    const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
-    cloneBodies.push(body);
+  await page.route("**/api/hop/rm*", async (route) => {
+    const body = JSON.parse(route.request().postData() ?? "{}") as { name: string };
+    rmBodies.push(body);
+    repos = repos.filter((r) => r.name !== body.name);
     return route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        ok: true,
-        repo: { ...SAMPLE_REPOS[2], cloned: true },
+        status: repos.length > 0 ? "ready" : "unconfigured",
+        repos,
       }),
     });
   });
-  await page.route("**/api/operator/start*", async (route) => {
+  await page.route("**/api/hop/clone-workspace*", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
-    operatorStarts.push(body);
+    cloneWorkspaceBodies.push(body);
     return route.fulfill({
-      status: 202,
+      status: 201,
       contentType: "application/json",
-      body: JSON.stringify({ windowId: "@7", server: "fab-kit" }),
+      body: JSON.stringify({ ok: true, group: String(body.server ?? "clone"), windowId: "@1" }),
     });
   });
+  await page.route("**/api/riff*", async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ server: "fab-kit", session: "main", window: "agent", windowId: "@2" }),
+    }),
+  );
 
   await mockStateSocket(page, { sessions: sessionsPayload() });
-  return { createdServers, scanBodies, cloneBodies, operatorStarts };
+  return { createdServers, scanBodies, rmBodies, cloneWorkspaceBodies };
 }
 
 test.beforeEach(async ({ page }) => {
   await seedComposeStrip(page, false);
 });
 
-test.describe("workspace & hop launcher", () => {
+test.describe("workspace & hop launcher v2", () => {
   /**
-   * Proves: tapping `⌘N` opens `WorkspaceLauncherOverlay` immediately in
-   * bloomed mode (Design 2 with hop repos & containers), always creates an
-   * auto-uniqued workspace (`hexokit-2`) on `Enter` even when `hexokit` is
-   * already open, jumps to `hexokit` on `Jump ↗`, and opens `NewSheet` via
-   * `New Workspace at folder…`.
+   * Proves: H2 tap-vs-hold restoration on desktop `⌘N`: quick tap (< 180 ms)
+   * opens `NewSheet`, while holding `⌘N` past 180 ms shows the radial dial
+   * inside a live-measured `<aside aria-label="Sidebar">` spatial highlight
+   * and blooms at 700 ms (or on `ArrowDown`).
    *
    * Steps:
    * 1. Spoof macOS shell; mock backend with `hop` ready; navigate to `/hexokit/1`.
-   * 2. Quick-press `Meta+KeyN` → assert `workspace-launcher-overlay` opens directly
-   *    in `bloomed` mode showing `New Workspace and Containers`.
-   * 3. Verify `hexokit` shows `1 open` and `→ hexokit-2`. Click `Jump ↗` →
-   *    navigates to `/hexokit/1` without creating a workspace.
-   * 4. Re-open via `Meta+KeyN` and press `Enter` →
-   *    `POST /api/servers` receives `{ name: "hexokit-2", cwd: "/home/u/code/sahil87/hexokit" }`.
+   * 2. Quick-press `Meta+KeyN` → assert `New` sheet dialog opens (not `WorkspaceLauncherOverlay`).
+   * 3. Dismiss `New` sheet with `Escape`.
+   * 4. Hold `Meta+KeyN` past 180 ms → assert `workspace-launcher-overlay` enters
+   *    `holding` phase and `[data-testid="workspace-launcher-target-zone"]` matches
+   *    `<aside aria-label="Sidebar">` bounding rect, then blooms at 700 ms.
    */
-  test("tap ⌘N opens WorkspaceLauncherOverlay directly, always creates hexokit-2 on Enter, and jumps on Jump ↗", async ({ page }) => {
+  test("H2 tap-vs-hold: tap opens NewSheet, hold shows live-measured sidebar dial and blooms at 700ms", async ({ page }) => {
     await spoofMacShell(page);
-    const { createdServers } = await mockBackend(page, "ready");
+    await mockBackend(page, "ready");
     await page.goto(`/${SERVER}/1`);
     await expect(page.getByText("sunny-merlin").first()).toBeVisible();
 
+    // Quick tap (< 180ms) -> NewSheet
     await page.keyboard.press("Meta+KeyN");
-    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "bloomed");
-    const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
-    await expect(dialog).toBeVisible({ timeout: 2_000 });
+    const newSheet = page.getByRole("dialog", { name: "New" });
+    await expect(newSheet).toBeVisible({ timeout: 2_000 });
+    await page.keyboard.press("Escape");
+    await expect(newSheet).toBeHidden();
 
-    const hexokitRow = dialog.getByTestId("launcher-repo-hexokit");
-    await expect(hexokitRow).toContainText("1 open");
-    await expect(hexokitRow).toContainText("→ hexokit-2");
+    // Hold -> radial dial -> bloom
+    await page.keyboard.down("Meta");
+    await page.keyboard.down("KeyN");
+    const overlay = page.getByTestId("workspace-launcher-overlay");
+    await expect(overlay).toHaveAttribute("data-phase", "holding", { timeout: 1_500 });
 
-    await hexokitRow.getByRole("button", { name: "Jump ↗" }).click();
-    await expect(dialog).toBeHidden();
-    expect(createdServers).toHaveLength(0);
+    const asideBox = await page.locator('aside[aria-label="Sidebar"]').boundingBox();
+    const zoneBox = await page.getByTestId("workspace-launcher-target-zone").boundingBox();
+    expect(asideBox).not.toBeNull();
+    expect(zoneBox).not.toBeNull();
+    expect(Math.abs(zoneBox!.x - asideBox!.x)).toBeLessThan(2);
+    expect(Math.abs(zoneBox!.y - asideBox!.y)).toBeLessThan(2);
+    expect(Math.abs(zoneBox!.width - asideBox!.width)).toBeLessThan(2);
 
-    // Re-open via Meta+KeyN and press Enter to verify always-create hexokit-2.
-    await page.keyboard.press("Meta+KeyN");
-    await expect(dialog).toBeVisible({ timeout: 2_000 });
-
-    await page.keyboard.press("Enter");
-    await expect.poll(() => createdServers.length).toBe(1);
-    expect(createdServers[0]).toEqual({
-      name: "hexokit-2",
-      cwd: "/home/u/code/sahil87/hexokit",
-    });
+    await expect(overlay).toHaveAttribute("data-phase", "bloomed", { timeout: 2_000 });
+    await page.keyboard.up("KeyN");
+    await page.keyboard.up("Meta");
   });
 
   /**
-   * Proves: when `hop` is `unconfigured`, pressing `⌘N` opens on `⚡ Setup hop`,
-   * clicking `Scan with hop` calls `POST /api/hop/scan` and transitions live
-   * to `ready`, and toggling `Tab` to `Operator` passes `dir` to
-   * `POST /api/operator/start` upon creating `fab-kit`.
+   * Proves: bloomed `WorkspaceLauncherOverlay` focuses the dialog so bare `1–9`
+   * immediately launches items, `/` focuses the filter input, `Tab` toggles
+   * strictly `Shell ↔ Agent`, open rows omit `→ hexokit-2`, and Smart Filter
+   * git URLs trigger C1 terminal-first clone (`POST /api/hop/clone-workspace`).
    *
    * Steps:
-   * 1. Spoof macOS shell; mock backend with `hop` `unconfigured`; open `/hexokit/1`.
-   * 2. Press `Meta+KeyN` so Design 2 opens on `⚡ Setup hop`.
-   * 3. Click `Scan with hop` → `POST /api/hop/scan` fires (`~/code`) and `sahil87`
-   *    repo rows appear live.
-   * 4. Press `Tab` twice (`Shell → Agent → Operator`), select `fab-kit`, and
-   *    click it → `POST /api/servers` creates `fab-kit` and `POST /api/operator/start`
-   *    receives `{ dir: "/home/u/code/sahil87/fab-kit" }`.
+   * 1. Spoof macOS shell; mock backend (`ready`); navigate to `/hexokit/1`.
+   * 2. Hold `Meta+KeyN` to bloom `WorkspaceLauncherOverlay`.
+   * 3. Verify `hexokit` omits `→ hexokit-2`, header toggle shows only `Shell` and
+   *    `Agent` (`Tab` toggles `shell` → `agent`), and bare `2` launches `fab-kit`
+   *    in `agent` mode without typing into the filter input.
+   * 4. Re-open via palette (`Workspace: New Launcher`), press `/` to focus the
+   *    filter input, paste `git@github.com:acme/rocket.git`, and press `Enter` →
+   *    `POST /api/hop/clone-workspace` fires with `url` and `group: "sahil87"`.
    */
-  test("1-click scan transitions unconfigured -> ready and Operator boot mode starts operator with dir", async ({ page }) => {
+  test("pure 1-9 quick launch, Shell/Agent toggle, row diet, / filter, and Smart Filter C1 URL clone", async ({ page }) => {
     await spoofMacShell(page);
-    const { createdServers, scanBodies, operatorStarts } = await mockBackend(
-      page,
-      "unconfigured",
-    );
+    const { createdServers, cloneWorkspaceBodies } = await mockBackend(page, "ready");
     await page.goto(`/${SERVER}/1`);
     await expect(page.getByText("sunny-merlin").first()).toBeVisible();
 
-    await page.keyboard.press("Meta+KeyN");
+    await page.keyboard.down("Meta");
+    await page.keyboard.down("KeyN");
+    const overlay = page.getByTestId("workspace-launcher-overlay");
+    await expect(overlay).toHaveAttribute("data-phase", "bloomed", { timeout: 2_000 });
+    await page.keyboard.up("KeyN");
+    await page.keyboard.up("Meta");
+
     const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
-    await expect(dialog).toBeVisible({ timeout: 2_000 });
+    await expect(dialog.getByTestId("launcher-repo-hexokit")).toContainText("1 open");
+    await expect(dialog.getByTestId("launcher-repo-hexokit")).not.toContainText("→ hexokit-2");
 
-    await expect(dialog.getByTestId("rail-__setup")).toHaveAttribute("aria-selected", "true");
-    await dialog.getByRole("button", { name: "Scan with hop" }).click();
-
-    await expect.poll(() => scanBodies.length).toBe(1);
-    expect(scanBodies[0]).toEqual({ dir: "~/code" });
-    await expect(dialog.getByTestId("launcher-repo-fab-kit")).toBeVisible();
+    const bootToggle = dialog.getByTestId("workspace-boot-mode-toggle");
+    await expect(bootToggle).toContainText("Shell");
+    await expect(bootToggle).toContainText("Agent");
+    await expect(bootToggle).not.toContainText("Operator");
 
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute(
-      "data-boot-mode",
-      "operator",
-    );
+    await expect(overlay).toHaveAttribute("data-boot-mode", "agent");
 
-    await dialog.getByTestId("launcher-repo-fab-kit").click();
+    // Bare key "2" immediately launches fab-kit
+    await page.keyboard.press("Digit2");
     await expect.poll(() => createdServers.length).toBe(1);
     expect(createdServers[0]).toEqual({
       name: "fab-kit",
       cwd: "/home/u/code/sahil87/fab-kit",
     });
-    await expect.poll(() => operatorStarts.length).toBe(1);
-    expect(operatorStarts[0]).toEqual({ dir: "/home/u/code/sahil87/fab-kit" });
+
+    // Re-open via palette (Meta+KeyK under Mac shell spoof) and test / filter + Smart Filter git URL -> C1 clone-workspace
+    await page.keyboard.press("Meta+KeyK");
+    const paletteInput = page.getByPlaceholder("Type a command");
+    await expect(paletteInput).toBeVisible({ timeout: 3_000 });
+    await paletteInput.fill("Workspace: New Launcher");
+    await page.getByText("Workspace: New Launcher").first().click();
+    await expect(dialog).toBeVisible();
+
+    await page.keyboard.press("Slash");
+    const filterInput = dialog.getByLabel("Filter workspaces and hop repos");
+    await expect(filterInput).toBeFocused();
+    await filterInput.fill("git@github.com:acme/rocket.git");
+    await expect(dialog.getByTestId("launcher-smart-url-action")).toBeVisible();
+    await page.keyboard.press("Enter");
+
+    await expect.poll(() => cloneWorkspaceBodies.length).toBe(1);
+    expect(cloneWorkspaceBodies[0]).toMatchObject({
+      server: "rocket",
+      url: "git@github.com:acme/rocket.git",
+      group: "sahil87",
+    });
   });
 
   /**
-   * Proves: Host Overview (`/`) displays `REPOS (HOP)` with `N open` badges and
-   * `Cmd+K` palette exposes `Workspace: New Launcher` and `Hop: Open Repo…` in a
-   * plain browser host (Constitution V fallback).
+   * Proves: always-on `↻ Scan` (with `-p` preview + `-g` group), lazy `⑂ N`
+   * worktrees, inline `×` → `Confirm rm`, and Host Overview `REPOS (HOP)`
+   * always-on `↻ Scan` all work cleanly.
    *
    * Steps:
-   * 1. Mock backend (`hop` ready) in a plain browser (no `runkitShell` spoof);
-   *    navigate to `/`.
-   * 2. Assert `Repos (hop)` section renders `hexokit` (`1 open`) and `planner`
-   *    (`not cloned`).
-   * 3. Open `Cmd+K` palette (`Shift+Control+k`), search `Workspace: New Launcher`,
-   *    and trigger it → Design 2 launcher opens.
+   * 1. Mock backend (`ready`) in plain browser; navigate to `/`.
+   * 2. Verify Host Overview `REPOS (HOP)` exposes `↻ Scan` toggle, click it,
+   *    and run `Preview (-p)` → preview output renders without changing list.
+   * 3. Open `Workspace: New Launcher` via `Cmd+K`, expand `⑂ 2` worktrees on
+   *    `hexokit`, and run two-step `×` → `Confirm rm` on `planner` → `POST /api/hop/rm`
+   *    removes `planner` in place.
    */
-  test("Host Overview renders REPOS (HOP) and Cmd+K palette opens Workspace: New Launcher", async ({ page }) => {
-    await mockBackend(page, "ready");
+  test("always-on Scan (-p), lazy worktree expansion, inline rm, and Host Overview scan", async ({ page }) => {
+    const { scanBodies, rmBodies } = await mockBackend(page, "ready");
     await page.goto("/");
 
     const hopSection = page.getByTestId("host-hop-section");
     await expect(hopSection).toBeVisible();
-    await expect(hopSection).toContainText("1 open");
-    await expect(hopSection).toContainText("not cloned");
+    await hopSection.getByTestId("host-hop-scan-toggle").click();
+    const hostScanBar = hopSection.getByTestId("host-hop-scan-bar");
+    await hostScanBar.getByRole("button", { name: "Preview (-p)" }).click();
+    await expect.poll(() => scanBodies.length).toBe(1);
+    expect(scanBodies[0]).toMatchObject({ dir: "~/code", dryRun: true });
+    await expect(hostScanBar).toContainText("+ would add: acme/rocket");
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Workspace: New Launcher");
     await page.getByText("Workspace: New Launcher").first().click();
 
-    await expect(
-      page.getByRole("dialog", { name: "New Workspace and Containers" }),
-    ).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
+    await expect(dialog.getByTestId("launcher-wt-toggle-hexokit")).toBeVisible();
+    await dialog.getByTestId("launcher-wt-toggle-hexokit").click();
+    await expect(dialog.getByTestId("launcher-wt-row-hexokit-bright-lagoon")).toBeVisible();
+
+    await dialog.getByTestId("launcher-rm-planner").click();
+    await dialog.getByTestId("launcher-rm-confirm-planner").click();
+    await expect.poll(() => rmBodies.length).toBe(1);
+    expect(rmBodies[0]).toEqual({ name: "planner" });
+    await expect(dialog.getByTestId("launcher-repo-planner")).toBeHidden();
   });
 });

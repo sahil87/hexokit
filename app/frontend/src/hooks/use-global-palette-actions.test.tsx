@@ -49,12 +49,13 @@ vi.mock("@/api/client", () => ({
   getHopRepos: vi.fn().mockResolvedValue({ status: "missing", repos: [] }),
   scanHopRepos: vi.fn().mockResolvedValue({ status: "ready", repos: [] }),
   cloneHopRepo: vi.fn(),
+  cloneHopWorkspace: vi.fn().mockResolvedValue({ ok: true, group: "planner", windowId: "@0" }),
   createServer: vi.fn().mockResolvedValue({ ok: true, windowId: "@0" }),
   spawnRiff: vi.fn(),
   getAllServerColors: vi.fn().mockResolvedValue({}),
   setServerColor: vi.fn(),
 }));
-import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets, getHopRepos, scanHopRepos, cloneHopRepo, createServer } from "@/api/client";
+import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets, getHopRepos, scanHopRepos, cloneHopWorkspace, createServer } from "@/api/client";
 import { subscribeWorkspaceLauncher } from "@/lib/workspace-launcher";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
@@ -177,7 +178,7 @@ describe("useGlobalPaletteActions", () => {
     vi.mocked(getGigPresets).mockReset().mockResolvedValue(GIG_INSTALLED);
     vi.mocked(getHopRepos).mockReset().mockResolvedValue({ status: "missing", repos: [] });
     vi.mocked(scanHopRepos).mockReset().mockResolvedValue({ status: "ready", repos: [] });
-    vi.mocked(cloneHopRepo).mockReset();
+    vi.mocked(cloneHopWorkspace).mockReset().mockResolvedValue({ ok: true, group: "planner", windowId: "@0" });
     vi.mocked(createServer).mockReset().mockResolvedValue({ ok: true, windowId: "@0" });
   });
   afterEach(() => {
@@ -1262,8 +1263,8 @@ describe("useGlobalPaletteActions — Hosts settings & canonical URL copy", () =
 describe("useGlobalPaletteActions — Workspace launcher & hop actions", () => {
   it("always registers Workspace: New Launcher and omits hop actions when hop is missing", async () => {
     vi.mocked(getHopRepos).mockResolvedValue({ status: "missing", repos: [] });
-    const opened: Array<string | undefined> = [];
-    const unsub = subscribeWorkspaceLauncher((rail) => opened.push(rail));
+    const opened: unknown[] = [];
+    const unsub = subscribeWorkspaceLauncher((opts) => opened.push(opts));
     try {
       renderHook();
       await waitFor(() => expect(ids()).toContain("workspace-launcher-open"));
@@ -1278,7 +1279,7 @@ describe("useGlobalPaletteActions — Workspace launcher & hop actions", () => {
     }
   });
 
-  it("registers Hop: Open Repo… and Hop: Scan Repos… when hop is ready, and clones+creates auto-uniqued workspace", async () => {
+  it("registers Hop: Open Repo… and Hop: Scan Repos… when hop is ready, and launches C1 clone-workspace for uncloned repos", async () => {
     const readyPayload = {
       status: "ready" as const,
       repos: [
@@ -1287,41 +1288,50 @@ describe("useGlobalPaletteActions — Workspace launcher & hop actions", () => {
       ],
     };
     vi.mocked(getHopRepos).mockResolvedValue(readyPayload);
-    vi.mocked(cloneHopRepo).mockResolvedValue({
+    vi.mocked(cloneHopWorkspace).mockResolvedValue({
       ok: true,
-      repo: { ...readyPayload.repos[1], cloned: true },
+      group: "planner",
+      windowId: "@0",
     });
 
-    renderHook(undefined, [{ name: "hexokit", sessionCount: 1 }]);
-    await waitFor(() => expect(ids()).toContain("hop-open-repo"));
-    expect(ids()).toContain("hop-scan-repos");
+    const opened: unknown[] = [];
+    const unsub = subscribeWorkspaceLauncher((opts) => opened.push(opts));
+    try {
+      renderHook(undefined, [{ name: "hexokit", sessionCount: 1 }]);
+      await waitFor(() => expect(ids()).toContain("hop-open-repo"));
+      expect(ids()).toContain("hop-scan-repos");
 
-    const openRepo = captured.find((a) => a.id === "hop-open-repo")!;
-    const rows = await (openRepo.subList!.rows as () => Promise<PaletteAction[]>)();
-    expect(rows.map((r) => r.label)).toEqual(["hexokit", "planner"]);
+      const openRepo = captured.find((a) => a.id === "hop-open-repo")!;
+      const rows = await (openRepo.subList!.rows as () => Promise<PaletteAction[]>)();
+      expect(rows.map((r) => r.label)).toEqual(["hexokit", "planner"]);
 
-    act(() => rows[0].onSelect());
-    await waitFor(() =>
-      expect(createServer).toHaveBeenCalledWith("hexokit-2", "/home/u/code/hexokit"),
-    );
+      act(() => rows[0].onSelect());
+      await waitFor(() =>
+        expect(createServer).toHaveBeenCalledWith("hexokit-2", "/home/u/code/hexokit"),
+      );
 
-    act(() => rows[1].onSelect());
-    await waitFor(() => expect(cloneHopRepo).toHaveBeenCalledWith("planner"));
-    await waitFor(() =>
-      expect(createServer).toHaveBeenCalledWith("planner", "/home/u/code/planner"),
-    );
+      act(() => rows[1].onSelect());
+      await waitFor(() =>
+        expect(cloneHopWorkspace).toHaveBeenCalledWith({ server: "planner", name: "planner" }),
+      );
+
+      act(() => captured.find((a) => a.id === "hop-scan-repos")!.onSelect());
+      expect(opened).toEqual([{ openDrawer: "scan" }]);
+    } finally {
+      unsub();
+    }
   });
 
-  it("Hop: Scan Repos… opens launcher on __setup when hop is unconfigured", async () => {
+  it("Hop: Scan Repos… opens launcher on __setup with scan drawer when hop is unconfigured", async () => {
     vi.mocked(getHopRepos).mockResolvedValue({ status: "unconfigured", repos: [] });
-    const opened: Array<string | undefined> = [];
-    const unsub = subscribeWorkspaceLauncher((rail) => opened.push(rail));
+    const opened: unknown[] = [];
+    const unsub = subscribeWorkspaceLauncher((opts) => opened.push(opts));
     try {
       renderHook();
       await waitFor(() => expect(ids()).toContain("hop-scan-repos"));
       expect(ids()).not.toContain("hop-open-repo");
       act(() => captured.find((a) => a.id === "hop-scan-repos")!.onSelect());
-      expect(opened).toEqual(["__setup"]);
+      expect(opened).toEqual([{ initialRail: "__setup", openDrawer: "scan" }]);
     } finally {
       unsub();
     }

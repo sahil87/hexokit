@@ -1,0 +1,58 @@
+id: fqei
+name: 261217-fqei-cmd-n-hop-launcher-v2
+created: 2026-12-17T17:17:36Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 28
+    acceptance_completed: 28
+confidence:
+    certain: 9
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.5
+        reversibility: 89.0
+        competence: 92.0
+        disambiguation: 88.5
+stage_metrics:
+    intake: {started_at: "2026-12-17T17:17:36Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-17T17:19:36Z", first_started_at: "2026-12-17T17:17:36Z", active_s: 78}
+    apply: {started_at: "2026-12-17T17:50:00Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T17:57:14Z", first_started_at: "2026-12-17T17:19:36Z", active_s: 1603}
+    review: {started_at: "2026-12-17T17:57:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T18:01:14Z", first_started_at: "2026-12-17T17:39:05Z", active_s: 895}
+    hydrate: {started_at: "2026-12-17T18:01:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T18:05:10Z", first_started_at: "2026-12-17T18:01:14Z", active_s: 236}
+    ship: {started_at: "2026-12-17T18:05:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T18:10:20Z", first_started_at: "2026-12-17T18:05:10Z", active_s: 310}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1476
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 6750
+    deleted: 560
+    net: 6190
+    excluding:
+        added: 4057
+        deleted: 532
+        net: 3525
+    tests:
+        added: 886
+        deleted: 142
+        net: 744
+    computed_at: "2026-12-17T18:10:20Z"
+    computed_at_stage: ship
+summary: 'Upgraded ⌘N + hop launcher to v2: H2 hold dial, measured sidebar spatial highlight, Shell/Agent toggle, pure 1–9 + / Smart Filter, always-on Scan (-p/-g) & +Add/URL drawers, lazy worktrees, inline rm, C1 terminal-first clone, and C2 batch clone'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-17T18:10:20Z

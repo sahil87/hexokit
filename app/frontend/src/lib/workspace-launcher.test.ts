@@ -5,12 +5,16 @@ import {
   WORKSPACE_CONTAINERS,
   cycleBootMode,
   deriveHopGroups,
+  deriveRepoNameFromUrl,
+  detectLauncherQueryKind,
   disabledReasonForContainer,
   filterWorkspaceLauncherItems,
   getOpenWorkspacesForRepo,
   initialRailKey,
   nextWorkspaceNameForRepo,
   openWorkspacesByPath,
+  requestWorkspaceLauncher,
+  subscribeWorkspaceLauncher,
 } from "./workspace-launcher";
 
 const REPOS: HopRepo[] = [
@@ -22,11 +26,10 @@ const REPOS: HopRepo[] = [
 ];
 
 describe("cycleBootMode", () => {
-  it("cycles Shell -> Agent -> Operator -> Shell and supports reverse", () => {
+  it("cycles strictly Shell <-> Agent without Operator", () => {
     expect(cycleBootMode("shell")).toBe("agent");
-    expect(cycleBootMode("agent")).toBe("operator");
-    expect(cycleBootMode("operator")).toBe("shell");
-    expect(cycleBootMode("shell", -1)).toBe("operator");
+    expect(cycleBootMode("agent")).toBe("shell");
+    expect(cycleBootMode("shell", -1)).toBe("agent");
   });
 });
 
@@ -133,11 +136,52 @@ describe("disabledReasonForContainer & filterWorkspaceLauncherItems", () => {
     expect(containerMatch.map((i) => (i.kind === "container" ? i.container.id : ""))).toEqual(["ws-operator"]);
   });
 
-  it("returns active rail items when filter is empty", () => {
+  it("returns active rail items when filter is empty and applies statusFilter", () => {
     const containers = filterWorkspaceLauncherItems("__containers", "", REPOS, WORKSPACE_CONTAINERS, "missing");
     expect(containers).toHaveLength(WORKSPACE_CONTAINERS.length);
     expect(filterWorkspaceLauncherItems("__setup", "", REPOS, WORKSPACE_CONTAINERS, "unconfigured")).toEqual([]);
     const wvrdz = filterWorkspaceLauncherItems("wvrdz", "", REPOS, WORKSPACE_CONTAINERS, "ready");
     expect(wvrdz).toEqual([{ kind: "repo", repo: REPOS[2] }]);
+
+    const openMap = new Map<string, string[]>([["~/code/sahil87/hexokit", ["hexokit"]]]);
+    expect(
+      filterWorkspaceLauncherItems("sahil87", "", REPOS, WORKSPACE_CONTAINERS, "ready", undefined, "open", openMap)
+        .map((i) => (i.kind === "repo" ? i.repo.name : "")),
+    ).toEqual(["hexokit"]);
+    expect(
+      filterWorkspaceLauncherItems("sahil87", "", REPOS, WORKSPACE_CONTAINERS, "ready", undefined, "uncloned", openMap)
+        .map((i) => (i.kind === "repo" ? i.repo.name : "")),
+    ).toEqual(["planner"]);
+  });
+});
+
+describe("detectLauncherQueryKind & deriveRepoNameFromUrl", () => {
+  it("detects empty, url, path, and text queries safely", () => {
+    expect(detectLauncherQueryKind("")).toBe("empty");
+    expect(detectLauncherQueryKind("   ")).toBe("empty");
+    expect(detectLauncherQueryKind("https://github.com/acme/rocket.git")).toBe("url");
+    expect(detectLauncherQueryKind("ssh://git@github.com/acme/rocket.git")).toBe("url");
+    expect(detectLauncherQueryKind("git@github.com:acme/rocket.git")).toBe("url");
+    expect(detectLauncherQueryKind("file:///etc/passwd")).toBe("text");
+    expect(detectLauncherQueryKind("ext::sh -c id")).toBe("text");
+    expect(detectLauncherQueryKind("--upload-pack=sh")).toBe("text");
+    expect(detectLauncherQueryKind("~/code/demo")).toBe("path");
+    expect(detectLauncherQueryKind("/tmp/demo")).toBe("path");
+    expect(detectLauncherQueryKind("./demo")).toBe("path");
+    expect(detectLauncherQueryKind("hexokit")).toBe("text");
+  });
+
+  it("derives repository names from URLs", () => {
+    expect(deriveRepoNameFromUrl("git@github.com:acme/rocket.git")).toBe("rocket");
+    expect(deriveRepoNameFromUrl("https://github.com/acme/nova/")).toBe("nova");
+  });
+
+  it("normalizes string and options in requestWorkspaceLauncher", () => {
+    const received: unknown[] = [];
+    const unsub = subscribeWorkspaceLauncher((opts) => received.push(opts));
+    requestWorkspaceLauncher("__setup");
+    requestWorkspaceLauncher({ openDrawer: "scan" });
+    unsub();
+    expect(received).toEqual([{ initialRail: "__setup" }, { openDrawer: "scan" }]);
   });
 });

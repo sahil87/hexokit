@@ -301,7 +301,7 @@ import { useBoards } from "@/hooks/use-boards";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { useCreateGroup } from "@/hooks/use-create-group";
-import { useCreateWorkspace } from "@/hooks/use-create-workspace";
+import { useCloneHopWorkspace, useCreateWorkspace } from "@/hooks/use-create-workspace";
 import { deriveSheetName, normalizeFolder, windowBranch } from "@/lib/new-sheet";
 import { abbreviateHomePath, parseFabChange } from "@/lib/format";
 import { useCreateTab } from "@/hooks/use-create-tab";
@@ -651,6 +651,7 @@ function AppLayoutContent() {
   const isMobileLayout = useIsMobile();
   const { openNewSheet: openLayoutNewSheet, newSheetOpen: layoutNewSheetOpen } = useNewSheet();
   const createWorkspaceLayout = useCreateWorkspace();
+  const cloneHopWorkspaceLayout = useCloneHopWorkspace();
   const { createGroup: createGroupLayout } = useCreateGroup();
   const {
     servers: layoutServers,
@@ -698,8 +699,8 @@ function AppLayoutContent() {
   const workspaceLauncherRef = useRef<WorkspaceLauncherController | null>(null);
   const workspaceLauncherPhaseRef = useRef<WorkspaceLauncherPhase>("idle");
   useEffect(() => {
-    return subscribeWorkspaceLauncher((initialRail) => {
-      workspaceLauncherRef.current?.openBloomed(initialRail);
+    return subscribeWorkspaceLauncher((opts) => {
+      workspaceLauncherRef.current?.openBloomed(opts);
     });
   }, []);
 
@@ -773,6 +774,42 @@ function AppLayoutContent() {
     [layoutServers, layoutSessionsByServer, layoutSessionOrderByServer, navigate],
   );
 
+  // The popout posture (AppShell publishes it through the slot context): the
+  // `?pop=` terminal-route window renders chrome-less — no top bar, no quake
+  // drawer/tongue, no command palette (spec surface-layout.md § Verbs → Pop
+  // out; the popout's keyboard exit is closing the window).
+  const popoutChromeless = useTopBarPopout();
+  const popoutTitle = useTopBarPopoutTitle();
+  const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
+  const showDesktopStrip = !isMobileLayout && !hideTopBar;
+  const showQuickHostSwitcher =
+    !hideTopBar && (isMobileLayout || !(topBarSlot?.sidebarOpen ?? false));
+
+  const layoutHoldHandlers = useMemo<KeybindingHoldHandlers>(
+    () => ({
+      "create-server":
+        !isMobileLayout && !popoutChromeless
+          ? {
+              onHoldStart: () => {
+                if (
+                  isModalOpen() ||
+                  layoutNewSheetOpen ||
+                  paletteOpen ||
+                  workspaceLauncherPhaseRef.current !== "idle"
+                ) {
+                  return;
+                }
+                workspaceLauncherRef.current?.startHold();
+              },
+              onHoldRelease: () => {
+                workspaceLauncherRef.current?.releaseHold();
+              },
+            }
+          : undefined,
+    }),
+    [isMobileLayout, popoutChromeless, layoutNewSheetOpen, paletteOpen],
+  );
+
   // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘O / ⇧⌘O role-board
   // toggles — dispatched at the LAYOUT so they work on every route (including
   // the host overview and NotFound routes, which mount no AppShell/BoardPage).
@@ -795,33 +832,22 @@ function AppLayoutContent() {
       "terminal-font-increase": increaseTerminalFont,
       "terminal-font-decrease": decreaseTerminalFont,
       "terminal-font-reset": resetTerminalFont,
-      "create-server": () => {
-        if (
-          isModalOpen() ||
-          layoutNewSheetOpen ||
-          paletteOpen ||
-          workspaceLauncherPhaseRef.current !== "idle"
-        ) {
-          return;
-        }
-        if (isMobileLayout) {
-          openLayoutNewSheet({ level: "workspace" });
-          return;
-        }
-        workspaceLauncherRef.current?.openBloomed();
-      },
+      "create-server": isMobileLayout
+        ? () => {
+            if (
+              isModalOpen() ||
+              layoutNewSheetOpen ||
+              paletteOpen ||
+              workspaceLauncherPhaseRef.current !== "idle"
+            ) {
+              return;
+            }
+            openLayoutNewSheet({ level: "workspace" });
+          }
+        : undefined,
     },
+    layoutHoldHandlers,
   );
-  // The popout posture (AppShell publishes it through the slot context): the
-  // `?pop=` terminal-route window renders chrome-less — no top bar, no quake
-  // drawer/tongue, no command palette (spec surface-layout.md § Verbs → Pop
-  // out; the popout's keyboard exit is closing the window).
-  const popoutChromeless = useTopBarPopout();
-  const popoutTitle = useTopBarPopoutTitle();
-  const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
-  const showDesktopStrip = !isMobileLayout && !hideTopBar;
-  const showQuickHostSwitcher =
-    !hideTopBar && (isMobileLayout || !(topBarSlot?.sidebarOpen ?? false));
 
   return (
     <GuiOffRequestProvider value={guiOff}>
@@ -943,6 +969,7 @@ function AppLayoutContent() {
         onNewGroup={handleLauncherNewGroup}
         onNewAppWindow={() => void newShellWindow()}
         onCreateWorkspace={handleLauncherCreateWorkspace}
+        onCloneWorkspace={cloneHopWorkspaceLayout}
         onJumpWorkspace={handleLauncherJumpWorkspace}
         onPhaseChange={(nextPhase) => {
           workspaceLauncherPhaseRef.current = nextPhase;

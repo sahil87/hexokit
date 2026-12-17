@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/toast";
 import { OptimisticProvider } from "@/contexts/optimistic-context";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
-import { useCreateWorkspace } from "./use-create-workspace";
+import { useCloneHopWorkspace, useCreateWorkspace } from "./use-create-workspace";
 
 const mockNavigate = vi.fn();
 
@@ -17,6 +17,7 @@ vi.mock("@/api/client", async (importOriginal) => {
   return {
     ...actual,
     createServer: vi.fn(),
+    cloneHopWorkspace: vi.fn(),
     spawnRiff: vi.fn(),
     startOperator: vi.fn(),
   };
@@ -25,6 +26,7 @@ vi.mock("@/api/client", async (importOriginal) => {
 import * as client from "@/api/client";
 
 const createServer = vi.mocked(client.createServer);
+const cloneHopWorkspace = vi.mocked(client.cloneHopWorkspace);
 const spawnRiff = vi.mocked(client.spawnRiff);
 const startOperator = vi.mocked(client.startOperator);
 
@@ -148,5 +150,61 @@ describe("useCreateWorkspace", () => {
         replace: true,
       }),
     );
+  });
+});
+
+describe("useCloneHopWorkspace", () => {
+  const refreshServers = vi.fn();
+  const markServerPending = vi.fn();
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ToastProvider>
+        <StandaloneSessionContextProvider value={{ refreshServers, markServerPending }}>
+          <OptimisticProvider>{children}</OptimisticProvider>
+        </StandaloneSessionContextProvider>
+      </ToastProvider>
+    );
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("navigates directly to /$server/$window on C1 clone-workspace creation", async () => {
+    cloneHopWorkspace.mockResolvedValue({ ok: true, group: "rocket", color: "3", windowId: "@0" });
+    const { result } = renderHook(() => useCloneHopWorkspace(), { wrapper: Wrapper });
+
+    act(() => {
+      result.current({ server: "rocket", name: "rocket", bootMode: "agent" });
+    });
+
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/$server/$window",
+        params: { server: "rocket", window: "@0" },
+        search: {},
+      }),
+    );
+    expect(markServerPending).toHaveBeenCalledWith("rocket");
+    expect(refreshServers).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays on current route on C1 clone-workspace failure", async () => {
+    cloneHopWorkspace.mockRejectedValue(new Error("hop missing"));
+    const { result } = renderHook(() => useCloneHopWorkspace(), { wrapper: Wrapper });
+
+    act(() => {
+      result.current({ server: "rocket", url: "git@github.com:acme/rocket.git" });
+    });
+
+    await waitFor(() => expect(cloneHopWorkspace).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(markServerPending).not.toHaveBeenCalled();
   });
 });

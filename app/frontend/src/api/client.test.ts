@@ -25,6 +25,8 @@ import {
   scanHopRepos,
   addHopRepo,
   cloneHopRepo,
+  removeHopRepo,
+  cloneHopWorkspace,
   ApiError,
   type GigPresetWrite,
   exportWindowChat,
@@ -2752,6 +2754,77 @@ describe("hop API client", () => {
       { url: "/api/hop/add", body: { dir: "/u/code/proj", group: "tools" } },
       { url: "/api/hop/clone", body: { name: "planner" } },
       { url: "/api/hop/clone", body: { name: "unknown" } },
+    ]);
+  });
+
+  it("supports ?trees=1, scan group/dryRun, ad-hoc clone url, removeHopRepo, and cloneHopWorkspace", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    mswServer.use(
+      http.get("/api/hop/repos", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("trees") === "1") {
+          return HttpResponse.json({
+            status: "ready",
+            repos: [
+              {
+                name: "hexokit",
+                path: "/u/code/hexokit",
+                url: "git@gh:u/h.git",
+                group: "sahil87",
+                cloned: true,
+                worktrees: [
+                  { name: "main", path: "/u/code/hexokit", dirty: false, unpushed: 0 },
+                  { name: "feat", path: "/u/code/hexokit.worktrees/feat", dirty: true, unpushed: 1 },
+                ],
+              },
+            ],
+          });
+        }
+        return HttpResponse.json({ status: "ready", repos: [] });
+      }),
+      http.post("/api/hop/scan", async ({ request }) => {
+        calls.push({ url: "/api/hop/scan", body: await request.json() });
+        return HttpResponse.json({ status: "unconfigured", repos: [], output: "+ would add rocket", dryRun: true });
+      }),
+      http.post("/api/hop/clone", async ({ request }) => {
+        calls.push({ url: "/api/hop/clone", body: await request.json() });
+        return HttpResponse.json({
+          ok: true,
+          repo: { name: "rocket", path: "/u/code/rocket", url: "git@github.com:acme/rocket.git", group: "work", cloned: true },
+        });
+      }),
+      http.post("/api/hop/rm", async ({ request }) => {
+        calls.push({ url: "/api/hop/rm", body: await request.json() });
+        return HttpResponse.json({ status: "ready", repos: [] });
+      }),
+      http.post("/api/hop/clone-workspace", async ({ request }) => {
+        calls.push({ url: "/api/hop/clone-workspace", body: await request.json() });
+        return HttpResponse.json({ ok: true, group: "rocket", color: "2", windowId: "@0" }, { status: 201 });
+      }),
+    );
+
+    const treesRes = await getHopRepos({ trees: true });
+    expect(treesRes.repos[0]?.worktrees).toHaveLength(2);
+    expect(treesRes.repos[0]?.worktrees?.[1]?.dirty).toBe(true);
+
+    const dryScan = await scanHopRepos("~/work", { depth: 2, group: "work", dryRun: true });
+    expect(dryScan.dryRun).toBe(true);
+    expect(dryScan.output).toBe("+ would add rocket");
+
+    const urlClone = await cloneHopRepo({ url: "git@github.com:acme/rocket.git", group: "work" });
+    expect(urlClone.repo.name).toBe("rocket");
+
+    const rmRes = await removeHopRepo("outbox");
+    expect(rmRes.repos).toEqual([]);
+
+    const wsRes = await cloneHopWorkspace({ server: "rocket", name: "rocket", bootMode: "agent" });
+    expect(wsRes).toEqual({ ok: true, group: "rocket", color: "2", windowId: "@0" });
+
+    expect(calls).toEqual([
+      { url: "/api/hop/scan", body: { dir: "~/work", depth: 2, group: "work", dryRun: true } },
+      { url: "/api/hop/clone", body: { url: "git@github.com:acme/rocket.git", group: "work" } },
+      { url: "/api/hop/rm", body: { name: "outbox" } },
+      { url: "/api/hop/clone-workspace", body: { server: "rocket", name: "rocket", bootMode: "agent" } },
     ]);
   });
 });

@@ -43,6 +43,7 @@ vi.mock("@/api/client", async () => {
     getHopRepos: vi.fn().mockResolvedValue({ status: "missing", repos: [] }),
     scanHopRepos: vi.fn().mockResolvedValue({ status: "ready", repos: [] }),
     cloneHopRepo: vi.fn(),
+    cloneHopWorkspace: vi.fn().mockResolvedValue({ ok: true, group: "planner", windowId: "@0" }),
   };
 });
 
@@ -115,7 +116,7 @@ vi.mock("@/hooks/use-boards", () => ({
 }));
 
 import { HostOverviewPage } from "./host-overview-page";
-import { cloneHopRepo, createServer, createSession, createWindow, getHopRepos, getRecoveryOffers, getSessions, scanHopRepos } from "@/api/client";
+import { cloneHopWorkspace, createServer, createSession, createWindow, getHopRepos, getRecoveryOffers, getSessions, scanHopRepos } from "@/api/client";
 import { SettingsDialogContext, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { resetInitialLandingForTest } from "@/lib/initial-landing";
 import {
@@ -978,7 +979,7 @@ describe("HostOverviewPage — REPOS (HOP) section", () => {
     stubMatchMedia(() => false);
     vi.mocked(getHopRepos).mockReset().mockResolvedValue({ status: "missing", repos: [] });
     vi.mocked(scanHopRepos).mockReset();
-    vi.mocked(cloneHopRepo).mockReset();
+    vi.mocked(cloneHopWorkspace).mockReset();
   });
 
   it("omits REPOS (HOP) completely when hop is missing", async () => {
@@ -997,13 +998,13 @@ describe("HostOverviewPage — REPOS (HOP) section", () => {
     const section = await screen.findByTestId("host-hop-section");
     expect(within(section).getByText("Scan repos with hop")).toBeInTheDocument();
     fireEvent.click(within(section).getByRole("button", { name: "Scan with hop" }));
-    await waitFor(() => expect(scanHopRepos).toHaveBeenCalledWith("~/code"));
+    await waitFor(() => expect(scanHopRepos).toHaveBeenCalledWith("~/code", undefined));
     await waitFor(() =>
       expect(within(screen.getByTestId("host-hop-section")).getByText("hexokit")).toBeInTheDocument(),
     );
   });
 
-  it("renders repos with N open badge and launches auto-uniqued or cloned workspaces", async () => {
+  it("renders repos with N open badge, always-on Scan toggle, and launches auto-uniqued or C1 clone workspaces", async () => {
     mockServers = [{ name: "hexokit", sessionCount: 1 } as ServerInfo];
     mockSessionsByServer = new Map([
       [
@@ -1033,21 +1034,39 @@ describe("HostOverviewPage — REPOS (HOP) section", () => {
         { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: false },
       ],
     });
-    vi.mocked(cloneHopRepo).mockResolvedValue({
+    vi.mocked(cloneHopWorkspace).mockResolvedValue({
       ok: true,
-      repo: { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: true },
+      group: "planner",
+      windowId: "@0",
     });
 
     renderPage();
     const section = await screen.findByTestId("host-hop-section");
     expect(within(section).getByText("1 open")).toBeInTheDocument();
+
+    // Always-on Scan bar in ready state
+    fireEvent.click(within(section).getByTestId("host-hop-scan-toggle"));
+    const scanBar = within(section).getByTestId("host-hop-scan-bar");
+    vi.mocked(scanHopRepos).mockResolvedValueOnce({
+      status: "ready",
+      repos: [],
+      output: "+ would add demo",
+      dryRun: true,
+    });
+    fireEvent.click(within(scanBar).getByRole("button", { name: "Preview (-p)" }));
+    await waitFor(() =>
+      expect(scanHopRepos).toHaveBeenCalledWith("~/code", { dryRun: true }),
+    );
+    expect(within(scanBar).getByText("+ would add demo")).toBeInTheDocument();
+
     fireEvent.click(within(section).getByRole("button", { name: "+ New" }));
     await waitFor(() =>
       expect(createServer).toHaveBeenCalledWith("hexokit-2", "/home/u/code/hexokit"),
     );
 
     fireEvent.click(within(section).getByRole("button", { name: "Clone & new" }));
-    await waitFor(() => expect(cloneHopRepo).toHaveBeenCalledWith("planner"));
-    await waitFor(() => expect(createServer).toHaveBeenCalledWith("planner", "/home/u/code/planner"));
+    await waitFor(() =>
+      expect(cloneHopWorkspace).toHaveBeenCalledWith({ server: "planner", name: "planner" }),
+    );
   });
 });

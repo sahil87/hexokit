@@ -2930,6 +2930,13 @@ func CreateSession(name string, cwd string, server string) error {
 // absent) and returns the initial window ID ("@N") printed by
 // `new-session -P -F #{window_id}`.
 func CreateSessionWithID(name string, cwd string, server string) (string, error) {
+	return CreateSessionWithCommandID(name, cwd, server, nil)
+}
+
+// CreateSessionWithCommandID creates a tmux session on server (birthing the
+// server if absent) with an optional initial command argv slice passed after
+// `--` (never shell-interpolated) and returns the initial window ID ("@N").
+func CreateSessionWithCommandID(name string, cwd string, server string, cmdArgv []string) (string, error) {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
@@ -2942,6 +2949,10 @@ func CreateSessionWithID(name string, cwd string, server string) (string, error)
 	args = append(args, "new-session", "-d", "-P", "-F", "#{window_id}", "-s", name)
 	if cwd != "" {
 		args = append(args, "-c", cwd)
+	}
+	if len(cmdArgv) > 0 {
+		args = append(args, "--")
+		args = append(args, cmdArgv...)
 	}
 
 	full := append(serverArgs(server), args...)
