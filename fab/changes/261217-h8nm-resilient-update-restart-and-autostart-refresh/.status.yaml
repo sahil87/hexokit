@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-17T13:32:52Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:45:02Z", first_started_at: "2026-12-17T13:32:52Z", active_s: 730}
     review: {started_at: "2026-12-17T13:45:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:52:38Z", first_started_at: "2026-12-17T13:45:02Z", active_s: 456}
     hydrate: {started_at: "2026-12-17T13:52:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:54:24Z", first_started_at: "2026-12-17T13:52:38Z", active_s: 106}
-    ship: {started_at: "2026-12-17T13:54:24Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T13:54:24Z"}
-prs: []
+    ship: {started_at: "2026-12-17T13:54:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:56:22Z", first_started_at: "2026-12-17T13:54:24Z", active_s: 118}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1472
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1339
-    deleted: 16
-    net: 1323
+    added: 1374
+    deleted: 25
+    net: 1349
     excluding:
         added: 902
         deleted: 16
@@ -49,9 +50,9 @@ true_impact:
         added: 698
         deleted: 4
         net: 694
-    computed_at: "2026-12-17T13:54:24Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-17T13:56:22Z"
+    computed_at_stage: ship
 summary: Added selfpath.ResolveShll and selfpath.ResolveRestartHexokit fallbacks, fail-closed RunJob executable and vanished-window checks, and best-effort stale autostart refresh in update --post-swap
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T13:54:24Z
+last_updated: 2026-12-17T13:56:22Z
