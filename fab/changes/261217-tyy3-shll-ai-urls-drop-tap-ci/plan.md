@@ -92,33 +92,33 @@ The Electron viewer shell SHALL reference `curl -fsSL https://shll.ai/install | 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `LINK_SCRIPT_URL` in `app/frontend/src/components/settings-remote-other-hosts.tsx` equals `"https://shll.ai/link"` and unit/e2e/demo specs match
-- [ ] A-002 R2: `bootstrapDefaultInstallURL`, `runUpdateCLILeg` guidance, and `tmux.shllInstallScript` all use `https://shll.ai/install` and backend unit tests pass under `-race`
-- [ ] A-003 R3: `app/desktop/src/recover.ts`, `recover.test.ts`, and `welcome/welcome.html` use `curl -fsSL https://shll.ai/install | sh`, desktop unit tests pass, and `app/desktop/tests/demo/shll-ai-install-url.demo.ts` exists with valid Playwright intent comments
-- [ ] A-004 R4: `.github/workflows/release.yml` contains no `update_homebrew_tap`, `Update Homebrew tap`, or `HOMEBREW_TAP_TOKEN`, `scripts/release.sh` no longer mentions updating the Homebrew tap, and `just test-release` passes
-- [ ] A-005 R5: `README.md` and `docs/site/install.md` use `https://shll.ai/install` for all install commands while retaining `https://hexokit.com` website/docs links
+- [x] A-001 R1: `LINK_SCRIPT_URL` in `app/frontend/src/components/settings-remote-other-hosts.tsx` equals `"https://shll.ai/link"` and unit/e2e/demo specs match
+- [x] A-002 R2: `bootstrapDefaultInstallURL`, `runUpdateCLILeg` guidance, and `tmux.shllInstallScript` all use `https://shll.ai/install` and backend unit tests pass under `-race`
+- [x] A-003 R3: `app/desktop/src/recover.ts`, `recover.test.ts`, and `welcome/welcome.html` use `curl -fsSL https://shll.ai/install | sh`, desktop unit tests pass, and `app/desktop/tests/demo/shll-ai-install-url.demo.ts` exists with valid Playwright intent comments
+- [x] A-004 R4: `.github/workflows/release.yml` contains no `update_homebrew_tap`, `Update Homebrew tap`, or `HOMEBREW_TAP_TOKEN`, `scripts/release.sh` no longer mentions updating the Homebrew tap, and `just test-release` passes
+- [x] A-005 R5: `README.md` and `docs/site/install.md` use `https://shll.ai/install` for all install commands while retaining `https://hexokit.com` website/docs links
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Playwright e2e `settings-remote.spec.ts` passes against the derived rig verifying `curl -fsSL https://shll.ai/link | sh -s -- hk-loom2.tail1234.ts.net`
-- [ ] A-007 R2: Zero remaining `hexokit.com/{install,link}` references exist in `app/`, `.github/`, `scripts/`, `README.md`, or `docs/site/`
+- [x] A-006 R1: Playwright e2e `settings-remote.spec.ts` passes against the derived rig verifying `curl -fsSL https://shll.ai/link | sh -s -- hk-loom2.tail1234.ts.net`
+- [x] A-007 R2: Zero remaining `hexokit.com/{install,link}` references exist in `app/`, `.github/`, `scripts/`, `README.md`, or `docs/site/` *(verified: only remaining `app/` match is the intentional `DEMO_VARIANT === "before"` base-branch comparison in `app/desktop/tests/demo/shll-ai-install-url.demo.ts`)*
 
 ### Removal Verification
 
-- [ ] A-008 R4: `.github/formula-template.rb` is deleted and no workflow or script references it
+- [x] A-008 R4: `.github/formula-template.rb` is deleted and no workflow or script references it
 
 ### Scenario Coverage
 
-- [ ] A-009 R3: Runtime Homebrew compatibility/migration code (`internal/selfpath`, `cmd/xk/upgrade.go` Cellar fallback, `api/update.go`, `app/desktop/src/local-daemon.ts`) remains intact and tested
+- [x] A-009 R3: Runtime Homebrew compatibility/migration code (`internal/selfpath`, `cmd/xk/upgrade.go` Cellar fallback, `api/update.go`, `app/desktop/src/local-daemon.ts`) remains intact and tested
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: `just lint` and `just build` succeed with zero errors or warnings introduced by the changes
+- [x] A-010 R2: `just lint` and `just build` succeed with zero errors or warnings introduced by the changes
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: Changed code, tests, and Playwright JSDoc intent comments follow repository conventions and Constitution § Test Intent Comments
-- [ ] A-012 No unnecessary duplication: Existing constants (`LINK_SCRIPT_URL`, `bootstrapDefaultInstallURL`, `shllInstallScript`) and desktop test stubs are reused without introducing duplicate URL literals or helper code
+- [x] A-011 Pattern consistency: Changed code, tests, and Playwright JSDoc intent comments follow repository conventions and Constitution § Test Intent Comments
+- [x] A-012 No unnecessary duplication: Existing constants (`LINK_SCRIPT_URL`, `bootstrapDefaultInstallURL`, `shllInstallScript`) and desktop test stubs are reused without introducing duplicate URL literals or helper code
 
 ## Notes
 
