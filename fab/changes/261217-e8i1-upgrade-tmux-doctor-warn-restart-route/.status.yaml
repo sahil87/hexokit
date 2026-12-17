@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-17T13:25:07Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T13:32:52Z", first_started_at: "2026-12-17T13:25:07Z", active_s: 117}
     apply: {started_at: "2026-12-17T14:03:09Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T14:05:55Z", first_started_at: "2026-12-17T13:32:52Z", active_s: 1419}
     review: {started_at: "2026-12-17T14:05:55Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T14:08:50Z", first_started_at: "2026-12-17T13:53:45Z", active_s: 739}
-    hydrate: {started_at: "2026-12-17T14:08:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T14:08:50Z"}
+    hydrate: {started_at: "2026-12-17T14:08:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T14:11:16Z", first_started_at: "2026-12-17T14:08:50Z", active_s: 146}
+    ship: {started_at: "2026-12-17T14:11:16Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T14:11:16Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 2353
+    added: 2397
     deleted: 79
-    net: 2274
+    net: 2318
     excluding:
-        added: 1840
+        added: 1867
         deleted: 79
-        net: 1761
+        net: 1788
     tests:
-        added: 955
+        added: 981
         deleted: 37
-        net: 918
-    computed_at: "2026-12-17T14:05:55Z"
-    computed_at_stage: apply
+        net: 944
+    computed_at: "2026-12-17T14:11:16Z"
+    computed_at_stage: hydrate
+summary: Add detached xk mux upgrade-tmux, exit-0 [WARN] doctor tier for stale autostart and older tmux servers, and 15 s frontend route preservation across daemon restarts
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T14:08:50Z
+last_updated: 2026-12-17T14:11:16Z
