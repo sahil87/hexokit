@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-17T05:49:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T05:55:57Z", first_started_at: "2026-12-17T05:49:28Z", active_s: 389}
     review: {started_at: "2026-12-17T05:55:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:01:23Z", first_started_at: "2026-12-17T05:55:57Z", active_s: 326}
     hydrate: {started_at: "2026-12-17T06:01:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:01:49Z", first_started_at: "2026-12-17T06:01:23Z", active_s: 26}
-    ship: {started_at: "2026-12-17T06:01:49Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T06:01:49Z"}
-prs: []
+    ship: {started_at: "2026-12-17T06:01:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:02:24Z", first_started_at: "2026-12-17T06:01:49Z", active_s: 35}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1464
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 315
+    added: 319
     deleted: 8
-    net: 307
+    net: 311
     excluding:
         added: 66
         deleted: 8
@@ -49,9 +50,9 @@ true_impact:
         added: 66
         deleted: 8
         net: 58
-    computed_at: "2026-12-17T06:01:49Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-17T06:02:24Z"
+    computed_at_stage: ship
 summary: Deflake TestListAllWindowsAndPanes_Equivalence on sahil87/tmux 3.8a-hk1 using -f /dev/null, sleep 60 panes, and bounded startup settling
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T06:01:49Z
+last_updated: 2026-12-17T06:02:24Z
