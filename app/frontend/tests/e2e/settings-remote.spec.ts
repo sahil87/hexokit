@@ -283,7 +283,7 @@ test.describe("Settings → Hosts tab", () => {
    * 1. Mock `/ws/state` in `off` state (`canonicalUrl: ""`) and stub `POST /api/settings` so Tailscale is not started on the rig.
    * 2. Open `/?settings=hosts` and click `Link new host`; verify `link-host-tailscale-gate` opens directly with no tab strip (`link-host-tab-command`, `link-host-tab-ssh`) or `add-ssh-host-form`, and click `Enable Built-in Tailscale`.
    * 3. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
-   * 4. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the short `New machine` command renders (`curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net`), switch to `Already installed`, assert `xk hosts link hk-loom2.tail1234.ts.net`, and verify the Access control `Owner only` / `Tailnet ACLs` labels and tagged-device note.
+   * 4. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the short `New machine` command renders (`curl -fsSL https://shll.ai/link | sh -s -- hk-loom2.tail1234.ts.net`), switch to `Already installed`, assert `xk hosts link hk-loom2.tail1234.ts.net`, and verify the Access control `Owner only` / `Tailnet ACLs` labels and tagged-device note.
    */
   test("Link new host strict gating, 1-click Enable Built-in Tailscale, and command variants", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -350,7 +350,7 @@ test.describe("Settings → Hosts tab", () => {
     await expect(panel.getByTestId("link-host-tailscale-gate")).toHaveCount(0);
 
     const cmd = panel.getByTestId("link-host-command");
-    await expect(cmd).toHaveText("curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net");
+    await expect(cmd).toHaveText("curl -fsSL https://shll.ai/link | sh -s -- hk-loom2.tail1234.ts.net");
 
     await panel.getByRole("button", { name: "Already installed" }).click();
     await expect(cmd).toHaveText("xk hosts link hk-loom2.tail1234.ts.net");

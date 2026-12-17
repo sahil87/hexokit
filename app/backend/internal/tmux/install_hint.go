@@ -2,7 +2,7 @@ package tmux
 
 // shllInstallScript is the official Brew-free HexoKit/shll installer URL used
 // in remediation hints when `shll` is not yet on PATH.
-const shllInstallScript = "curl -fsSL https://hexokit.com/install | sh"
+const shllInstallScript = "curl -fsSL https://shll.ai/install | sh"
 
 // genericInstallHint is the fallback when no platform-specific instruction
 // applies — the historical doctor hint text, preserved byte-identically.

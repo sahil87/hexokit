@@ -1156,7 +1156,7 @@ describe("SettingsRemotePanel — Link new host", () => {
     expect(within(panel).queryByTestId("add-ssh-host-form")).not.toBeInTheDocument();
     expect(within(panel).queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
 
-    const newMachineCmd = "curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net";
+    const newMachineCmd = "curl -fsSL https://shll.ai/link | sh -s -- hk-loom2.tail1234.ts.net";
     const cmdEl = within(panel).getByTestId("link-host-command");
     expect(cmdEl).toHaveTextContent(newMachineCmd);
 
@@ -1252,7 +1252,7 @@ describe("SettingsRemotePanel — Link new host", () => {
     );
     expect(screen.queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
     expect(screen.getByTestId("link-host-command")).toHaveTextContent(
-      "curl -fsSL https://hexokit.com/link | sh -s -- hk-loom.tail1234.ts.net",
+      "curl -fsSL https://shll.ai/link | sh -s -- hk-loom.tail1234.ts.net",
     );
   });
 

@@ -3,7 +3,7 @@
  * control copy (desktop and mobile). Before: Link New Host shows a 193-char
  * shell one-liner with full https:// URL and Access control reads "Only my
  * Tailscale account" / "Tailnet members" without an untagged-host note.
- * After: Link New Host uses `https://hexokit.com/link` with bare `*.ts.net`
+ * After: Link New Host uses `https://shll.ai/link` with bare `*.ts.net`
  * FQDN, and Access control reads "Owner only" / "Tailnet ACLs" with explicit
  * tagged-device guidance.
  *
@@ -20,7 +20,7 @@ import { emitTailscale, mockStateSocket } from "../e2e/_state-socket-mock";
 
 test.describe("settings-hosts-link-short demo", () => {
   /**
-   * Proves: Settings → Hosts renders the shortened `https://hexokit.com/link`
+   * Proves: Settings → Hosts renders the shortened `https://shll.ai/link`
    * onboarding command (New machine + Already installed) and clarified Access
    * control labels/notes cleanly on both desktop and mobile viewports.
    *

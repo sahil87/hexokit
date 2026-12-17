@@ -93,7 +93,7 @@ const toggleClass = (pressed: boolean) =>
     pressed,
   });
 const PROBE_DEBOUNCE_MS = 300;
-const LINK_SCRIPT_URL = "https://hexokit.com/link";
+const LINK_SCRIPT_URL = "https://shll.ai/link";
 const TSNET_SUFFIX = ".ts.net";
 
 export function formatLinkPeerTarget(canonicalUrl: string): string {

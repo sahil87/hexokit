@@ -11,7 +11,7 @@ What makes it so good right now is what tends to run in those panes: **AI coding
 ## Install
 
 ```sh
-curl -fsSL https://hexokit.com/install | sh
+curl -fsSL https://shll.ai/install | sh
 ```
 
 Installs the entire HexoKit toolkit via Homebrew, handling tap trust automatically. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. The formula installs the `hexokit` command with `xk` as its fully interchangeable short name (`rk` and `run-kit` are aliases too) — every command here works with any of them.
@@ -252,7 +252,7 @@ Run `xk <command> --help` for full flag details, or see the [full command refere
 ## Troubleshooting
 
 - **`xk riff` fails with "not in a tmux session"** — riff requires `$TMUX` to be set. Start tmux first (`tmux new -s work`), then run `xk riff` inside it.
-- **`xk riff` fails with "wt not found"** — you installed the minimal HexoKit-only set, which leaves out `wt`. Add it with `shll install wt`, or re-run `curl -fsSL https://hexokit.com/install | sh` for the full toolkit (see [https://shll.ai](https://shll.ai)).
+- **`xk riff` fails with "wt not found"** — you installed the minimal HexoKit-only set, which leaves out `wt`. Add it with `shll install wt`, or re-run `curl -fsSL https://shll.ai/install | sh` for the full toolkit (see [https://shll.ai](https://shll.ai)).
 - **`xk riff` fails with "not inside a git repository"** — riff creates a worktree, so it needs a repo. `cd` into one, or pass `--repo <path>` naming the repo's top-level directory.
 - **Agent state shows `—` for every window** — run `shll setup agent` once on the machine, then start a fresh agent session (hooks apply to new sessions, not already-running ones). A pane sitting at a plain shell also reads `—` by design.
 - **Daemon misbehaving and a plain restart doesn't help** — `xk daemon restart --full` kills the entire rk-daemon tmux server (including the `rk-jobs`, `rk-code-server`, and `rk-remotes` sibling sessions) so the start births a genuinely fresh server, then reconnects any remote tunnels that were up. It refuses to run from a pane inside the rk-daemon server itself, where the kill would take down the invoking pane mid-restart.

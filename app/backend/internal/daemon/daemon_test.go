@@ -437,7 +437,7 @@ func TestStart_TmuxMissingHintUsesShll(t *testing.T) {
 		if err == nil {
 			t.Fatal("Start with tmux missing should return error")
 		}
-		want := "install with: curl -fsSL https://hexokit.com/install | sh"
+		want := "install with: curl -fsSL https://shll.ai/install | sh"
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %q, want it to contain %q", err, want)
 		}

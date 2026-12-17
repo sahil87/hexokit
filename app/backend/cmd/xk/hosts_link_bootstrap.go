@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	bootstrapDefaultInstallURL = "https://hexokit.com/install"
+	bootstrapDefaultInstallURL = "https://shll.ai/install"
 	bootstrapEnvTmpDir         = "HEXOKIT_BOOTSTRAP_TMP"
 	bootstrapFetchTimeout      = 30 * time.Second
 	bootstrapScriptMaxBytes    = 5 << 20

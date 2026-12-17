@@ -120,7 +120,7 @@ test("approved stopped, wedged, missing and URL copy is preserved", () => {
   );
   const missing = recoverCopy(host, recoverFacts(host, "darwin", null, { installed: false }));
   assert.equal(missing.primary, "Copy command");
-  assert.equal(missing.installCommand, "curl -fsSL https://hexokit.com/install | sh");
+  assert.equal(missing.installCommand, "curl -fsSL https://shll.ai/install | sh");
   assert.equal(missing.checking, true);
   const urlHost = { name: "public", url: "https://rk.example.com" };
   const url = recoverCopy(urlHost, recoverFacts(urlHost, "darwin", null, null));
