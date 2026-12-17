@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-17T14:12:05Z"}
+{"args":"Retire ~/.local/share/rk/shims/tmux on guarded sahil87/tmux \u003e= 3.8a-hk4, update xk agent setup / xk shell-init / xk doctor, and bump configs/tmux/pinned-version.env to 3.8a-hk5","cmd":"fab-new","event":"command","ts":"2026-12-17T14:12:05Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-17T14:14:01Z"}
+{"action":"exit","duration_s":116,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-17T14:14:01Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-17T14:14:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-17T14:14:35Z"}
+{"action":"exit","driver":"fab-fff","duration_s":678,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T14:25:53Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T14:25:53Z"}

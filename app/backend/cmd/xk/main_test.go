@@ -110,6 +110,10 @@ func TestMain(m *testing.M) {
 	// Keep update tests off the host's ambient shll binary; shll-delegation
 	// tests explicitly stub lookShllForUpdateFn.
 	lookShllForUpdateFn = func(string) (string, error) { return "", exec.ErrNotFound }
+	// Keep unrelated shim/shell-init tests off the host's pinned 3.8a-hk5 tmux
+	// and real $HOME; guarded-tmux and shell-init tests override these seams.
+	probeRealTmuxVersionFn = func(string) (tmux.Version, bool) { return tmux.Version{}, false }
+	tmuxShimPresentFn = func() bool { return false }
 	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
 	// test reaches the host's gig. Tests of the loading paths override the seams.
 	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())

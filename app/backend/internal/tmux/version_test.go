@@ -2,7 +2,10 @@ package tmux
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -145,5 +148,68 @@ func TestCurrentVersion_ProbeFailureIsUnknown(t *testing.T) {
 	cancel()
 	if _, ok := CurrentVersion(ctx); ok {
 		t.Error("CurrentVersion with a canceled ctx must report unknown")
+	}
+}
+
+func TestHasBuiltinKillServerGuard(t *testing.T) {
+	cases := []struct {
+		input string
+		want  bool
+	}{
+		{"3.8a-hk4", true},
+		{"3.8a-hk5", true},
+		{"tmux 3.8a-hk4", true},
+		{"tmux 3.8a-hk5\n", true},
+		{"3.9-hk4", true},
+		{"4.0-hk1", true},
+		{"tmux 4.0-hk1", true},
+		{"3.8a-hk3", false},
+		{"tmux 3.8a-hk3", false},
+		{"3.8a-hk1", false},
+		{"3.7a-hk5", false},
+		{"3.8a", false},
+		{"tmux 3.8a", false},
+		{"3.9", false},
+		{"4.0", false},
+		{"next-3.9", false},
+		{"", false},
+		{"garbage", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := HasBuiltinKillServerGuard(tc.input); got != tc.want {
+				t.Errorf("HasBuiltinKillServerGuard(%q) = %v, want %v", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVersionOfBinary(t *testing.T) {
+	dir := t.TempDir()
+	guarded := filepath.Join(dir, "tmux-guarded")
+	if err := os.WriteFile(guarded, []byte("#!/bin/sh\necho 'tmux 3.8a-hk5'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stock := filepath.Join(dir, "tmux-stock")
+	if err := os.WriteFile(stock, []byte("#!/bin/sh\necho 'tmux 3.8a'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	v, ok := VersionOfBinary(ctx, guarded)
+	if !ok || v.Raw != "3.8a-hk5" || !v.HasBuiltinKillServerGuard() {
+		t.Errorf("VersionOfBinary(guarded) = %+v, %v; want 3.8a-hk5 with built-in guard", v, ok)
+	}
+	v, ok = VersionOfBinary(ctx, stock)
+	if !ok || v.Raw != "3.8a" || v.HasBuiltinKillServerGuard() {
+		t.Errorf("VersionOfBinary(stock) = %+v, %v; want 3.8a without built-in guard", v, ok)
+	}
+	if _, ok := VersionOfBinary(ctx, ""); ok {
+		t.Error("VersionOfBinary(\"\") must report unknown")
+	}
+	if _, ok := VersionOfBinary(ctx, filepath.Join(dir, "nonexistent")); ok {
+		t.Error("VersionOfBinary(nonexistent) must report unknown")
 	}
 }

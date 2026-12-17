@@ -1055,24 +1055,33 @@ func codeBridgeCheck(extensionsDir string, embeddedVersion string, listHosts fun
 	return check
 }
 
-// tmuxGuardShimCheck reports the tmux guard shim's install state (see
-// tmux_guard.go / agent_setup.go). The shim is OPTIONAL — an absent shim is a
-// passing check with an informational note, never a failure; a marker-less
-// file at the shim path is a USER file, not an installed shim, and reads as
-// not-installed too (ownership is verified via tmuxShimMarker, mirroring
-// `rk agent setup`). The check fails on the mis-wired states: a file at the shim
-// path exists but cannot be read (exec.LookPath can still resolve it, so tmux
-// commands may be dying against a file doctor cannot vouch for), the shim's
-// EMBEDDED rk path no longer exists (a dangling binary — the brew rk→run-kit
-// rename shape — makes every tmux command on the machine stall through the
-// shim's ~3s probe budget and then run UNGUARDED, while the shim file itself
-// looks installed), the shim is installed but `tmux` no longer resolves to it
-// (a PATH-ordering regression — the guard is silently bypassed), or `tmux`
-// resolves to the shim but NO real tmux exists behind it (findRealTmux fails —
-// every guarded tmux call would die at exec time). Pure over an injected
-// (home, pathEnv, lookPath) triple so tests never depend on the host PATH.
+// doctorTmuxBinaryVersionFn probes the version of an explicit tmux binary path
+// for tmuxGuardShimCheck. Injectable for unit tests; defaults to
+// tmux.VersionOfBinary with tmux.TmuxTimeout.
+var doctorTmuxBinaryVersionFn = func(bin string) (tmux.Version, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
+	defer cancel()
+	return tmux.VersionOfBinary(ctx, bin)
+}
+
+// tmuxGuardShimCheck reports the tmux guard's state (built-in on sahil87/tmux
+// >= 3.8a-hk4, or the legacy ~/.local/share/rk/shims/tmux PATH shim on stock
+// tmux; see tmux_guard.go / agent_setup.go).
+//
+// On guarded sahil87/tmux (>= 3.8a-hk4):
+//   - shim absent and PATH resolves directly to the guarded binary: OK with
+//     `built-in (<ver>); PATH resolves directly to <path>`.
+//   - an rk-owned shim still sits at ~/.local/share/rk/shims/tmux: OK with
+//     `built-in (<ver>); redundant shim still at <shimPath> (run 'xk agent setup' to remove)`.
+//
+// On stock tmux (or when the binary version is unknown), the legacy shim is
+// OPTIONAL — an absent shim or a marker-less user file at the shim path is OK
+// with an informational note, while mis-wired states (unreadable file, dangling
+// embedded rk path, PATH-ordering regression, or no real tmux behind the shim)
+// FAIL. Pure over an injected (home, pathEnv, lookPath) triple plus
+// doctorTmuxBinaryVersionFn so tests never depend on the host PATH.
 func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, error)) doctorCheck {
-	check := doctorCheck{Name: "tmux-guard shim", failLabel: "tmux-guard shim", OK: true}
+	check := doctorCheck{Name: "tmux guard", failLabel: "tmux guard", OK: true}
 	shimPath := tmuxShimPath(home)
 	content, shimInfo, err := readShimEntry(shimPath)
 	if err != nil {
@@ -1086,12 +1095,24 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 		return check
 	}
 	if shimInfo == nil {
+		if resolved, err := lookPath("tmux"); err == nil {
+			if v, ok := doctorTmuxBinaryVersionFn(resolved); ok && v.HasBuiltinKillServerGuard() {
+				check.Note = fmt.Sprintf("built-in (%s); PATH resolves directly to %s", v.Raw, resolved)
+				return check
+			}
+		}
 		check.Note = "not installed (optional — install with `xk agent setup`)"
 		return check
 	}
 	if !hasShimOwnership(content, tmuxShimMarker) {
 		check.Note = fmt.Sprintf("not installed (a non-HexoKit file occupies %s — HexoKit only recognizes shims it owns)", shimPath)
 		return check
+	}
+	if realBin, err := findRealTmux(pathEnv, rkShimsDir(home)); err == nil {
+		if v, ok := doctorTmuxBinaryVersionFn(realBin); ok && v.HasBuiltinKillServerGuard() {
+			check.Note = fmt.Sprintf("built-in (%s); redundant shim still at %s (run 'xk agent setup' to remove)", v.Raw, shimPath)
+			return check
+		}
 	}
 	// The shim is only as alive as the rk binary its exec line names: verify
 	// the embedded target is still a regular executable file before vouching

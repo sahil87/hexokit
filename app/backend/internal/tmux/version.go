@@ -9,6 +9,7 @@ package tmux
 
 import (
 	"context"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +22,10 @@ const (
 	FloorMinor = 8
 	// FloorString is the floor rendered for user-facing messages.
 	FloorString = "3.8"
+	// BuiltinKillServerGuardFork is the first sahil87/tmux -hk<N> fork stamp
+	// (on tmux >= 3.8) that ships the native bare-`kill-server` CLI guard,
+	// retiring the ~/.local/share/rk/shims/tmux PATH shim.
+	BuiltinKillServerGuardFork = 4
 )
 
 // versionTokenPattern matches a release version token: `3.2a`, `3.4`, or the
@@ -48,6 +53,33 @@ type Version struct {
 // floor. The comparison is >= against the floor: exactly 3.8 is NOT below.
 func (v Version) BelowFloor() bool {
 	return v.Major < FloorMajor || (v.Major == FloorMajor && v.Minor < FloorMinor)
+}
+
+// HasBuiltinKillServerGuard reports whether this version is a sahil87/tmux
+// build that natively blocks bare `tmux kill-server` (>= 3.8a-hk4). Stock tmux
+// builds (Fork == 0) always return false regardless of release version.
+func (v Version) HasBuiltinKillServerGuard() bool {
+	if v.Fork <= 0 {
+		return false
+	}
+	if v.Major > FloorMajor {
+		return true
+	}
+	return v.Major == FloorMajor && v.Minor >= FloorMinor && v.Fork >= BuiltinKillServerGuardFork
+}
+
+// HasBuiltinKillServerGuard reports whether ver (either `tmux -V` output such
+// as "tmux 3.8a-hk5" or a bare version token such as "3.8a-hk4") names a
+// sahil87/tmux build with the native bare-`kill-server` guard. Unparseable or
+// stock version strings return false.
+func HasBuiltinKillServerGuard(ver string) bool {
+	if v, ok := ParseVersion(ver); ok {
+		return v.HasBuiltinKillServerGuard()
+	}
+	if v, ok := parseVersionToken(ver); ok {
+		return v.HasBuiltinKillServerGuard()
+	}
+	return false
 }
 
 // OlderThan reports whether v is strictly older than other by major.minor,
@@ -108,6 +140,21 @@ func parseVersionToken(token string) (Version, bool) {
 // unparseable output is unknown — (Version{}, false), never an error.
 func CurrentVersion(ctx context.Context) (Version, bool) {
 	out, err := RunOutput(ctx, []string{"-V"}, RunOpts{})
+	if err != nil {
+		return Version{}, false
+	}
+	return ParseVersion(string(out))
+}
+
+// VersionOfBinary probes a specific tmux binary path directly via `<bin> -V`
+// without routing through PATH or any shim. The ctx is caller-owned (callers
+// supply a bounded timeout). A failed probe or unparseable output is unknown —
+// (Version{}, false), never an error.
+func VersionOfBinary(ctx context.Context, bin string) (Version, bool) {
+	if bin == "" {
+		return Version{}, false
+	}
+	out, err := exec.CommandContext(ctx, bin, "-V").Output()
 	if err != nil {
 		return Version{}, false
 	}

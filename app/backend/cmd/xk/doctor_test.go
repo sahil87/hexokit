@@ -261,8 +261,7 @@ func installDoctorShim(t *testing.T, home string) (shim, pathEnv string) {
 func TestTmuxGuardShimCheckNotInstalled(t *testing.T) {
 	home := t.TempDir()
 	c := tmuxGuardShimCheck(home, "", func(string) (string, error) {
-		t.Fatal("lookPath must not be called when the shim is absent")
-		return "", nil
+		return "", os.ErrNotExist
 	})
 	if !c.OK {
 		t.Errorf("absent shim must be OK (optional), got %+v", c)
@@ -270,6 +269,75 @@ func TestTmuxGuardShimCheckNotInstalled(t *testing.T) {
 	if !strings.Contains(c.Note, "not installed") {
 		t.Errorf("absent shim should carry a not-installed note, got %+v", c)
 	}
+}
+
+func TestTmuxGuardShimCheckBuiltinGuard(t *testing.T) {
+	t.Run("absent shim with guarded tmux on PATH", func(t *testing.T) {
+		home := t.TempDir()
+		guardedBin := writeStub(t, t.TempDir(), "tmux", "#!/bin/sh\necho 'tmux 3.8a-hk5'\n", 0o755)
+		c := tmuxGuardShimCheck(home, filepath.Dir(guardedBin), func(string) (string, error) {
+			return guardedBin, nil
+		})
+		if !c.OK {
+			t.Fatalf("built-in guard must be OK, got %+v", c)
+		}
+		if c.Name != "tmux guard" {
+			t.Errorf("Name = %q, want %q", c.Name, "tmux guard")
+		}
+		wantNote := "built-in (3.8a-hk5); PATH resolves directly to " + guardedBin
+		if c.Note != wantNote {
+			t.Errorf("Note = %q, want %q", c.Note, wantNote)
+		}
+	})
+
+	t.Run("absent shim with stock tmux on PATH reads as not installed", func(t *testing.T) {
+		home := t.TempDir()
+		stockBin := writeStub(t, t.TempDir(), "tmux", "#!/bin/sh\necho 'tmux 3.8a'\n", 0o755)
+		c := tmuxGuardShimCheck(home, filepath.Dir(stockBin), func(string) (string, error) {
+			return stockBin, nil
+		})
+		if !c.OK || !strings.Contains(c.Note, "not installed") {
+			t.Errorf("stock tmux with absent shim should read as not installed, got %+v", c)
+		}
+	})
+
+	t.Run("redundant rk-owned shim with guarded real tmux", func(t *testing.T) {
+		home := t.TempDir()
+		shim := tmuxShimPath(home)
+		writeStub(t, filepath.Dir(shim), "tmux", doctorShimScript(t), 0o755)
+		guardedDir := t.TempDir()
+		writeStub(t, guardedDir, "tmux", "#!/bin/sh\necho 'tmux 3.8a-hk5'\n", 0o755)
+		pathEnv := filepath.Dir(shim) + string(os.PathListSeparator) + guardedDir
+		c := tmuxGuardShimCheck(home, pathEnv, func(string) (string, error) { return shim, nil })
+		if !c.OK {
+			t.Fatalf("redundant shim on guarded tmux must be OK, got %+v", c)
+		}
+		if c.Name != "tmux guard" {
+			t.Errorf("Name = %q, want %q", c.Name, "tmux guard")
+		}
+		wantNote := "built-in (3.8a-hk5); redundant shim still at " + shim + " (run 'xk agent setup' to remove)"
+		if c.Note != wantNote {
+			t.Errorf("Note = %q, want %q", c.Note, wantNote)
+		}
+	})
+
+	t.Run("unreadable file at shim path still fails even with guarded tmux", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("running as root — file permissions do not restrict reads")
+		}
+		home := t.TempDir()
+		shim := tmuxShimPath(home)
+		writeStub(t, filepath.Dir(shim), "tmux", doctorShimScript(t), 0o755)
+		if err := os.Chmod(shim, 0o111); err != nil {
+			t.Fatal(err)
+		}
+		guardedDir := t.TempDir()
+		writeStub(t, guardedDir, "tmux", "#!/bin/sh\necho 'tmux 3.8a-hk5'\n", 0o755)
+		c := tmuxGuardShimCheck(home, guardedDir, func(string) (string, error) { return shim, nil })
+		if c.OK || !strings.Contains(c.Hint, "permissions") {
+			t.Errorf("unreadable shim must still FAIL, got %+v", c)
+		}
+	})
 }
 
 // TestTmuxGuardShimCheckUnreadableFile pins the cycle-2 should-fix: an
@@ -892,8 +960,8 @@ func TestDoctorFailRowWording(t *testing.T) {
 	if c.OK {
 		t.Fatalf("expected a failing shim check, got %+v", c)
 	}
-	if got := doctorFailLabel(c); got != "tmux-guard shim" {
-		t.Errorf("shim [FAIL] label = %q, want %q", got, "tmux-guard shim")
+	if got := doctorFailLabel(c); got != "tmux guard" {
+		t.Errorf("shim [FAIL] label = %q, want %q", got, "tmux guard")
 	}
 }
 
