@@ -4354,4 +4354,107 @@ describe("AppLayout WorkspaceLauncherOverlay wiring", () => {
       await new Promise((r) => setTimeout(r, 30));
     });
   });
+
+  it("restores H2 hold-dial on create-server: quick tap opens NewSheet, hold + ArrowDown blooms WorkspaceLauncherOverlay", async () => {
+    window.runkitShell = { version: "1.0.0", platform: "linux" };
+    try {
+      const noAccent: InstanceAccent = {
+        color: null,
+        isExplicit: false,
+        stripeHex: null,
+        washHex: null,
+        titlebarHex: null,
+        setColor: () => {},
+      };
+      const rootRoute = createRootRoute({
+        component: () => (
+          <ThemeProvider>
+            <ToastProvider>
+              <InstanceAccentValueProvider value={noAccent}>
+                <InstanceNameProvider>
+                  <ChromeProvider>
+                    <ZenProvider>
+                      <FocusedTerminalProvider>
+                        <OptimisticProvider>
+                          <TopBarSlotProvider>
+                            <FocusedPaneProvider>
+                              <ServerDialogsProvider>
+                                <NewSheetProvider>
+                                  <MetricsProvider value={null}>
+                                    <HostMetricsProvider value={null}>
+                                      <StandaloneSessionContextProvider
+                                        value={{
+                                          currentServer: null,
+                                          servers: [],
+                                          serversLoaded: true,
+                                          sessionsByServer: new Map(),
+                                          isConnectedByServer: new Map(),
+                                        }}
+                                      >
+                                        <Outlet />
+                                      </StandaloneSessionContextProvider>
+                                    </HostMetricsProvider>
+                                  </MetricsProvider>
+                                </NewSheetProvider>
+                              </ServerDialogsProvider>
+                            </FocusedPaneProvider>
+                          </TopBarSlotProvider>
+                        </OptimisticProvider>
+                      </FocusedTerminalProvider>
+                    </ZenProvider>
+                  </ChromeProvider>
+                </InstanceNameProvider>
+              </InstanceAccentValueProvider>
+            </ToastProvider>
+          </ThemeProvider>
+        ),
+      });
+      const layoutRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        id: "app",
+        component: AppLayout,
+      });
+      const indexRoute = createRoute({
+        getParentRoute: () => layoutRoute,
+        path: "/",
+        component: () => <div data-testid="host-leaf" />,
+      });
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([layoutRoute.addChildren([indexRoute])]),
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      });
+      const { unmount } = render(<RouterProvider router={router} />);
+      await waitFor(() => screen.getByTestId("host-leaf"));
+
+      // Tap (< 180ms): press and release Shift+Ctrl+N -> opens NewSheet instead of blooming
+      fireEvent.keyDown(window, { code: "KeyN", key: "N", ctrlKey: true, shiftKey: true });
+      fireEvent.keyUp(window, { code: "KeyN", key: "N", ctrlKey: true, shiftKey: true });
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "New" })).toBeInTheDocument(),
+      );
+      fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "New" })).toBeNull(),
+      );
+
+      // Hold >= 180ms with ArrowDown fast-bloom: press Shift+Ctrl+N, wait >200ms, press ArrowDown -> blooms
+      fireEvent.keyDown(window, { code: "KeyN", key: "N", ctrlKey: true, shiftKey: true });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 240));
+      });
+      expect(screen.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "holding");
+      fireEvent.keyDown(window, { key: "ArrowDown" });
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "New Workspace and Containers" })).toBeInTheDocument(),
+      );
+      fireEvent.keyUp(window, { code: "KeyN", key: "N", ctrlKey: true, shiftKey: true });
+
+      unmount();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+    } finally {
+      delete window.runkitShell;
+    }
+  });
 });

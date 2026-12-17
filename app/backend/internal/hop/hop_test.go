@@ -293,3 +293,204 @@ func TestClone_RegistryAllowlistAndClonedRefresh(t *testing.T) {
 		t.Errorf("Clone result = %+v, want OK=true Cloned=true", res)
 	}
 }
+
+func TestListWithOptions_Trees(t *testing.T) {
+	tmp := t.TempDir()
+	clonedDir := filepath.Join(tmp, "hexokit")
+	if err := os.MkdirAll(filepath.Join(clonedDir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var sawTreesFlag bool
+	c := &Client{
+		LookPath: func(string) (string, error) { return "/bin/hop", nil },
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			if slices.Equal(args, []string{"config", "where"}) {
+				return []byte("/tmp/hop.yaml\n"), nil, nil
+			}
+			if slices.Equal(args, []string{"ls", "--json", "--trees"}) {
+				sawTreesFlag = true
+				payload := `[{"name":"hexokit","path":"` + clonedDir + `","url":"git@gh:sahil87/hexokit.git","group":"sahil87","worktrees":[{"name":"main","path":"` + clonedDir + `","dirty":false,"unpushed":0},{"name":"bright-lagoon","path":"` + clonedDir + `.worktrees/bright-lagoon","dirty":true,"unpushed":2}]}]`
+				return []byte(payload), nil, nil
+			}
+			t.Fatalf("unexpected args: %v", args)
+			return nil, nil, nil
+		},
+	}
+
+	res, err := c.ListWithOptions(context.Background(), ListOptions{Trees: true})
+	if err != nil {
+		t.Fatalf("ListWithOptions(Trees: true) error = %v", err)
+	}
+	if !sawTreesFlag {
+		t.Fatal("expected hop ls --json --trees invocation")
+	}
+	if len(res.Repos) != 1 || len(res.Repos[0].Worktrees) != 2 {
+		t.Fatalf("Repos = %+v, want 1 repo with 2 worktrees", res.Repos)
+	}
+	wt := res.Repos[0].Worktrees[1]
+	if wt.Name != "bright-lagoon" || !wt.Dirty || wt.Unpushed != 2 {
+		t.Errorf("worktree[1] = %+v", wt)
+	}
+}
+
+func TestScanWithOptions_GroupAndDryRun(t *testing.T) {
+	home := t.TempDir()
+	workDir := filepath.Join(home, "work")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls [][]string
+	c := &Client{
+		LookPath: func(string) (string, error) { return "/bin/hop", nil },
+		HomeDir:  func() (string, error) { return home, nil },
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, args)
+			if slices.Equal(args, []string{"config", "where"}) {
+				return []byte(filepath.Join(home, ".config/hop/hop.yaml")), nil, nil
+			}
+			if slices.Equal(args, []string{"ls", "--json"}) {
+				return nil, []byte("no hop.yaml found"), errors.New("exit 1")
+			}
+			return []byte("+ would add: acme/rocket\n"), nil, nil
+		},
+	}
+
+	if _, err := c.ScanWithOptions(context.Background(), ScanOptions{
+		Dir:    "~/work",
+		Group:  "../bad",
+		DryRun: true,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid group err = %v, want ErrInvalidInput", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("runner called on invalid group: %v", calls)
+	}
+
+	res, err := c.ScanWithOptions(context.Background(), ScanOptions{
+		Dir:    "~/work",
+		Depth:  2,
+		Group:  "work",
+		DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("ScanWithOptions dryRun error = %v", err)
+	}
+	if len(calls) == 0 || !slices.Equal(calls[0], []string{"add", "-r", "--depth", "2", "-g", "work", "-p", workDir}) {
+		t.Errorf("first call = %v, want [add -r --depth 2 -g work -p %s]", calls, workDir)
+	}
+	if !res.DryRun || res.Output != "+ would add: acme/rocket" {
+		t.Errorf("res = %+v, want DryRun=true with preview output", res)
+	}
+}
+
+func TestValidateCloneURL_And_CloneURL(t *testing.T) {
+	for _, valid := range []string{
+		"https://github.com/acme/rocket.git",
+		"http://git.internal/team/tool",
+		"ssh://git@github.com/acme/rocket.git",
+		"git@github.com:sahil87/nova-cli.git",
+		"git@gh:u/repo",
+	} {
+		if err := ValidateCloneURL(valid); err != nil {
+			t.Errorf("ValidateCloneURL(%q) = %v, want nil", valid, err)
+		}
+	}
+
+	for _, bad := range []string{
+		"",
+		"   ",
+		"--upload-pack=sh",
+		"-c",
+		"file:///etc/passwd",
+		"ext::sh -c id",
+		"https://github.com/acme/repo with space.git",
+		"git@github.com:acme/../evil.git",
+		"https://github.com/",
+		"not-a-url",
+	} {
+		if err := ValidateCloneURL(bad); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("ValidateCloneURL(%q) = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+
+	if got := DeriveRepoNameFromURL("git@github.com:acme/rocket.git"); got != "rocket" {
+		t.Errorf("DeriveRepoNameFromURL = %q, want rocket", got)
+	}
+
+	tmp := t.TempDir()
+	rocketPath := filepath.Join(tmp, "rocket")
+	if err := os.MkdirAll(filepath.Join(rocketPath, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	c := &Client{
+		LookPath: func(string) (string, error) { return "/bin/hop", nil },
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, args)
+			if slices.Equal(args, []string{"config", "where"}) {
+				return []byte("/tmp/hop.yaml"), nil, nil
+			}
+			if slices.Equal(args, []string{"ls", "--json"}) {
+				return []byte(`[{"name":"my-rocket","path":"` + rocketPath + `","url":"git@github.com:acme/rocket.git","group":"sahil87"}]`), nil, nil
+			}
+			return []byte("cloned\n"), nil, nil
+		},
+	}
+
+	res, err := c.CloneURL(context.Background(), "git@github.com:acme/rocket.git", "sahil87", "my-rocket")
+	if err != nil {
+		t.Fatalf("CloneURL error = %v", err)
+	}
+	if !slices.Equal(calls[0], []string{"clone", "git@github.com:acme/rocket.git", "--group", "sahil87", "--name", "my-rocket", "--no-cd"}) {
+		t.Errorf("CloneURL args = %v", calls[0])
+	}
+	if !res.OK || res.Repo.Name != "my-rocket" || !res.Repo.Cloned {
+		t.Errorf("CloneURL result = %+v", res)
+	}
+}
+
+func TestRemove_ExactMatchAndYes(t *testing.T) {
+	tmp := t.TempDir()
+	repoPath := filepath.Join(tmp, "outbox")
+	removed := false
+	var calls [][]string
+
+	c := &Client{
+		LookPath: func(string) (string, error) { return "/bin/hop", nil },
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, args)
+			if slices.Equal(args, []string{"config", "where"}) {
+				return []byte("/tmp/hop.yaml"), nil, nil
+			}
+			if slices.Equal(args, []string{"ls", "--json"}) {
+				if removed {
+					return []byte(`[]`), nil, nil
+				}
+				return []byte(`[{"name":"outbox","path":"` + repoPath + `","url":"git@gh:u/outbox.git","group":"default"}]`), nil, nil
+			}
+			if slices.Equal(args, []string{"rm", "outbox", "--yes"}) {
+				removed = true
+				return []byte("removed\n"), nil, nil
+			}
+			t.Fatalf("unexpected args: %v", args)
+			return nil, nil, nil
+		},
+	}
+
+	if _, err := c.Remove(context.Background(), ""); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("Remove('') err = %v, want ErrInvalidInput", err)
+	}
+	if _, err := c.Remove(context.Background(), "out"); !errors.Is(err, ErrRepoNotFound) {
+		t.Errorf("Remove('out') err = %v, want ErrRepoNotFound (must require exact name)", err)
+	}
+
+	res, err := c.Remove(context.Background(), "outbox")
+	if err != nil {
+		t.Fatalf("Remove('outbox') error = %v", err)
+	}
+	if res.Status != StatusUnconfigured || len(res.Repos) != 0 {
+		t.Errorf("Remove result = %+v, want unconfigured empty list", res)
+	}
+}

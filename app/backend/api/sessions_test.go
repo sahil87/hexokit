@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,7 @@ type mockTmuxOps struct {
 	createSessionName    string
 	createSessionCwd     string
 	createSessionServer  string
+	createSessionCmdArgv []string
 	killMu               sync.Mutex
 	killSessionCalled    bool
 	killSessionName      string
@@ -342,9 +344,13 @@ func (m *mockTmuxOps) CreateSession(name, cwd, server string) error {
 	return m.err
 }
 func (m *mockTmuxOps) CreateSessionWithID(name, cwd, server string) (string, error) {
+	return m.CreateSessionWithCommandID(name, cwd, server, nil)
+}
+func (m *mockTmuxOps) CreateSessionWithCommandID(name, cwd, server string, cmdArgv []string) (string, error) {
 	if err := m.CreateSession(name, cwd, server); err != nil {
 		return "", err
 	}
+	m.createSessionCmdArgv = slices.Clone(cmdArgv)
 	if m.createSessionWindowID != "" {
 		return m.createSessionWindowID, nil
 	}

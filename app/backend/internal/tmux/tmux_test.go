@@ -4209,6 +4209,51 @@ func TestCreateSessionWithID_ReturnsInitialWindowID(t *testing.T) {
 	}
 }
 
+// TestCreateSessionWithCommandID_ArgvNoInterpolation verifies that cmdArgv is
+// executed verbatim via `--` without shell-string interpolation and returns the
+// initial window ID.
+func TestCreateSessionWithCommandID_ArgvNoInterpolation(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available — skipping integration test")
+	}
+	server := testSocketName("cmd")
+	t.Cleanup(func() {
+		killCtx, cancelKill := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelKill()
+		_ = exec.CommandContext(killCtx, "tmux", "-L", server, "kill-server").Run()
+	})
+
+	windowID, err := CreateSessionWithCommandID("init", "/tmp", server, []string{
+		"sh", "-c", `printf 'ok:%s\n' "$1"; sleep 2`, "_", "hello; echo INJECTED",
+	})
+	if err != nil {
+		t.Fatalf("CreateSessionWithCommandID: %v", err)
+	}
+	if !strings.HasPrefix(windowID, "@") {
+		t.Fatalf("CreateSessionWithCommandID returned %q, want @N window ID", windowID)
+	}
+
+	// Poll briefly for the pane output to flush.
+	var captured string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		capOut, capErr := CapturePaneInputCtx(ctx, windowID, 20, server)
+		cancel()
+		if capErr == nil && strings.Contains(capOut.Text, "ok:hello; echo INJECTED") {
+			captured = capOut.Text
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(captured, "ok:hello; echo INJECTED") {
+		t.Fatalf("pane output = %q, want literal 'ok:hello; echo INJECTED'", captured)
+	}
+	if strings.Contains(captured, "\nINJECTED") {
+		t.Fatalf("pane output shows shell injection: %q", captured)
+	}
+}
+
 // TestCreateSession_ExistingServerNotStamped proves the non-birth branch:
 // adding a session to an already-live (unmarked) server writes no stamp —
 // provenance must not lie about a server rk did not birth.

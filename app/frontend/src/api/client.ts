@@ -3157,12 +3157,20 @@ export async function probeRemoteHealth(
 
 export type HopStatus = "missing" | "unconfigured" | "ready";
 
+export interface HopWorktree {
+  name: string;
+  path: string;
+  dirty: boolean;
+  unpushed: number;
+}
+
 export interface HopRepo {
   name: string;
   path: string;
   url: string;
   group: string;
   cloned: boolean;
+  worktrees?: HopWorktree[];
 }
 
 export interface HopReposResponse {
@@ -3171,8 +3179,15 @@ export interface HopReposResponse {
   repos: HopRepo[];
 }
 
+export interface HopScanOptions {
+  depth?: number;
+  group?: string;
+  dryRun?: boolean;
+}
+
 export interface HopScanResponse extends HopReposResponse {
   output?: string;
+  dryRun?: boolean;
 }
 
 export interface HopCloneResponse {
@@ -3180,8 +3195,34 @@ export interface HopCloneResponse {
   repo: HopRepo;
 }
 
+export type CloneHopTarget =
+  | string
+  | { name: string }
+  | { url: string; group?: string; overrideName?: string };
+
+export interface CloneHopWorkspaceRequest {
+  server: string;
+  name?: string;
+  url?: string;
+  group?: string;
+  bootMode?: "shell" | "agent";
+}
+
 function isHopStatus(value: unknown): value is HopStatus {
   return value === "missing" || value === "unconfigured" || value === "ready";
+}
+
+function parseHopWorktree(raw: unknown): HopWorktree | null {
+  if (!isObjectRecord(raw)) return null;
+  if (typeof raw.name !== "string" || typeof raw.path !== "string") {
+    return null;
+  }
+  return {
+    name: raw.name,
+    path: raw.path,
+    dirty: raw.dirty === true,
+    unpushed: typeof raw.unpushed === "number" ? raw.unpushed : 0,
+  };
 }
 
 function parseHopRepo(raw: unknown): HopRepo | null {
@@ -3193,12 +3234,24 @@ function parseHopRepo(raw: unknown): HopRepo | null {
   ) {
     return null;
   }
+  let worktrees: HopWorktree[] | undefined;
+  if (Array.isArray(raw.worktrees)) {
+    const parsed: HopWorktree[] = [];
+    for (const item of raw.worktrees) {
+      const wt = parseHopWorktree(item);
+      if (wt) parsed.push(wt);
+    }
+    if (parsed.length > 0) {
+      worktrees = parsed;
+    }
+  }
   return {
     name: raw.name,
     path: raw.path,
     url: typeof raw.url === "string" ? raw.url : "",
     group: raw.group,
     cloned: raw.cloned === true,
+    ...(worktrees ? { worktrees } : {}),
   };
 }
 
@@ -3227,9 +3280,10 @@ function parseHopReposResponse(raw: unknown): HopReposResponse {
  * Degrades cleanly to `{ status: "missing", repos: [] }` on 404/network error
  * so older daemons or offline states never break workspace creation sheets.
  */
-export async function getHopRepos(): Promise<HopReposResponse> {
+export async function getHopRepos(opts?: { trees?: boolean }): Promise<HopReposResponse> {
   try {
-    const res = await deduplicatedFetch("/api/hop/repos");
+    const url = opts?.trees ? "/api/hop/repos?trees=1" : "/api/hop/repos";
+    const res = await deduplicatedFetch(url);
     if (!res.ok) return { status: "missing", repos: [] };
     const body: unknown = await res.json();
     return parseHopReposResponse(body);
@@ -3238,9 +3292,16 @@ export async function getHopRepos(): Promise<HopReposResponse> {
   }
 }
 
-export async function scanHopRepos(dir: string, depth?: number): Promise<HopScanResponse> {
-  const payload: { dir: string; depth?: number } = { dir };
-  if (depth !== undefined) payload.depth = depth;
+export async function scanHopRepos(
+  dir: string,
+  depthOrOpts?: number | HopScanOptions,
+): Promise<HopScanResponse> {
+  const opts: HopScanOptions =
+    typeof depthOrOpts === "number" ? { depth: depthOrOpts } : (depthOrOpts ?? {});
+  const payload: { dir: string; depth?: number; group?: string; dryRun?: boolean } = { dir };
+  if (opts.depth !== undefined) payload.depth = opts.depth;
+  if (opts.group) payload.group = opts.group;
+  if (opts.dryRun !== undefined) payload.dryRun = opts.dryRun;
   const res = await fetch("/api/hop/scan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -3250,7 +3311,12 @@ export async function scanHopRepos(dir: string, depth?: number): Promise<HopScan
   const raw: unknown = await res.json();
   const parsed = parseHopReposResponse(raw);
   const output = isObjectRecord(raw) && typeof raw.output === "string" ? raw.output : undefined;
-  return output !== undefined ? { ...parsed, output } : parsed;
+  const dryRun = isObjectRecord(raw) && raw.dryRun === true ? true : undefined;
+  return {
+    ...parsed,
+    ...(output !== undefined ? { output } : {}),
+    ...(dryRun !== undefined ? { dryRun } : {}),
+  };
 }
 
 export async function addHopRepo(dir: string, group?: string): Promise<HopScanResponse> {
@@ -3268,11 +3334,12 @@ export async function addHopRepo(dir: string, group?: string): Promise<HopScanRe
   return output !== undefined ? { ...parsed, output } : parsed;
 }
 
-export async function cloneHopRepo(name: string): Promise<HopCloneResponse> {
+export async function cloneHopRepo(target: CloneHopTarget): Promise<HopCloneResponse> {
+  const payload = typeof target === "string" ? { name: target } : target;
   const res = await fetch("/api/hop/clone", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) await throwOnError(res);
   const raw: unknown = await res.json();
@@ -3284,4 +3351,27 @@ export async function cloneHopRepo(name: string): Promise<HopCloneResponse> {
     throw new Error("Invalid /api/hop/clone repo payload");
   }
   return { ok: true, repo };
+}
+
+export async function removeHopRepo(name: string): Promise<HopReposResponse> {
+  const res = await fetch("/api/hop/rm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) await throwOnError(res);
+  const raw: unknown = await res.json();
+  return parseHopReposResponse(raw);
+}
+
+export async function cloneHopWorkspace(
+  req: CloneHopWorkspaceRequest,
+): Promise<{ ok: boolean; group?: string; color?: string; windowId?: string }> {
+  const res = await fetch("/api/hop/clone-workspace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
 }

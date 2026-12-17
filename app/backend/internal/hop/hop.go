@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,8 +25,10 @@ import (
 const (
 	configWhereTimeout = 5 * time.Second
 	listTimeout        = 5 * time.Second
+	treesListTimeout   = 15 * time.Second
 	scanTimeout        = 30 * time.Second
 	addTimeout         = 10 * time.Second
+	rmTimeout          = 10 * time.Second
 	cloneTimeout       = 5 * time.Minute
 
 	defaultScanDepth = 3
@@ -43,7 +46,11 @@ var (
 	ErrRepoNotFound = errors.New("repo not found in hop registry")
 )
 
-var groupNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	groupNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	overrideNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	scpURLPattern       = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._~/-]+$`)
+)
 
 // Status is the closed set of hop registry availability states.
 type Status string
@@ -71,13 +78,28 @@ func ParseStatus(raw string) (Status, error) {
 	}
 }
 
-// Repo is one entry from `hop ls --json`, enriched with on-disk clone status.
+// Worktree is one worktree entry emitted by `hop ls --json --trees`.
+type Worktree struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Dirty    bool   `json:"dirty"`
+	Unpushed int    `json:"unpushed"`
+}
+
+// Repo is one entry from `hop ls --json`, enriched with on-disk clone status
+// and optional worktree entries when `--trees` is requested.
 type Repo struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	URL    string `json:"url"`
-	Group  string `json:"group"`
-	Cloned bool   `json:"cloned"`
+	Name      string     `json:"name"`
+	Path      string     `json:"path"`
+	URL       string     `json:"url"`
+	Group     string     `json:"group"`
+	Cloned    bool       `json:"cloned"`
+	Worktrees []Worktree `json:"worktrees,omitempty"`
+}
+
+// ListOptions controls optional flags on Client.ListWithOptions.
+type ListOptions struct {
+	Trees bool
 }
 
 // ListResult is the structured result of Client.List.
@@ -87,10 +109,20 @@ type ListResult struct {
 	Repos      []Repo `json:"repos"`
 }
 
-// ScanResult is the structured result of Client.Scan and Client.Add.
+// ScanOptions configures Client.ScanWithOptions.
+type ScanOptions struct {
+	Dir    string
+	Depth  int
+	Group  string
+	DryRun bool
+}
+
+// ScanResult is the structured result of Client.Scan, Client.ScanWithOptions,
+// and Client.Add.
 type ScanResult struct {
 	ListResult
 	Output string `json:"output,omitempty"`
+	DryRun bool   `json:"dryRun,omitempty"`
 }
 
 // CloneResult is the structured result of Client.Clone.
@@ -168,10 +200,99 @@ func (c *Client) findHop() (string, error) {
 	return bin, nil
 }
 
+// FindBinary returns the resolved `hop` executable path on PATH, or
+// ErrHopMissing if `hop` is not installed.
+func (c *Client) FindBinary() (string, error) {
+	return c.findHop()
+}
+
+// ValidateGroupName validates a hop group name against `^[a-z][a-z0-9_-]*$`.
+func ValidateGroupName(group string) error {
+	if !groupNamePattern.MatchString(group) {
+		return fmt.Errorf("%w: group must match ^[a-z][a-z0-9_-]*$", ErrInvalidInput)
+	}
+	return nil
+}
+
+// ValidateOverrideName validates a hop `--name` override against
+// `^[A-Za-z0-9][A-Za-z0-9._-]*$`.
+func ValidateOverrideName(name string) error {
+	if !overrideNamePattern.MatchString(name) {
+		return fmt.Errorf("%w: overrideName must match ^[A-Za-z0-9][A-Za-z0-9._-]*$", ErrInvalidInput)
+	}
+	return nil
+}
+
+// ValidateCloneURL strictly validates an ad-hoc git remote URL before passing
+// it to `hop clone`. Allows https://, http://, ssh://, and SCP-style
+// user@host:owner/repo[.git] forms; rejects leading '-', whitespace, control
+// chars, file://, ext::, and path traversal segments.
+func ValidateCloneURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("%w: url cannot be empty", ErrInvalidInput)
+	}
+	if len(raw) > maxPathLength {
+		return fmt.Errorf("%w: url exceeds maximum length", ErrInvalidInput)
+	}
+	if strings.HasPrefix(raw, "-") {
+		return fmt.Errorf("%w: url must not start with '-'", ErrInvalidInput)
+	}
+	for _, r := range raw {
+		if r <= ' ' || r == 0x7f {
+			return fmt.Errorf("%w: url contains invalid whitespace or control characters", ErrInvalidInput)
+		}
+	}
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "file://") || strings.HasPrefix(lower, "ext::") {
+		return fmt.Errorf("%w: unsupported git URL scheme", ErrInvalidInput)
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("%w: invalid git URL", ErrInvalidInput)
+		}
+		if u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "ssh" {
+			return fmt.Errorf("%w: url scheme must be https, http, or ssh", ErrInvalidInput)
+		}
+		if u.Host == "" || strings.Trim(u.Path, "/") == "" {
+			return fmt.Errorf("%w: url must include host and repository path", ErrInvalidInput)
+		}
+		if strings.Contains(u.Path, "..") {
+			return fmt.Errorf("%w: url path must not contain '..'", ErrInvalidInput)
+		}
+		return nil
+	}
+	if !scpURLPattern.MatchString(raw) {
+		return fmt.Errorf("%w: url must be https://, http://, ssh://, or user@host:owner/repo", ErrInvalidInput)
+	}
+	colon := strings.IndexByte(raw, ':')
+	repoPath := raw[colon+1:]
+	if strings.HasPrefix(repoPath, "-") || strings.Contains(repoPath, "..") || strings.Trim(repoPath, "/") == "" {
+		return fmt.Errorf("%w: invalid repository path in scp URL", ErrInvalidInput)
+	}
+	return nil
+}
+
+// DeriveRepoNameFromURL extracts the repository basename from a validated git
+// URL (stripping any trailing `/` and `.git` suffix).
+func DeriveRepoNameFromURL(rawURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	trimmed = strings.TrimSuffix(trimmed, ".git")
+	if idx := strings.LastIndexAny(trimmed, "/:"); idx >= 0 && idx+1 < len(trimmed) {
+		return trimmed[idx+1:]
+	}
+	return trimmed
+}
+
 // List inspects the local `hop` installation and returns all registered repos
-// in YAML order. Missing `hop` returns StatusMissing with nil error; missing
-// or empty `hop.yaml` returns StatusUnconfigured with nil error.
+// in YAML order without worktree lookups.
 func (c *Client) List(ctx context.Context) (ListResult, error) {
+	return c.ListWithOptions(ctx, ListOptions{})
+}
+
+// ListWithOptions inspects the local `hop` installation and returns all
+// registered repos in YAML order, optionally invoking `--trees` for worktrees.
+func (c *Client) ListWithOptions(ctx context.Context, opts ListOptions) (ListResult, error) {
 	bin, err := c.findHop()
 	if err != nil {
 		return ListResult{Status: StatusMissing, Repos: []Repo{}}, nil
@@ -186,9 +307,16 @@ func (c *Client) List(ctx context.Context) (ListResult, error) {
 	}
 	whereCancel()
 
-	lsCtx, lsCancel := context.WithTimeout(ctx, listTimeout)
+	timeout := listTimeout
+	args := []string{"ls", "--json"}
+	if opts.Trees {
+		timeout = treesListTimeout
+		args = append(args, "--trees")
+	}
+
+	lsCtx, lsCancel := context.WithTimeout(ctx, timeout)
 	defer lsCancel()
-	out, stderr, lsErr := runner(lsCtx, bin, "ls", "--json")
+	out, stderr, lsErr := runner(lsCtx, bin, args...)
 	if lsErr != nil {
 		errText := strings.ToLower(string(stderr))
 		if strings.Contains(errText, "no hop.yaml found") {
@@ -200,16 +328,17 @@ func (c *Client) List(ctx context.Context) (ListResult, error) {
 		}
 		detail := strings.TrimSpace(string(stderr))
 		if detail == "" {
-			return ListResult{}, fmt.Errorf("hop ls --json: %w", lsErr)
+			return ListResult{}, fmt.Errorf("%s: %w", strings.Join(args, " "), lsErr)
 		}
-		return ListResult{}, fmt.Errorf("hop ls --json: %w: %s", lsErr, detail)
+		return ListResult{}, fmt.Errorf("%s: %w: %s", strings.Join(args, " "), lsErr, detail)
 	}
 
 	var raw []struct {
-		Name  string `json:"name"`
-		Path  string `json:"path"`
-		URL   string `json:"url"`
-		Group string `json:"group"`
+		Name      string     `json:"name"`
+		Path      string     `json:"path"`
+		URL       string     `json:"url"`
+		Group     string     `json:"group"`
+		Worktrees []Worktree `json:"worktrees"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return ListResult{}, fmt.Errorf("parse hop ls --json: %w", err)
@@ -232,11 +361,12 @@ func (c *Client) List(ctx context.Context) (ListResult, error) {
 			}
 		}
 		repos = append(repos, Repo{
-			Name:   r.Name,
-			Path:   r.Path,
-			URL:    r.URL,
-			Group:  r.Group,
-			Cloned: cloned,
+			Name:      r.Name,
+			Path:      r.Path,
+			URL:       r.URL,
+			Group:     r.Group,
+			Cloned:    cloned,
+			Worktrees: r.Worktrees,
 		})
 	}
 
@@ -250,24 +380,46 @@ func (c *Client) List(ctx context.Context) (ListResult, error) {
 // Scan runs `hop add -r --depth <depth> <absDir>` on an existing directory and
 // returns the refreshed repo list.
 func (c *Client) Scan(ctx context.Context, dir string, depth int) (ScanResult, error) {
+	return c.ScanWithOptions(ctx, ScanOptions{Dir: dir, Depth: depth})
+}
+
+// ScanWithOptions runs `hop add -r --depth <depth> [-g <group>] [-p] <absDir>`
+// on an existing directory. When DryRun is true (`-p`), hop.yaml is not
+// modified and DryRun=true is set on the returned ScanResult.
+func (c *Client) ScanWithOptions(ctx context.Context, opts ScanOptions) (ScanResult, error) {
 	bin, err := c.findHop()
 	if err != nil {
 		return ScanResult{}, err
 	}
-	absDir, err := c.resolveExistingDir(dir)
+	absDir, err := c.resolveExistingDir(opts.Dir)
 	if err != nil {
 		return ScanResult{}, err
 	}
+	depth := opts.Depth
 	if depth == 0 {
 		depth = defaultScanDepth
 	}
 	if depth < minScanDepth || depth > maxScanDepth {
 		return ScanResult{}, fmt.Errorf("%w: depth must be between %d and %d", ErrInvalidInput, minScanDepth, maxScanDepth)
 	}
+	if opts.Group != "" {
+		if err := ValidateGroupName(opts.Group); err != nil {
+			return ScanResult{}, err
+		}
+	}
+
+	args := []string{"add", "-r", "--depth", strconv.Itoa(depth)}
+	if opts.Group != "" {
+		args = append(args, "-g", opts.Group)
+	}
+	if opts.DryRun {
+		args = append(args, "-p")
+	}
+	args = append(args, absDir)
 
 	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
-	stdout, stderr, runErr := c.runnerFn()(scanCtx, bin, "add", "-r", "--depth", strconv.Itoa(depth), absDir)
+	stdout, stderr, runErr := c.runnerFn()(scanCtx, bin, args...)
 	output := combineTrimmedOutput(stdout, stderr)
 	if runErr != nil {
 		if output != "" {
@@ -283,6 +435,7 @@ func (c *Client) Scan(ctx context.Context, dir string, depth int) (ScanResult, e
 	return ScanResult{
 		ListResult: list,
 		Output:     output,
+		DryRun:     opts.DryRun,
 	}, nil
 }
 
@@ -297,8 +450,10 @@ func (c *Client) Add(ctx context.Context, dir, group string) (ScanResult, error)
 	if err != nil {
 		return ScanResult{}, err
 	}
-	if group != "" && !groupNamePattern.MatchString(group) {
-		return ScanResult{}, fmt.Errorf("%w: group must match ^[a-z][a-z0-9_-]*$", ErrInvalidInput)
+	if group != "" {
+		if err := ValidateGroupName(group); err != nil {
+			return ScanResult{}, err
+		}
 	}
 
 	args := []string{"add"}
@@ -375,6 +530,117 @@ func (c *Client) Clone(ctx context.Context, name string) (CloneResult, error) {
 		OK:   true,
 		Repo: repo,
 	}, nil
+}
+
+// CloneURL clones and registers an ad-hoc git URL via
+// `hop clone <url> [--group <g>] [--name <n>] --no-cd` and returns the newly
+// registered Repo entry.
+func (c *Client) CloneURL(ctx context.Context, rawURL, group, overrideName string) (CloneResult, error) {
+	if err := ValidateCloneURL(rawURL); err != nil {
+		return CloneResult{}, err
+	}
+	if group != "" {
+		if err := ValidateGroupName(group); err != nil {
+			return CloneResult{}, err
+		}
+	}
+	if overrideName != "" {
+		if err := ValidateOverrideName(overrideName); err != nil {
+			return CloneResult{}, err
+		}
+	}
+	bin, err := c.findHop()
+	if err != nil {
+		return CloneResult{}, err
+	}
+
+	args := []string{"clone", rawURL}
+	if group != "" {
+		args = append(args, "--group", group)
+	}
+	if overrideName != "" {
+		args = append(args, "--name", overrideName)
+	}
+	args = append(args, "--no-cd")
+
+	cloneCtx, cancel := context.WithTimeout(ctx, cloneTimeout)
+	defer cancel()
+	stdout, stderr, runErr := c.runnerFn()(cloneCtx, bin, args...)
+	if runErr != nil {
+		detail := combineTrimmedOutput(stdout, stderr)
+		if detail != "" {
+			return CloneResult{}, fmt.Errorf("hop clone url: %w: %s", runErr, detail)
+		}
+		return CloneResult{}, fmt.Errorf("hop clone url: %w", runErr)
+	}
+
+	targetName := overrideName
+	if targetName == "" {
+		targetName = DeriveRepoNameFromURL(rawURL)
+	}
+	list, err := c.List(ctx)
+	if err == nil {
+		for i := range list.Repos {
+			if list.Repos[i].Name == targetName {
+				return CloneResult{OK: true, Repo: list.Repos[i]}, nil
+			}
+		}
+		for i := range list.Repos {
+			if list.Repos[i].URL == rawURL {
+				return CloneResult{OK: true, Repo: list.Repos[i]}, nil
+			}
+		}
+	}
+
+	return CloneResult{
+		OK: true,
+		Repo: Repo{
+			Name:   targetName,
+			URL:    rawURL,
+			Group:  group,
+			Cloned: true,
+		},
+	}, nil
+}
+
+// Remove unregisters a repository by exact registry name via
+// `hop rm <name> --yes` after confirming the name exists in `hop ls --json`.
+func (c *Client) Remove(ctx context.Context, name string) (ListResult, error) {
+	if strings.TrimSpace(name) == "" {
+		return ListResult{}, fmt.Errorf("%w: repo name cannot be empty", ErrInvalidInput)
+	}
+	bin, err := c.findHop()
+	if err != nil {
+		return ListResult{}, err
+	}
+
+	list, err := c.List(ctx)
+	if err != nil {
+		return ListResult{}, err
+	}
+	found := false
+	for i := range list.Repos {
+		if list.Repos[i].Name == name {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ListResult{}, fmt.Errorf("%w: %q", ErrRepoNotFound, name)
+	}
+
+	rmCtx, cancel := context.WithTimeout(ctx, rmTimeout)
+	defer cancel()
+	stdout, stderr, runErr := c.runnerFn()(rmCtx, bin, "rm", name, "--yes")
+	if runErr != nil {
+		detail := combineTrimmedOutput(stdout, stderr)
+		if detail != "" {
+			return ListResult{}, fmt.Errorf("hop rm %s: %w: %s", name, runErr, detail)
+		}
+		return ListResult{}, fmt.Errorf("hop rm %s: %w", name, runErr)
+	}
+
+	return c.List(ctx)
 }
 
 func (c *Client) resolveExistingDir(raw string) (string, error) {

@@ -15,12 +15,14 @@ export {
 };
 
 export type WorkspaceBootMode = "shell" | "agent" | "operator";
+export type LauncherBootMode = "shell" | "agent";
 
-export const WORKSPACE_BOOT_MODES: readonly WorkspaceBootMode[] = [
+export const LAUNCHER_BOOT_MODES: readonly LauncherBootMode[] = [
   "shell",
   "agent",
-  "operator",
 ];
+
+export const WORKSPACE_BOOT_MODES = LAUNCHER_BOOT_MODES;
 
 export const BOOT_MODE_LABEL: Record<WorkspaceBootMode, string> = {
   shell: "Shell",
@@ -29,12 +31,12 @@ export const BOOT_MODE_LABEL: Record<WorkspaceBootMode, string> = {
 };
 
 export function cycleBootMode(
-  mode: WorkspaceBootMode,
+  mode: LauncherBootMode,
   delta: 1 | -1 = 1,
-): WorkspaceBootMode {
-  const idx = WORKSPACE_BOOT_MODES.indexOf(mode);
-  const next = (idx + delta + WORKSPACE_BOOT_MODES.length) % WORKSPACE_BOOT_MODES.length;
-  return WORKSPACE_BOOT_MODES[next] ?? "shell";
+): LauncherBootMode {
+  const idx = LAUNCHER_BOOT_MODES.indexOf(mode);
+  const next = (idx + delta + LAUNCHER_BOOT_MODES.length) % LAUNCHER_BOOT_MODES.length;
+  return LAUNCHER_BOOT_MODES[next] ?? "shell";
 }
 
 export type WorkspaceContainerId =
@@ -232,6 +234,49 @@ export function nextWorkspaceNameForRepo(
   return uniqueName(base, existingServerNames, MAX_SERVER_NAME_LENGTH);
 }
 
+export type LauncherQueryKind = "empty" | "url" | "path" | "text";
+
+const SCP_URL_RE = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._~/-]+$/;
+const HTTP_SSH_URL_RE = /^(https?|ssh):\/\/[^/\s]+\/\S+$/;
+
+/**
+ * Classify the Smart Filter Bar query into empty, git clone URL, local path,
+ * or text search. Rejects flag-like strings, whitespace, file://, and ext::.
+ */
+export function detectLauncherQueryKind(query: string): LauncherQueryKind {
+  const trimmed = query.trim();
+  if (!trimmed) return "empty";
+  if (trimmed.startsWith("-")) return "text";
+  if (!/\s/.test(trimmed)) {
+    const lower = trimmed.toLowerCase();
+    if (!lower.startsWith("file://") && !lower.startsWith("ext::")) {
+      if (HTTP_SSH_URL_RE.test(trimmed) || SCP_URL_RE.test(trimmed)) {
+        return "url";
+      }
+    }
+  }
+  if (
+    trimmed === "~" ||
+    trimmed.startsWith("~/") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../")
+  ) {
+    return "path";
+  }
+  return "text";
+}
+
+/** Derive a clean repo name from a git URL (strips trailing `/` and `.git`). */
+export function deriveRepoNameFromUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+  const sepIdx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf(":"));
+  const base = sepIdx >= 0 ? trimmed.slice(sepIdx + 1) : trimmed;
+  return base || "repo";
+}
+
+export type HopStatusFilter = "all" | "open" | "uncloned";
+
 export type WorkspaceLauncherItem =
   | {
       kind: "container";
@@ -253,6 +298,8 @@ export function filterWorkspaceLauncherItems(
     hasActiveWorkspace: true,
     canNewAppWindow: true,
   },
+  statusFilter: HopStatusFilter = "all",
+  openMap?: ReadonlyMap<string, string[]>,
 ): WorkspaceLauncherItem[] {
   const q = filter.trim().toLowerCase();
   if (q) {
@@ -274,7 +321,8 @@ export function filterWorkspaceLauncherItems(
         if (
           r.name.toLowerCase().includes(q) ||
           r.group.toLowerCase().includes(q) ||
-          r.path.toLowerCase().includes(q)
+          r.path.toLowerCase().includes(q) ||
+          r.url.toLowerCase().includes(q)
         ) {
           out.push({ kind: "repo", repo: r });
         }
@@ -294,17 +342,39 @@ export function filterWorkspaceLauncherItems(
     return [];
   }
   return repos
-    .filter((r) => (r.group || "default") === railKey)
+    .filter((r) => {
+      if ((r.group || "default") !== railKey) return false;
+      if (statusFilter === "open") {
+        return openMap ? getOpenWorkspacesForRepo(r, openMap).length > 0 : false;
+      }
+      if (statusFilter === "uncloned") {
+        return !r.cloned;
+      }
+      return true;
+    })
     .map((repo) => ({ kind: "repo", repo }));
 }
 
-type WorkspaceLauncherListener = (initialRail?: WorkspaceLauncherRailKey) => void;
+export type WorkspaceLauncherDrawer = "scan" | "add";
+
+export interface WorkspaceLauncherRequestOptions {
+  initialRail?: WorkspaceLauncherRailKey;
+  openDrawer?: WorkspaceLauncherDrawer;
+}
+
+type WorkspaceLauncherListener = (opts?: WorkspaceLauncherRequestOptions) => void;
 const launcherListeners = new Set<WorkspaceLauncherListener>();
 
 /** Request opening the bloomed global workspace launcher from anywhere (e.g. Command Palette). */
-export function requestWorkspaceLauncher(initialRail?: WorkspaceLauncherRailKey): void {
+export function requestWorkspaceLauncher(
+  railOrOpts?: WorkspaceLauncherRailKey | WorkspaceLauncherRequestOptions,
+): void {
+  const opts: WorkspaceLauncherRequestOptions | undefined =
+    typeof railOrOpts === "string"
+      ? { initialRail: railOrOpts }
+      : railOrOpts;
   for (const listener of launcherListeners) {
-    listener(initialRail);
+    listener(opts);
   }
 }
 

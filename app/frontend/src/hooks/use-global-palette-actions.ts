@@ -20,8 +20,8 @@ import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { buildStatusBarToggleAction } from "@/lib/palette/view";
 import { useToast } from "@/components/toast";
-import { cloneHopRepo, deleteCron, getCron, getHopRepos, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, scanHopRepos, type CronEntry, type HopReposResponse } from "@/api/client";
-import { useCreateWorkspace } from "@/hooks/use-create-workspace";
+import { deleteCron, getCron, getHopRepos, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, type CronEntry, type HopReposResponse } from "@/api/client";
+import { useCloneHopWorkspace, useCreateWorkspace } from "@/hooks/use-create-workspace";
 import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
@@ -934,6 +934,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   );
 
   const createWorkspace = useCreateWorkspace();
+  const cloneHopWorkspace = useCloneHopWorkspace();
   const hopActions: PaletteAction[] = useMemo(() => {
     if (hopData.status === "missing") return [];
     const actions: PaletteAction[] = [];
@@ -953,24 +954,11 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
               description: `${repo.group}${repo.cloned ? "" : " · not cloned"}`,
               onSelect: () => {
                 const targetName = nextWorkspaceNameForRepo(repo, existingServerNames);
-                const launch = () => {
-                  createWorkspace(targetName, repo.path);
-                };
                 if (!repo.cloned) {
-                  addToast(`Cloning ${repo.name} via hop…`);
-                  void cloneHopRepo(repo.name)
-                    .then(() => {
-                      launch();
-                    })
-                    .catch((err: unknown) => {
-                      addToast(
-                        err instanceof Error ? err.message : "Failed to clone repository",
-                        "error",
-                      );
-                    });
+                  cloneHopWorkspace({ server: targetName, name: repo.name });
                   return;
                 }
-                launch();
+                createWorkspace(targetName, repo.path);
               },
             }));
           },
@@ -982,26 +970,18 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     actions.push({
       id: "hop-scan-repos",
       label: "Hop: Scan Repos…",
-      description: hopData.status === "unconfigured" ? "set up hop.yaml" : "re-scan ~/code",
+      description: hopData.status === "unconfigured" ? "set up hop.yaml" : "scan directory",
       onSelect: () => {
-        if (hopData.status === "unconfigured") {
-          requestWorkspaceLauncher("__setup");
-          return;
-        }
-        addToast("Scanning ~/code with hop…");
-        void scanHopRepos("~/code")
-          .then((res) => {
-            setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
-            addToast(`Registered ${res.repos.length} repos with hop`);
-          })
-          .catch((err: unknown) => {
-            addToast(err instanceof Error ? err.message : "Failed to run hop scan", "error");
-          });
+        requestWorkspaceLauncher(
+          hopData.status === "unconfigured"
+            ? { initialRail: "__setup", openDrawer: "scan" }
+            : { openDrawer: "scan" },
+        );
       },
     });
 
     return actions;
-  }, [hopData, sessionServers, createWorkspace, addToast]);
+  }, [hopData, sessionServers, createWorkspace, cloneHopWorkspace]);
 
   return useMemo(
     () =>

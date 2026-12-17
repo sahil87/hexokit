@@ -1,10 +1,16 @@
 import { useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { spawnRiff, startOperator } from "@/api/client";
+import {
+  cloneHopWorkspace,
+  spawnRiff,
+  startOperator,
+  type CloneHopWorkspaceRequest,
+} from "@/api/client";
 import { useToast } from "@/components/toast";
 import { useOptionalOptimisticContext } from "@/contexts/optimistic-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { createWorkspace } from "@/hooks/use-workspace-colors";
+import { publishWorkspaceColor } from "@/lib/sidebar-events";
 import type { WorkspaceBootMode } from "@/lib/workspace-launcher";
 
 /**
@@ -137,6 +143,55 @@ export function useCreateWorkspace(): (
             err instanceof Error && err.message
               ? err.message
               : "Failed to create workspace",
+            "error",
+          );
+        });
+    },
+    [optimistic, markServerPending, refreshServers, navigate, addToast],
+  );
+}
+
+/**
+ * C1 terminal-first clone workspace launcher: immediately creates a tmux
+ * workspace running `hop clone` visibly in the initial pane and navigates to
+ * `/$server/$window` so the user sees live `git clone --progress` and can
+ * answer SSH/passphrase prompts natively.
+ */
+export function useCloneHopWorkspace(): (req: CloneHopWorkspaceRequest) => void {
+  const { refreshServers, markServerPending } = useSessionContext();
+  const optimistic = useOptionalOptimisticContext();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  return useCallback(
+    (req: CloneHopWorkspaceRequest) => {
+      const ghostId = optimistic?.addGhostServer(req.server) ?? null;
+      const clearGhost = () => {
+        if (ghostId) optimistic?.removeGhost(ghostId);
+      };
+
+      void cloneHopWorkspace(req)
+        .then((res) => {
+          clearGhost();
+          if (res.color) publishWorkspaceColor(req.server, res.color);
+          markServerPending(req.server);
+          refreshServers();
+          if (res.windowId) {
+            void navigate({
+              to: "/$server/$window",
+              params: { server: req.server, window: res.windowId },
+              search: {},
+            });
+          } else {
+            void navigate({ to: "/$server", params: { server: req.server } });
+          }
+        })
+        .catch((err: unknown) => {
+          clearGhost();
+          addToast(
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to start clone workspace",
             "error",
           );
         });
