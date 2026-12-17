@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -18,18 +19,18 @@ import (
 // subcommand is reached the regular way via `hexokit <subcommand>` (or the
 // `rk`/`xk`/`run-kit` invocation names). Besides completion, the zsh/bash
 // output carries only shimPathReassert.
-func shellInitBanner(shell string) string {
+func shellInitBanner(shell string, includeReassert bool) string {
 	installRC := "~/.zshrc"
 	if shell == "bash" {
 		installRC = "~/.bashrc"
 	}
 	reassert := ""
-	if emitsShimPathReassert(shell) {
+	if includeReassert {
 		reassert = `
 #
 # It also re-asserts the HexoKit tmux guard shim (~/.local/share/rk/shims) at the
-# front of PATH when that directory exists, so a PATH prepend that ran earlier
-# in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
+# front of PATH when ~/.local/share/rk/shims/tmux exists, so a PATH prepend that
+# ran earlier in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
 	}
 	return fmt.Sprintf(`# hexokit(1) %[1]s completion
 # Install:
@@ -43,22 +44,24 @@ func shellInitBanner(shell string) string {
 `, shell, installRC, reassert)
 }
 
-// shimPathReassert keeps the tmux guard shims dir first on PATH. `rk agent
-// setup` prepends it in .zshenv/.bashrc, but zsh reads .zprofile afterwards,
-// where `brew shellenv` re-prepends Homebrew's bin ahead of it. shell-init is
-// eval'd from .zshrc/.bashrc, after those prepends, so it is the later of the
-// two assertions.
+// shimPathReassert keeps the tmux guard shims dir first on PATH when the
+// legacy ~/.local/share/rk/shims/tmux shim is installed. `rk agent setup`
+// prepends it in .zshenv/.bashrc, but zsh reads .zprofile afterwards, where
+// `brew shellenv` re-prepends Homebrew's bin ahead of it. shell-init is eval'd
+// from .zshrc/.bashrc, after those prepends, so it is the later of the two
+// assertions.
 //
 // Constraints: POSIX sh source valid in both zsh and bash (and under set -eu);
-// the dir test runs at eval time so a cached copy of this output stays correct;
-// "$HOME/" + rkShimsRelDir must match the agent-setup block's path exactly
-// (pinned by a test); the quoted "$_rk_shims" inside the patterns makes the
-// match literal; every temporary is _rk_-prefixed and unset; repeated evals
+// the shim test runs at eval time (`[ -e "$HOME/.local/share/rk/shims/tmux" ]`)
+// so a cached copy of this output becomes a no-op once the tmux shim is
+// retired; "$HOME/" + rkShimsRelDir must match the agent-setup block's path
+// exactly (pinned by a test); the quoted "$_rk_shims" inside the patterns makes
+// the match literal; every temporary is _rk_-prefixed and unset; repeated evals
 // converge on the same PATH.
 const shimPathReassert = `
 # Keep the HexoKit tmux guard shim first on PATH (idempotent: drops every
 # occurrence, then prepends it once).
-if [ -d "$HOME/.local/share/rk/shims" ]; then
+if [ -e "$HOME/.local/share/rk/shims/tmux" ]; then
   _rk_shims="$HOME/.local/share/rk/shims"
   _rk_path=":$PATH:"
   while :; do
@@ -95,11 +98,27 @@ if [[ -o interactive && -n ${TMUX_PANE-} ]]; then
 fi
 `
 
+// tmuxShimPresentFn reports whether the legacy ~/.local/share/rk/shims/tmux
+// shim exists on disk. `xk shell-init` omits shimPathReassert whenever the
+// tmux shim is absent (rk-browser and xdg-open never collide with shll/bin or
+// Homebrew). Injectable for unit tests.
+var tmuxShimPresentFn = defaultTmuxShimPresent
+
+func defaultTmuxShimPresent() bool {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	_, err = os.Lstat(tmuxShimPath(home))
+	return err == nil
+}
+
 // emitsShimPathReassert reports whether shell-init output for shell carries
-// shimPathReassert. Only zsh and bash: those are the shells whose startup files
-// `rk agent setup` wires the shim into.
+// shimPathReassert. Only zsh and bash, and only when the legacy tmux shim is
+// present on disk: guarded sahil87/tmux (>= 3.8a-hk4) retires the tmux shim,
+// and rk-browser/xdg-open do not collide with shll/bin or Homebrew.
 func emitsShimPathReassert(shell string) bool {
-	return shell == "zsh" || shell == "bash"
+	return (shell == "zsh" || shell == "bash") && tmuxShimPresentFn()
 }
 
 // zshCompinitShim is prepended to the cobra-generated zsh completion so that
@@ -179,10 +198,10 @@ cobra-generated completion function for the hexokit command and the rk, xk,
 and run-kit invocation names. compinit is lazy-loaded for zsh so the snippet is
 safe to eval from a shell that hasn't yet run compinit.
 
-For zsh and bash it also moves the tmux guard shim directory
-(~/.local/share/rk/shims, installed by xk agent setup) to the front of PATH
-when that directory exists, undoing any earlier prepend that shadowed it. The
-step is idempotent and safe to eval more than once.`,
+For zsh and bash, when the legacy tmux guard shim (~/.local/share/rk/shims/tmux)
+is present on disk, it also moves the shims directory to the front of PATH to
+undo any earlier prepend that shadowed it. When the tmux shim is absent (e.g.
+on guarded sahil87/tmux >= 3.8a-hk4), the PATH re-assert is omitted.`,
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -216,7 +235,8 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	}
 
 	out := cmd.OutOrStdout()
-	if _, err := io.WriteString(out, shellInitBanner(shell)); err != nil {
+	includeReassert := emitsShimPathReassert(shell)
+	if _, err := io.WriteString(out, shellInitBanner(shell, includeReassert)); err != nil {
 		return fmt.Errorf("xk shell-init: write banner: %w", err)
 	}
 
@@ -263,7 +283,7 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("xk shell-init: powershell completion: %w", err)
 		}
 	}
-	if emitsShimPathReassert(shell) {
+	if includeReassert {
 		if _, err := io.WriteString(out, shimPathReassert); err != nil {
 			return fmt.Errorf("xk shell-init: write tmux guard PATH re-assert: %w", err)
 		}

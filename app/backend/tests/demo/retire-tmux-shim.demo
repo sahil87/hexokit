@@ -1,0 +1,14 @@
+# Pinned sahil87/tmux carries the native bare-kill-server guard (3.8a-hk5).
+tmux -V
+# Doctor reports the built-in tmux guard directly when no shim is present.
+xk doctor 2>&1 | grep -E 'tmux(-guard| guard)'
+# xk shell-init omits the _rk_shims PATH re-assert when ~/.local/share/rk/shims/tmux is absent.
+xk shell-init zsh | grep -c '_rk_shims' || true
+# Fresh xk agent setup --yes skips installing the tmux shim while installing browser shims and the PATH block.
+orig_gig="$(command -v gig)"; mkdir -p "$HOME/g"; printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gig version v0.5.17"; exit 0; fi\nexec "%s" "$@"\n' "$orig_gig" > "$HOME/g/gig"; chmod 0755 "$HOME/g/gig"; PATH="$HOME/g:$PATH" xk agent setup --yes 2>&1 | grep -E 'tmux guard:|browser opener:'
+# Plant a pre-existing rk-owned tmux shim, then observe doctor and xk agent setup --yes retire it cleanly.
+printf '#!/bin/sh\n# managed-by: rk agent-setup (tmux guard shim)\nexec "%s" mux guard "$@"\n' "$(command -v hexokit)" > "$HOME/.local/share/rk/shims/tmux" && chmod 0755 "$HOME/.local/share/rk/shims/tmux"
+xk doctor 2>&1 | grep -E 'tmux(-guard| guard)'
+PATH="$HOME/g:$PATH" xk agent setup --yes 2>&1 | grep -E 'tmux guard:|browser opener:'
+# The redundant tmux shim is gone; browser opener shims remain intact.
+ls -1 "$HOME/.local/share/rk/shims"

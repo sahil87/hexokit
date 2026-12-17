@@ -2,12 +2,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"hexokit/internal/tmux"
 )
 
 const browserShimTemplate = `#!/bin/sh
@@ -105,13 +108,45 @@ func browserShimScript(rkPath, marker string, darwin bool) string {
 	return fmt.Sprintf(browserShimTemplate, marker, rkPath, tmuxShimProbeAttempts, tmuxShimProbeInterval, fallback, browserShimName)
 }
 
-func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent, goos string) error {
-	shims := []struct{ name, label, marker, script string }{
-		{"tmux", "tmux guard", tmuxShimMarker, tmuxShimScript(rkPath)},
-		{browserShimName, "browser opener", browserMarker, browserShimScript(rkPath, browserMarker, goos == "darwin")},
+// probeRealTmuxVersionFn probes the resolved real tmux binary (skipping the rk
+// shims dir) so `xk agent setup` can retire ~/.local/share/rk/shims/tmux when
+// the host runs a guarded sahil87/tmux (>= 3.8a-hk4). Injectable for unit
+// tests.
+var probeRealTmuxVersionFn = defaultProbeRealTmuxVersion
+
+func defaultProbeRealTmuxVersion(home string) (tmux.Version, bool) {
+	realBin, err := findRealTmux(os.Getenv("PATH"), rkShimsDir(home))
+	if err != nil {
+		return tmux.Version{}, false
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
+	defer cancel()
+	return tmux.VersionOfBinary(ctx, realBin)
+}
+
+type managedShim struct {
+	name, label, marker, script string
+}
+
+func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent, goos string) error {
+	var shims []managedShim
+	retired := false
+	if !uninstall {
+		if ver, ok := probeRealTmuxVersionFn(home); ok && ver.HasBuiltinKillServerGuard() {
+			if err := retireRedundantTmuxShim(sink, reader, tmuxShimPath(home), ver.Raw, cons); err != nil {
+				return err
+			}
+			retired = true
+		}
+	}
+	if !retired {
+		shims = append(shims, managedShim{"tmux", "tmux guard", tmuxShimMarker, tmuxShimScript(rkPath)})
+	}
+	shims = append(shims, managedShim{
+		browserShimName, "browser opener", browserMarker, browserShimScript(rkPath, browserMarker, goos == "darwin"),
+	})
 	if goos == "linux" || uninstall {
-		shims = append(shims, struct{ name, label, marker, script string }{
+		shims = append(shims, managedShim{
 			xdgOpenName, "browser opener", xdgOpenMarker, browserShimScript(rkPath, xdgOpenMarker, false),
 		})
 	}
@@ -135,6 +170,45 @@ func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkP
 		return nil
 	}
 	return applyTmuxGuardPathBlocks(sink, reader, home, zdotdir, uninstall, cons)
+}
+
+// retireRedundantTmuxShim handles ~/.local/share/rk/shims/tmux when the host's
+// resolved real tmux already ships the built-in bare-kill-server guard
+// (sahil87/tmux >= 3.8a-hk4): skip installing the shim, and if an rk-owned
+// regular-file shim already exists at shimPath, remove it through the standard
+// consent flow while leaving browser shims and the shared PATH block intact.
+func retireRedundantTmuxShim(sink outputSink, reader *bufio.Reader, shimPath, ver string, cons consent) error {
+	current, info, err := readShimEntry(shimPath)
+	if err != nil {
+		sink.Notef("tmux guard: built into tmux %s — cannot read %s (%v); leaving it untouched.\n", ver, shimPath, err)
+		return nil
+	}
+	if info == nil {
+		sink.Notef("tmux guard: built into tmux %s — redundant shim already absent.\n", ver)
+		return nil
+	}
+	isOwned := info.Mode().IsRegular() && (hasShimOwnership(current, tmuxShimMarker) || tmux.SniffsAsShim(shimPath))
+	if !isOwned {
+		sink.Notef("tmux guard: built into tmux %s — leaving non-HexoKit file at %s untouched.\n", ver, shimPath)
+		return nil
+	}
+	dryMsg := fmt.Sprintf("tmux guard: built into tmux %s — dry run — would remove redundant shim at %s.", ver, shimPath)
+	prompt := fmt.Sprintf("Remove redundant tmux shim at %s? [y/N] ", shimPath)
+	ok, err := cons.authorizeWrite(sink.data, reader, dryMsg, prompt)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if !cons.dryRun {
+			sink.Notef("tmux guard: built into tmux %s — redundant shim left in place at %s.\n", ver, shimPath)
+		}
+		return nil
+	}
+	if err := os.Remove(shimPath); err != nil {
+		return fmt.Errorf("tmux guard: remove %s: %w", shimPath, err)
+	}
+	sink.Notef("tmux guard: built into tmux %s — removed redundant shim at %s.\n", ver, shimPath)
+	return nil
 }
 
 // readShimEntry inspects the directory entry before reading. A symlink

@@ -209,36 +209,84 @@ func TestShellInitRegisteredOnRoot(t *testing.T) {
 	}
 }
 
+func stubTmuxShimPresent(t *testing.T, present bool) {
+	t.Helper()
+	orig := tmuxShimPresentFn
+	tmuxShimPresentFn = func() bool { return present }
+	t.Cleanup(func() { tmuxShimPresentFn = orig })
+}
+
 func TestShellInitShimPathReassertOnlyForZshAndBash(t *testing.T) {
-	for _, shell := range []string{"zsh", "bash"} {
-		out, _, err := runShellInitCaptured(t, shell)
-		if err != nil {
-			t.Fatalf("shell-init %s: %v", shell, err)
+	t.Run("omitted when tmux shim is absent", func(t *testing.T) {
+		stubTmuxShimPresent(t, false)
+		for _, shell := range []string{"zsh", "bash", "fish", "powershell"} {
+			out, _, err := runShellInitCaptured(t, shell)
+			if err != nil {
+				t.Fatalf("shell-init %s: %v", shell, err)
+			}
+			if strings.Contains(out, shimPathReassert) || strings.Contains(out, "_rk_shims") || strings.Contains(out, rkShimsRelDir) {
+				t.Errorf("shell-init %s: expected no shim PATH re-assert when tmux shim is absent, got:\n%s", shell, out)
+			}
 		}
-		if !strings.Contains(out, shimPathReassert) {
-			t.Errorf("shell-init %s: expected the tmux guard PATH re-assert block, got:\n%s", shell, out)
+	})
+
+	t.Run("emitted for zsh and bash only when tmux shim is present", func(t *testing.T) {
+		stubTmuxShimPresent(t, true)
+		for _, shell := range []string{"zsh", "bash"} {
+			out, _, err := runShellInitCaptured(t, shell)
+			if err != nil {
+				t.Fatalf("shell-init %s: %v", shell, err)
+			}
+			if !strings.Contains(out, shimPathReassert) {
+				t.Errorf("shell-init %s: expected the tmux guard PATH re-assert block, got:\n%s", shell, out)
+			}
+			if strings.Contains(out, "completion-only") {
+				t.Errorf("shell-init %s: banner must not claim the snippet is completion-only", shell)
+			}
 		}
-		if strings.Contains(out, "completion-only") {
-			t.Errorf("shell-init %s: banner must not claim the snippet is completion-only", shell)
+		for _, shell := range []string{"fish", "powershell"} {
+			out, _, err := runShellInitCaptured(t, shell)
+			if err != nil {
+				t.Fatalf("shell-init %s: %v", shell, err)
+			}
+			if strings.Contains(out, rkShimsRelDir) {
+				t.Errorf("shell-init %s: expected no shims reference, got:\n%s", shell, out)
+			}
 		}
+	})
+}
+
+func TestDefaultTmuxShimPresent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if defaultTmuxShimPresent() {
+		t.Fatal("expected false when shims dir is absent")
 	}
-	for _, shell := range []string{"fish", "powershell"} {
-		out, _, err := runShellInitCaptured(t, shell)
-		if err != nil {
-			t.Fatalf("shell-init %s: %v", shell, err)
-		}
-		if strings.Contains(out, rkShimsRelDir) {
-			t.Errorf("shell-init %s: expected no shims reference, got:\n%s", shell, out)
-		}
+	shims := rkShimsDir(home)
+	if err := os.MkdirAll(shims, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shims, browserShimName), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if defaultTmuxShimPresent() {
+		t.Fatal("expected false when only browser shim exists")
+	}
+	if err := os.WriteFile(tmuxShimPath(home), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !defaultTmuxShimPresent() {
+		t.Fatal("expected true when shims/tmux exists")
 	}
 }
 
 // The emitted block hardcodes the shims path as shell source; it must name the
 // same directory `rk agent setup` installs into and prepends in its PATH block.
 func TestShellInitShimPathReassertMatchesShimsDir(t *testing.T) {
-	want := `"$HOME/` + rkShimsRelDir + `"`
-	if !strings.Contains(shimPathReassert, `[ -d `+want+` ]`) || !strings.Contains(shimPathReassert, `_rk_shims=`+want) {
-		t.Errorf("shimPathReassert must test and use %s, got:\n%s", want, shimPathReassert)
+	wantDir := `"$HOME/` + rkShimsRelDir + `"`
+	wantTmux := `"$HOME/` + rkShimsRelDir + `/tmux"`
+	if !strings.Contains(shimPathReassert, `[ -e `+wantTmux+` ]`) || !strings.Contains(shimPathReassert, `_rk_shims=`+wantDir) {
+		t.Errorf("shimPathReassert must test %s and use %s, got:\n%s", wantTmux, wantDir, shimPathReassert)
 	}
 	if !strings.Contains(tmuxGuardPathBlock, "$HOME/"+rkShimsRelDir+":$PATH") {
 		t.Errorf("agent-setup PATH block no longer prepends $HOME/%s; shell-init re-assert would drift", rkShimsRelDir)
@@ -271,6 +319,7 @@ func shellInitEval(t *testing.T, shellBin string, shellArgs []string, home, scri
 }
 
 func TestShellInitEvalReassertsShimFirst(t *testing.T) {
+	stubTmuxShimPresent(t, true)
 	shells := []struct {
 		name string
 		args []string
@@ -297,16 +346,16 @@ func TestShellInitEvalReassertsShimFirst(t *testing.T) {
 			home := filepath.Join(dir, "home")
 			shims := filepath.Join(home, rkShimsRelDir)
 
-			// Absent shims dir: PATH untouched.
-			if err := os.MkdirAll(home, 0o755); err != nil {
+			// Absent shims dir (and shims dir with only rk-browser, no tmux shim): PATH untouched.
+			if err := os.MkdirAll(shims, 0o755); err != nil {
 				t.Fatal(err)
 			}
 			start := "/x/bin:/usr/bin:/bin"
 			if got := shellInitEval(t, bin, sh.args, home, script, start, ""); got != start+"|" {
-				t.Errorf("absent shims dir: got %q, want %q", got, start+"|")
+				t.Errorf("absent tmux shim: got %q, want %q", got, start+"|")
 			}
 
-			if err := os.MkdirAll(shims, 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(shims, "tmux"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			cases := []struct{ start, want string }{
@@ -340,6 +389,9 @@ func TestShellInitShimPathReassertStrictModeAndEmptyPath(t *testing.T) {
 			home := filepath.Join(dir, "home")
 			shims := filepath.Join(home, rkShimsRelDir)
 			if err := os.MkdirAll(shims, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(shims, "tmux"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			if got := shellInitEval(t, bin, nil, home, script, "", "set -eu; "); got != shims+"|" {
