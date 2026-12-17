@@ -6,7 +6,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FabAgentPreset, GigCli } from "@/api/client";
+import type {
+  FabAgentPreset,
+  GigCli,
+  WtTargetsResponse,
+  WtWorktreeRef,
+} from "@/api/client";
 import { CliIcon, resolveCliIcon } from "@/components/cli-icons";
 import { useOccludes } from "@/hooks/use-occludes";
 import { presetGroup } from "@/lib/agent-presets";
@@ -23,24 +28,34 @@ import {
   TAB_LAUNCHER_TAP_GRACE_MS,
   badgeForOption,
   buildCliCapsMap,
+  buildWtLaunchPayload,
   computeSplitPreview,
   disabledReasonForOption,
   formatPresetSession,
   initialMatrixSelection,
+  initialWtState,
+  isPrQueryPrefix,
   moveMatrixSelection,
   optionAt,
   optionByKey,
+  parsePrQuery,
   radialPiePath,
   resolveTransferMode,
+  sanitizeNewBranchName,
   subtitleForOption,
   titleForOption,
+  wtColumn2Header,
+  wtPillLabel,
   type SplitPreviewResult,
   type TabLauncherActionId,
   type TabLauncherContext,
   type TabLauncherDestination,
   type TabLauncherOption,
   type TabLauncherPhase,
+  type TabLauncherWtPayload,
+  type TabLauncherWtState,
   type TransferMode,
+  type WtMode,
 } from "@/lib/tab-launcher";
 import { NOMINAL_BOX, type Layout, type LayoutSizes, type Rect } from "@/lib/surface-layout";
 
@@ -62,6 +77,8 @@ export interface TabLauncherOverlayProps {
   presets?: readonly FabAgentPreset[];
   clis?: readonly GigCli[];
   inheritedPresetName?: string;
+  /** Async fetcher for local-only git worktree targets, invoked on launcher bloom. */
+  fetchWtTargets?: () => Promise<WtTargetsResponse>;
   /** Function returning live layout snapshot at trigger time (keeps hold start synchronous & fresh). */
   getLayoutSnapshot: () => {
     tree: Layout;
@@ -75,6 +92,7 @@ export interface TabLauncherOverlayProps {
     actionId: TabLauncherActionId,
     destination: TabLauncherDestination,
     agentPreset?: string,
+    wtPayload?: TabLauncherWtPayload,
   ) => void;
   onSplitRefused: () => void;
   onPhaseChange?: (phase: TabLauncherPhase) => void;
@@ -100,6 +118,67 @@ const POPOVER_GROUP_ORDER = [
 type PopoverItem =
   | { kind: "auto" }
   | { kind: "preset"; groupLabel: string; preset: FabAgentPreset };
+
+type WtPopItem =
+  | {
+      kind: "base-ref";
+      groupLabel: string;
+      ref: string;
+      label: string;
+      sub: string;
+      badge?: string;
+      isRemote?: boolean;
+    }
+  | {
+      kind: "checkout-branch";
+      groupLabel: string;
+      branch: string;
+      sub: string;
+      worktree?: WtWorktreeRef;
+      sha?: string;
+    }
+  | {
+      kind: "pr";
+      number: string;
+      title: string;
+      branch: string;
+      ci?: string;
+      isFork?: boolean;
+    }
+  | {
+      kind: "temp-ref";
+      groupLabel: string;
+      ref: string;
+      sub: string;
+    };
+
+const WT_MODE_TABS: ReadonlyArray<{ id: WtMode; label: string }> = [
+  { id: "base", label: "New off base" },
+  { id: "checkout", label: "Checkout" },
+  { id: "pr", label: "PR #" },
+  { id: "temp", label: "Temp" },
+];
+
+function wtPillClasses(wtState: TabLauncherWtState, wtPopOpen: boolean): string {
+  if (wtPopOpen) {
+    return "border-signal-blue bg-signal-blue/10 text-text-primary";
+  }
+  if (wtState.explicit) {
+    switch (wtState.mode) {
+      case "pr":
+        return "border-purple-400/65 bg-purple-400/12 text-text-primary";
+      case "temp":
+        return "border-amber-400/65 bg-amber-400/12 text-text-primary";
+      case "checkout":
+        return wtState.checkoutExisting
+          ? "border-cyan-400/65 bg-cyan-400/12 text-text-primary"
+          : "border-signal-blue/65 bg-signal-blue/10 text-text-primary";
+      case "base":
+        return "border-signal-blue/65 bg-signal-blue/10 text-text-primary";
+    }
+  }
+  return "border-border bg-bg-inset text-text-secondary hover:border-signal-blue/60 hover:text-text-primary";
+}
 
 function TransferBadge({ mode, prefix }: { mode: TransferMode; prefix?: string }) {
   return (
@@ -148,6 +227,7 @@ export function TabLauncherOverlay({
   presets,
   clis,
   inheritedPresetName,
+  fetchWtTargets,
   getLayoutSnapshot,
   onLaunch,
   onSplitRefused,
@@ -170,6 +250,13 @@ export function TabLauncherOverlay({
   const [search, setSearch] = useState("");
   const [popIndex, setPopIndexState] = useState(0);
 
+  const [wtTargets, setWtTargetsState] = useState<WtTargetsResponse | null>(null);
+  const [wtState, setWtStateState] = useState<TabLauncherWtState>(() => initialWtState(null));
+  const [wtPopOpen, setWtPopOpenState] = useState(false);
+  const [wtPopTab, setWtPopTabState] = useState<WtMode>("base");
+  const [wtSearch, setWtSearch] = useState("");
+  const [wtPopIndex, setWtPopIndexState] = useState(0);
+
   const phaseRef = useRef<TabLauncherPhase>("idle");
   const destinationRef = useRef<TabLauncherDestination>("tab");
   const selectionRef = useRef<{ col: 0 | 1; row: 0 | 1 | 2 }>(initialMatrixSelection());
@@ -177,10 +264,17 @@ export function TabLauncherOverlay({
   const mruNamesRef = useRef<string[]>(mruNames);
   const popoverOpenRef = useRef(false);
   const popIndexRef = useRef(0);
+  const wtTargetsRef = useRef<WtTargetsResponse | null>(null);
+  const wtStateRef = useRef<TabLauncherWtState>(wtState);
+  const wtPopOpenRef = useRef(false);
+  const wtPopTabRef = useRef<WtMode>("base");
+  const wtPopIndexRef = useRef(0);
+  const wtFetchGenRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const wtSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasPresets = (presets?.length ?? 0) > 0;
 
@@ -223,6 +317,37 @@ export function TabLauncherOverlay({
     setPopIndexState(next);
   }, []);
 
+  const setWtTargets = useCallback((next: WtTargetsResponse | null) => {
+    wtTargetsRef.current = next;
+    setWtTargetsState(next);
+  }, []);
+
+  const setWtState = useCallback(
+    (next: TabLauncherWtState | ((prev: TabLauncherWtState) => TabLauncherWtState)) => {
+      setWtStateState((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        wtStateRef.current = resolved;
+        return resolved;
+      });
+    },
+    [],
+  );
+
+  const setWtPopOpen = useCallback((next: boolean) => {
+    wtPopOpenRef.current = next;
+    setWtPopOpenState(next);
+  }, []);
+
+  const setWtPopTab = useCallback((next: WtMode) => {
+    wtPopTabRef.current = next;
+    setWtPopTabState(next);
+  }, []);
+
+  const setWtPopIndex = useCallback((next: number) => {
+    wtPopIndexRef.current = next;
+    setWtPopIndexState(next);
+  }, []);
+
   useEffect(() => {
     setMruNames(resolvePresetMru(readPresetMru(), presets ?? [], inheritedPresetName));
   }, [presets, inheritedPresetName, setMruNames]);
@@ -242,6 +367,16 @@ export function TabLauncherOverlay({
     }
   }, []);
 
+  const resetWtPicker = useCallback(() => {
+    wtFetchGenRef.current++;
+    setWtTargets(null);
+    setWtState(initialWtState(null));
+    setWtPopOpen(false);
+    setWtPopTab("base");
+    setWtSearch("");
+    setWtPopIndex(0);
+  }, [setWtTargets, setWtState, setWtPopOpen, setWtPopTab, setWtPopIndex]);
+
   const resetPresetPicker = useCallback(() => {
     setSelectedPresetName(null);
     setPopoverOpen(false);
@@ -254,9 +389,10 @@ export function TabLauncherOverlay({
     stopRaf();
     setProgress(0);
     resetPresetPicker();
+    resetWtPicker();
     setPhase("idle");
     restorePreviousFocus();
-  }, [stopRaf, resetPresetPicker, setPhase, restorePreviousFocus]);
+  }, [stopRaf, resetPresetPicker, resetWtPicker, setPhase, restorePreviousFocus]);
 
   const computeCurrentPreview = useCallback((): {
     preview: SplitPreviewResult;
@@ -283,18 +419,34 @@ export function TabLauncherOverlay({
   );
 
   const makeCtx = useCallback(
-    (preset: FabAgentPreset | null): TabLauncherContext => ({
+    (preset: FabAgentPreset | null): TabLauncherContext => {
+      const wtActive = Boolean(fetchWtTargets || wtTargets !== null || wtState.explicit);
+      return {
+        inGitRepo,
+        canFork,
+        canExport,
+        splitAvailable: splitPreview.fits,
+        agentProvider,
+        agentPaneAvailable,
+        selectedPreset: preset,
+        inheritedPreset,
+        cliCaps,
+        ...(wtActive ? { wtState, wtTargets } : {}),
+      };
+    },
+    [
       inGitRepo,
       canFork,
       canExport,
-      splitAvailable: splitPreview.fits,
+      splitPreview.fits,
       agentProvider,
       agentPaneAvailable,
-      selectedPreset: preset,
       inheritedPreset,
       cliCaps,
-    }),
-    [inGitRepo, canFork, canExport, splitPreview.fits, agentProvider, agentPaneAvailable, inheritedPreset, cliCaps],
+      fetchWtTargets,
+      wtTargets,
+      wtState,
+    ],
   );
 
   const launcherCtx: TabLauncherContext = useMemo(
@@ -328,6 +480,15 @@ export function TabLauncherOverlay({
       stopRaf();
       const dest = destinationRef.current;
       const presetName = selectedPresetNameRef.current ?? undefined;
+      const isCol2 = opt.col === 1;
+      const curWtState = wtStateRef.current;
+      const curWtTargets = wtTargetsRef.current;
+      const wtPayload = isCol2
+        ? buildWtLaunchPayload(curWtState, curWtTargets, opt.id === "fork-wt")
+        : undefined;
+      const hasWtPayload =
+        wtPayload !== undefined &&
+        (wtPayload.where === "checkout" || Object.keys(wtPayload.opts).length > 0);
       if (presetName) {
         const nextMru = promotePresetMru(mruNamesRef.current, presetName);
         setMruNames(nextMru);
@@ -335,15 +496,18 @@ export function TabLauncherOverlay({
       }
       setProgress(0);
       resetPresetPicker();
+      resetWtPicker();
       setPhase("idle");
       previousFocusRef.current = null;
-      if (presetName) {
+      if (hasWtPayload) {
+        onLaunch(opt.id, dest, presetName, wtPayload);
+      } else if (presetName) {
         onLaunch(opt.id, dest, presetName);
       } else {
         onLaunch(opt.id, dest);
       }
     },
-    [launcherCtx, stopRaf, setMruNames, resetPresetPicker, setPhase, onLaunch],
+    [launcherCtx, stopRaf, setMruNames, resetPresetPicker, resetWtPicker, setPhase, onLaunch],
   );
 
   const startHold = useCallback(
@@ -362,6 +526,7 @@ export function TabLauncherOverlay({
       setDestination(dest);
       setSelection(initialMatrixSelection());
       resetPresetPicker();
+      resetWtPicker();
       setProgress(0);
       setPhase("arming");
 
@@ -391,7 +556,16 @@ export function TabLauncherOverlay({
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setSelection, resetPresetPicker, setPhase],
+    [
+      computeCurrentPreview,
+      onSplitRefused,
+      stopRaf,
+      setDestination,
+      setSelection,
+      resetPresetPicker,
+      resetWtPicker,
+      setPhase,
+    ],
   );
 
   const releaseHold = useCallback(() => {
@@ -401,10 +575,11 @@ export function TabLauncherOverlay({
     const dest = destinationRef.current;
     setProgress(0);
     resetPresetPicker();
+    resetWtPicker();
     setPhase("idle");
     previousFocusRef.current = null;
     onLaunch("term-here", dest);
-  }, [stopRaf, resetPresetPicker, setPhase, onLaunch]);
+  }, [stopRaf, resetPresetPicker, resetWtPicker, setPhase, onLaunch]);
 
   const openBloomed = useCallback(
     (dest: TabLauncherDestination = "tab") => {
@@ -421,10 +596,20 @@ export function TabLauncherOverlay({
       setDestination(dest);
       setSelection(initialMatrixSelection());
       resetPresetPicker();
+      resetWtPicker();
       setProgress(1);
       setPhase("bloomed");
     },
-    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setSelection, resetPresetPicker, setPhase],
+    [
+      computeCurrentPreview,
+      onSplitRefused,
+      stopRaf,
+      setDestination,
+      setSelection,
+      resetPresetPicker,
+      resetWtPicker,
+      setPhase,
+    ],
   );
 
   useImperativeHandle(
@@ -443,19 +628,45 @@ export function TabLauncherOverlay({
   // Occlude native Electron web guests while the overlay is visibly painted.
   useOccludes("modal", phase === "holding" || phase === "bloomed");
 
-  // Focus the dialog when it blooms so keyboard navigation stays trapped cleanly.
+  // Focus the dialog when it blooms so keyboard navigation stays trapped cleanly,
+  // and fetch local-only git targets asynchronously without blocking open.
   useEffect(() => {
-    if (phase === "bloomed") {
-      dialogRef.current?.focus();
-    }
-  }, [phase]);
+    if (phase !== "bloomed") return;
+    dialogRef.current?.focus();
+    if (!inGitRepo || !fetchWtTargets) return;
+    const gen = ++wtFetchGenRef.current;
+    let active = true;
+    void fetchWtTargets()
+      .then((data) => {
+        if (!active || wtFetchGenRef.current !== gen || phaseRef.current !== "bloomed") {
+          return;
+        }
+        setWtTargets(data);
+        if (!wtStateRef.current.explicit) {
+          setWtState(initialWtState(data));
+        }
+      })
+      .catch(() => {
+        // Graceful fallback to HEAD on error without blocking launcher open.
+      });
+    return () => {
+      active = false;
+    };
+  }, [phase, inGitRepo, fetchWtTargets, setWtTargets, setWtState]);
 
-  // Focus the search input whenever the popover opens.
+  // Focus the search input whenever the preset popover opens.
   useEffect(() => {
     if (phase === "bloomed" && popoverOpen) {
       searchInputRef.current?.focus();
     }
   }, [phase, popoverOpen]);
+
+  // Focus the search input whenever the worktree popover opens.
+  useEffect(() => {
+    if (phase === "bloomed" && wtPopOpen) {
+      wtSearchInputRef.current?.focus();
+    }
+  }, [phase, wtPopOpen]);
 
   const toggleDestination = useCallback(() => {
     const next: TabLauncherDestination = destinationRef.current === "tab" ? "split" : "tab";
@@ -487,6 +698,288 @@ export function TabLauncherOverlay({
   useEffect(() => {
     popIndexRef.current = clampedPopIndex;
   }, [clampedPopIndex]);
+
+  const wtPopItems: WtPopItem[] = useMemo(() => {
+    const q = wtSearch.trim().toLowerCase();
+    const rawTrimmed = wtSearch.trim();
+    const gitData = wtTargets?.inGitRepo ? wtTargets : null;
+
+    if (wtPopTab === "base") {
+      const items: WtPopItem[] = [];
+      const headLabel = gitData?.head
+        ? gitData.head.detached
+          ? `HEAD (${gitData.head.sha || "detached"})`
+          : `HEAD (${gitData.head.branch || gitData.head.sha || "HEAD"})`
+        : "HEAD";
+      const abBits = gitData?.head
+        ? [
+            gitData.head.ahead > 0 ? `↑${gitData.head.ahead}` : "",
+            gitData.head.behind > 0 ? `↓${gitData.head.behind}` : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+      const headSub = gitData?.head
+        ? `Current checkout${abBits ? ` · ${abBits}` : ""}`
+        : "Current checkout";
+
+      if (!q || "head".includes(q) || headLabel.toLowerCase().includes(q)) {
+        items.push({
+          kind: "base-ref",
+          groupLabel: "Quick start",
+          ref: "HEAD",
+          label: headLabel,
+          sub: headSub,
+        });
+      }
+      const defBase = gitData?.defaultBase ?? "";
+      if (defBase && (!q || defBase.toLowerCase().includes(q) || "default".includes(q))) {
+        const defEntry = gitData?.branches.find((b) => b.name === defBase);
+        items.push({
+          kind: "base-ref",
+          groupLabel: "Quick start",
+          ref: defBase,
+          label: defBase,
+          sub: defEntry?.subject || "Remote default branch",
+          badge: "default",
+          isRemote: true,
+        });
+      }
+      if (gitData) {
+        for (const b of gitData.branches) {
+          if (b.kind !== "remote" || b.name === defBase) continue;
+          if (q && !b.name.toLowerCase().includes(q) && !(b.subject ?? "").toLowerCase().includes(q)) {
+            continue;
+          }
+          items.push({
+            kind: "base-ref",
+            groupLabel: "Remote branches",
+            ref: b.name,
+            label: b.name,
+            sub: b.subject || b.sha,
+            isRemote: true,
+          });
+        }
+        for (const b of gitData.branches) {
+          if (b.kind !== "local") continue;
+          if (q && !b.name.toLowerCase().includes(q) && !(b.subject ?? "").toLowerCase().includes(q)) {
+            continue;
+          }
+          items.push({
+            kind: "base-ref",
+            groupLabel: "Local branches",
+            ref: b.name,
+            label: b.name,
+            sub: b.subject || b.sha,
+          });
+        }
+        for (const t of gitData.tags) {
+          if (q && !t.name.toLowerCase().includes(q) && !(t.subject ?? "").toLowerCase().includes(q)) {
+            continue;
+          }
+          items.push({
+            kind: "base-ref",
+            groupLabel: "Tags",
+            ref: t.name,
+            label: t.name,
+            sub: t.subject || t.sha,
+            badge: "tag",
+          });
+        }
+      }
+      if (
+        rawTrimmed &&
+        !isPrQueryPrefix(rawTrimmed) &&
+        !items.some((it) => it.kind === "base-ref" && it.ref === rawTrimmed)
+      ) {
+        items.push({
+          kind: "base-ref",
+          groupLabel: "Custom ref",
+          ref: rawTrimmed,
+          label: `Use ref "${rawTrimmed}"`,
+          sub: "Custom git ref / commit SHA",
+          isRemote: rawTrimmed.includes("/"),
+        });
+      }
+      return items;
+    }
+
+    if (wtPopTab === "checkout") {
+      if (!gitData) return [];
+      const items: WtPopItem[] = [];
+      for (const b of gitData.branches) {
+        if (b.kind !== "local") continue;
+        if (
+          q &&
+          !b.name.toLowerCase().includes(q) &&
+          !(b.worktree?.name ?? "").toLowerCase().includes(q)
+        ) {
+          continue;
+        }
+        items.push({
+          kind: "checkout-branch",
+          groupLabel: "Local branches",
+          branch: b.name,
+          sha: b.sha,
+          worktree: b.worktree,
+          sub: b.worktree
+            ? `Already checked out at ${b.worktree.path} — opens in existing WT`
+            : b.subject || b.sha,
+        });
+      }
+      for (const b of gitData.branches) {
+        if (b.kind !== "remote") continue;
+        if (q && !b.name.toLowerCase().includes(q)) continue;
+        items.push({
+          kind: "checkout-branch",
+          groupLabel: "Remote branches",
+          branch: b.name,
+          sha: b.sha,
+          sub: b.subject || b.sha,
+        });
+      }
+      return items;
+    }
+
+    if (wtPopTab === "pr") {
+      const items: WtPopItem[] = [];
+      const stripped = rawTrimmed.startsWith("#") ? rawTrimmed.slice(1) : rawTrimmed;
+      const directNum = parsePrQuery(rawTrimmed) ?? (/^[1-9][0-9]{0,7}$/.test(stripped) ? stripped : null);
+      if (gitData) {
+        for (const pr of gitData.prs) {
+          const numStr = String(pr.number);
+          if (
+            q &&
+            !numStr.includes(stripped) &&
+            !(`#${numStr}`).includes(q) &&
+            !(pr.title ?? "").toLowerCase().includes(q) &&
+            !pr.branch.toLowerCase().includes(q)
+          ) {
+            continue;
+          }
+          items.push({
+            kind: "pr",
+            number: numStr,
+            title: pr.title || pr.branch,
+            branch: pr.branch,
+            ci: pr.ci,
+            isFork: pr.isFork,
+          });
+        }
+      }
+      if (directNum && !items.some((it) => it.kind === "pr" && it.number === directNum)) {
+        items.push({
+          kind: "pr",
+          number: directNum,
+          title: `Use PR #${directNum}`,
+          branch: "Fetch head via gh pr view at launch",
+        });
+      }
+      return items;
+    }
+
+    // wtPopTab === "temp"
+    const items: WtPopItem[] = [];
+    for (const quick of [
+      { ref: "HEAD~1", sub: "Parent commit of HEAD" },
+      { ref: "HEAD~5", sub: "5 commits back from HEAD" },
+    ]) {
+      if (!q || quick.ref.toLowerCase().includes(q)) {
+        items.push({ kind: "temp-ref", groupLabel: "Quick refs", ref: quick.ref, sub: quick.sub });
+      }
+    }
+    if (gitData) {
+      for (const t of gitData.tags) {
+        if (q && !t.name.toLowerCase().includes(q)) continue;
+        items.push({
+          kind: "temp-ref",
+          groupLabel: "Tags",
+          ref: t.name,
+          sub: t.subject || t.sha,
+        });
+      }
+      for (const b of gitData.branches) {
+        if (q && !b.name.toLowerCase().includes(q)) continue;
+        items.push({
+          kind: "temp-ref",
+          groupLabel: "Branches",
+          ref: b.name,
+          sub: b.subject || b.sha,
+        });
+      }
+    }
+    if (rawTrimmed && !items.some((it) => it.kind === "temp-ref" && it.ref === rawTrimmed)) {
+      items.push({
+        kind: "temp-ref",
+        groupLabel: "Custom ref",
+        ref: rawTrimmed,
+        sub: "Detached temp worktree",
+      });
+    }
+    return items;
+  }, [wtTargets, wtPopTab, wtSearch]);
+
+  const clampedWtPopIndex =
+    wtPopItems.length > 0 ? Math.min(wtPopIndex, wtPopItems.length - 1) : 0;
+
+  useEffect(() => {
+    wtPopIndexRef.current = clampedWtPopIndex;
+  }, [clampedWtPopIndex]);
+
+  const closeWtPopover = useCallback(() => {
+    setWtPopOpen(false);
+    setWtSearch("");
+    setWtPopIndex(0);
+    dialogRef.current?.focus();
+  }, [setWtPopOpen, setWtPopIndex]);
+
+  const applyWtPopItem = useCallback(
+    (item: WtPopItem) => {
+      if (item.kind === "pr" && item.isFork) return;
+      if (item.kind === "base-ref") {
+        setWtState((prev) => ({
+          ...prev,
+          explicit: true,
+          mode: "base",
+          baseRef: item.ref,
+          fetch: Boolean(item.isRemote),
+          checkoutExisting: null,
+        }));
+      } else if (item.kind === "checkout-branch") {
+        setWtState((prev) => ({
+          ...prev,
+          explicit: true,
+          mode: "checkout",
+          checkoutBranch: item.branch,
+          checkoutExisting: item.worktree ?? null,
+        }));
+      } else if (item.kind === "pr") {
+        setWtState((prev) => ({
+          ...prev,
+          explicit: true,
+          mode: "pr",
+          prNumber: item.number,
+          checkoutExisting: null,
+        }));
+      } else if (item.kind === "temp-ref") {
+        setWtState((prev) => ({
+          ...prev,
+          explicit: true,
+          mode: "temp",
+          tempRef: item.ref,
+          checkoutExisting: null,
+        }));
+      }
+      closeWtPopover();
+    },
+    [setWtState, closeWtPopover],
+  );
+
+  const resetWtToAuto = useCallback(() => {
+    setWtState(initialWtState(wtTargetsRef.current));
+    setWtPopTab("base");
+    closeWtPopover();
+  }, [setWtState, setWtPopTab, closeWtPopover]);
 
   useEffect(() => {
     if (phase !== "holding" && phase !== "bloomed") return;
@@ -557,11 +1050,93 @@ export function TabLauncherOverlay({
         return;
       }
 
+      if (wtPopOpenRef.current) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeWtPopover();
+          return;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (wtPopItems.length > 0) {
+            setWtPopIndex((wtPopIndexRef.current + 1) % wtPopItems.length);
+          }
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (wtPopItems.length > 0) {
+            setWtPopIndex((wtPopIndexRef.current - 1 + wtPopItems.length) % wtPopItems.length);
+          }
+          return;
+        }
+        if (e.key === "Enter") {
+          const target = e.target;
+          const isBranchInput =
+            target instanceof HTMLInputElement &&
+            target.dataset.testid === "launcher-wt-new-branch";
+          if (isBranchInput) {
+            e.preventDefault();
+            e.stopPropagation();
+            setWtState((prev) => ({ ...prev, explicit: true, mode: "base" }));
+            closeWtPopover();
+            return;
+          }
+          if (target instanceof HTMLInputElement || target === dialogRef.current || wtPopItems.length > 0) {
+            const picked = wtPopItems[wtPopIndexRef.current];
+            if (picked && !(picked.kind === "pr" && picked.isFork)) {
+              e.preventDefault();
+              e.stopPropagation();
+              applyWtPopItem(picked);
+              return;
+            }
+          }
+          return;
+        }
+        if (e.key === "Tab") {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         dismiss();
         return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if (inGitRepo && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === "w" || e.key === "W") {
+          e.preventDefault();
+          e.stopPropagation();
+          setPopoverOpen(false);
+          setSearch("");
+          setPopIndex(0);
+          setWtPopTab(wtStateRef.current.mode);
+          setWtPopIndex(0);
+          setWtPopOpen(true);
+          return;
+        }
+        if ((e.key === "f" || e.key === "F") && wtStateRef.current.mode === "base") {
+          e.preventDefault();
+          e.stopPropagation();
+          setWtState((prev) => ({
+            ...prev,
+            explicit: true,
+            fetch: !prev.fetch,
+          }));
+          return;
+        }
       }
       if (hasPresets && presets && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.key === "[" || e.key === "]") {
@@ -577,6 +1152,8 @@ export function TabLauncherOverlay({
         if (e.key === "p" || e.key === "P") {
           e.preventDefault();
           e.stopPropagation();
+          setWtPopOpen(false);
+          setWtSearch("");
           setPopIndex(0);
           setPopoverOpen(true);
           return;
@@ -638,9 +1215,11 @@ export function TabLauncherOverlay({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     phase,
+    inGitRepo,
     hasPresets,
     presets,
     popoverItems,
+    wtPopItems,
     launcherCtx,
     dismiss,
     stopRaf,
@@ -648,6 +1227,12 @@ export function TabLauncherOverlay({
     setSelection,
     setPopoverOpen,
     setPopIndex,
+    setWtPopOpen,
+    setWtPopTab,
+    setWtPopIndex,
+    setWtState,
+    closeWtPopover,
+    applyWtPopItem,
     choosePreset,
     toggleDestination,
     launchOption,
@@ -787,7 +1372,7 @@ export function TabLauncherOverlay({
             aria-modal="true"
             aria-label={destination === "split" ? "Split View — New Tab" : "New Tab"}
             tabIndex={-1}
-            className="rk-launcher-matrix pointer-events-auto w-full max-w-[520px] rounded-md border border-border bg-bg-card p-3 font-mono shadow-xl outline-none"
+            className="rk-launcher-matrix relative pointer-events-auto w-full max-w-[520px] rounded-md border border-border bg-bg-card p-3 font-mono shadow-xl outline-none"
           >
             {/* Header */}
             <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-border pb-2">
@@ -901,6 +1486,8 @@ export function TabLauncherOverlay({
                         setPopIndex(0);
                         dialogRef.current?.focus();
                       } else {
+                        setWtPopOpen(false);
+                        setWtSearch("");
                         setPopIndex(0);
                         setPopoverOpen(true);
                       }
@@ -1111,12 +1698,409 @@ export function TabLauncherOverlay({
               </div>
             )}
 
+            {/* W1 Worktree Popover */}
+            {wtPopOpen && inGitRepo && (
+              <div
+                data-testid="launcher-wt-popover"
+                className="absolute left-3 right-3 top-11 z-30 overflow-hidden rounded-md border border-signal-blue bg-bg-card shadow-2xl"
+              >
+                <div
+                  role="tablist"
+                  aria-label="Worktree mode"
+                  className="grid grid-cols-4 border-b border-border bg-bg-inset"
+                >
+                  {WT_MODE_TABS.map((tab) => {
+                    const active = wtPopTab === tab.id;
+                    const tabAccent =
+                      tab.id === "pr"
+                        ? "border-b-purple-400"
+                        : tab.id === "temp"
+                          ? "border-b-amber-400"
+                          : "border-b-signal-blue";
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-testid={`launcher-wt-tab-${tab.id}`}
+                        onClick={() => {
+                          setWtPopTab(tab.id);
+                          setWtPopIndex(0);
+                          wtSearchInputRef.current?.focus();
+                        }}
+                        className={`border-b-2 px-1.5 py-1.5 text-[10px] transition-colors ${
+                          active
+                            ? `${tabAccent} bg-bg-card font-semibold text-text-primary`
+                            : "border-b-transparent text-text-secondary hover:bg-bg-primary hover:text-text-primary"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 border-b border-border bg-bg-inset px-2.5 py-1.5">
+                  <span aria-hidden="true" className="text-[11px] text-text-secondary">
+                    /
+                  </span>
+                  <input
+                    ref={wtSearchInputRef}
+                    type="text"
+                    data-testid="launcher-wt-search"
+                    value={wtSearch}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWtSearch(val);
+                      setWtPopIndex(0);
+                      if (isPrQueryPrefix(val) && wtPopTab !== "pr") {
+                        setWtPopTab("pr");
+                      }
+                    }}
+                    placeholder={
+                      wtPopTab === "pr"
+                        ? "Filter open PRs or type #1421…"
+                        : wtPopTab === "checkout"
+                          ? "Filter local or remote branches…"
+                          : wtPopTab === "temp"
+                            ? "Filter tags, branches, or type ref…"
+                            : "Filter branches, tags, or type #PR…"
+                    }
+                    autoComplete="off"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-text-primary placeholder:text-text-secondary/70 focus:outline-none"
+                  />
+                  <kbd className="rounded border border-border bg-bg-card px-1 text-[9.5px] text-text-secondary">
+                    Esc
+                  </kbd>
+                </div>
+
+                <div className="max-h-[210px] overflow-y-auto p-1">
+                  {wtPopItems.length === 0 ? (
+                    <div className="px-3 py-3 text-center text-[11px] text-text-secondary">
+                      {wtPopTab === "pr"
+                        ? "Type #1234 to open a PR worktree"
+                        : "No matching refs"}
+                    </div>
+                  ) : (
+                    wtPopItems.map((item, idx) => {
+                      const isHi = idx === clampedWtPopIndex;
+                      const prev = idx > 0 ? wtPopItems[idx - 1] : null;
+                      const prevGroup =
+                        prev && "groupLabel" in prev ? prev.groupLabel : undefined;
+                      const curGroup = "groupLabel" in item ? item.groupLabel : undefined;
+                      const showHdr = curGroup && curGroup !== prevGroup;
+
+                      if (item.kind === "base-ref") {
+                        const isActive = wtState.mode === "base" && wtState.baseRef === item.ref;
+                        return (
+                          <div key={`base-${item.groupLabel}-${item.ref}`}>
+                            {showHdr && (
+                              <div className="px-2 pt-1.5 pb-0.5 text-[9.5px] uppercase tracking-wider text-text-secondary">
+                                {item.groupLabel}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`launcher-wt-item-base-${item.ref}`}
+                              onMouseEnter={() => setWtPopIndex(idx)}
+                              onClick={() => applyWtPopItem(item)}
+                              className={`flex w-full items-center gap-2 rounded border px-2 py-1.5 text-left text-[11px] ${
+                                isActive
+                                  ? "border-signal-blue bg-signal-blue/10"
+                                  : isHi
+                                    ? "border-signal-blue/45 bg-bg-inset"
+                                    : "border-transparent hover:border-signal-blue/45 hover:bg-bg-inset"
+                              }`}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-semibold text-text-primary">
+                                  {item.label}
+                                </span>
+                                <span className="block truncate text-[10px] text-text-secondary">
+                                  {item.sub}
+                                </span>
+                              </span>
+                              {item.badge && (
+                                <span className="shrink-0 rounded border border-signal-blue/35 bg-signal-blue/10 px-1.5 py-0.5 text-[9px] text-signal-blue">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (item.kind === "checkout-branch") {
+                        const isActive =
+                          wtState.mode === "checkout" && wtState.checkoutBranch === item.branch;
+                        return (
+                          <div key={`co-${item.groupLabel}-${item.branch}`}>
+                            {showHdr && (
+                              <div className="px-2 pt-1.5 pb-0.5 text-[9.5px] uppercase tracking-wider text-text-secondary">
+                                {item.groupLabel}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`launcher-wt-item-co-${item.branch}`}
+                              onMouseEnter={() => setWtPopIndex(idx)}
+                              onClick={() => applyWtPopItem(item)}
+                              className={`flex w-full items-center gap-2 rounded border px-2 py-1.5 text-left text-[11px] ${
+                                isActive
+                                  ? "border-signal-blue bg-signal-blue/10"
+                                  : isHi
+                                    ? "border-signal-blue/45 bg-bg-inset"
+                                    : "border-transparent hover:border-signal-blue/45 hover:bg-bg-inset"
+                              }`}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-semibold text-text-primary">
+                                  {item.branch}
+                                </span>
+                                <span className="block truncate text-[10px] text-text-secondary">
+                                  {item.sub}
+                                </span>
+                              </span>
+                              {item.worktree && (
+                                <span className="shrink-0 rounded border border-cyan-400/40 bg-cyan-400/12 px-1.5 py-0.5 text-[9px] text-cyan-300">
+                                  in {item.worktree.name}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (item.kind === "pr") {
+                        const isActive = wtState.mode === "pr" && wtState.prNumber === item.number;
+                        return (
+                          <button
+                            key={`pr-${item.number}`}
+                            type="button"
+                            disabled={item.isFork}
+                            data-testid={`launcher-wt-item-pr-${item.number}`}
+                            onMouseEnter={() => setWtPopIndex(idx)}
+                            onClick={() => applyWtPopItem(item)}
+                            className={`flex w-full items-center gap-2 rounded border px-2 py-1.5 text-left text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isActive
+                                ? "border-purple-400 bg-purple-400/12"
+                                : isHi
+                                  ? "border-purple-400/45 bg-bg-inset"
+                                  : "border-transparent hover:border-purple-400/45 hover:bg-bg-inset"
+                            }`}
+                          >
+                            <span className="shrink-0 rounded border border-purple-400/40 bg-purple-400/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-purple-300">
+                              #{item.number}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-semibold text-text-primary">
+                                {item.title}
+                              </span>
+                              <span className="block truncate text-[10px] text-text-secondary">
+                                {item.branch}
+                              </span>
+                            </span>
+                            {item.isFork ? (
+                              <span className="shrink-0 rounded border border-signal-red/40 bg-signal-red/10 px-1.5 py-0.5 text-[9px] text-signal-red">
+                                fork (use checkout)
+                              </span>
+                            ) : item.ci ? (
+                              <span className="shrink-0 rounded border border-border bg-bg-inset px-1.5 py-0.5 text-[9px] text-text-secondary">
+                                {item.ci}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      }
+
+                      // item.kind === "temp-ref"
+                      const isActive = wtState.mode === "temp" && wtState.tempRef === item.ref;
+                      return (
+                        <div key={`temp-${item.groupLabel}-${item.ref}`}>
+                          {showHdr && (
+                            <div className="px-2 pt-1.5 pb-0.5 text-[9.5px] uppercase tracking-wider text-text-secondary">
+                              {item.groupLabel}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            data-testid={`launcher-wt-item-temp-${item.ref}`}
+                            onMouseEnter={() => setWtPopIndex(idx)}
+                            onClick={() => applyWtPopItem(item)}
+                            className={`flex w-full items-center gap-2 rounded border px-2 py-1.5 text-left text-[11px] ${
+                              isActive
+                                ? "border-amber-400 bg-amber-400/12"
+                                : isHi
+                                  ? "border-amber-400/45 bg-bg-inset"
+                                  : "border-transparent hover:border-amber-400/45 hover:bg-bg-inset"
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-semibold text-text-primary">
+                                {item.ref}
+                              </span>
+                              <span className="block truncate text-[10px] text-text-secondary">
+                                {item.sub}
+                              </span>
+                            </span>
+                            <span className="shrink-0 rounded border border-amber-400/40 bg-amber-400/12 px-1.5 py-0.5 text-[9px] text-amber-300">
+                              detached
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Mode-specific extras */}
+                <div className="flex flex-col gap-1.5 border-t border-border bg-bg-inset px-2.5 py-2">
+                  {wtPopTab === "base" && (
+                    <input
+                      type="text"
+                      data-testid="launcher-wt-new-branch"
+                      value={wtState.newBranch}
+                      onChange={(e) =>
+                        setWtState((prev) => ({
+                          ...prev,
+                          explicit: true,
+                          mode: "base",
+                          newBranch: e.target.value,
+                        }))
+                      }
+                      placeholder="Optional new branch name (blank = random)…"
+                      autoComplete="off"
+                      className="w-full rounded border border-border bg-bg-card px-2 py-1 font-mono text-[10.5px] text-text-primary placeholder:text-text-secondary/70 focus:border-signal-blue focus:outline-none"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 text-[10px] text-text-secondary">
+                    {(wtPopTab === "base" || wtPopTab === "temp") && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                        <input
+                          type="checkbox"
+                          data-testid="launcher-wt-fetch-check"
+                          checked={wtState.fetch}
+                          onChange={(e) =>
+                            setWtState((prev) => ({
+                              ...prev,
+                              explicit: true,
+                              mode: wtPopTab,
+                              fetch: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>--fetch remote first</span>
+                      </label>
+                    )}
+                    {wtPopTab === "temp" ? (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                        <input
+                          type="checkbox"
+                          data-testid="launcher-wt-temp-init-check"
+                          checked={wtState.tempInit}
+                          onChange={(e) =>
+                            setWtState((prev) => ({
+                              ...prev,
+                              explicit: true,
+                              mode: "temp",
+                              tempInit: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>--init (run init script)</span>
+                      </label>
+                    ) : (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                        <input
+                          type="checkbox"
+                          data-testid="launcher-wt-noinit-check"
+                          checked={wtState.noInit}
+                          onChange={(e) =>
+                            setWtState((prev) => ({
+                              ...prev,
+                              explicit: true,
+                              noInit: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>--no-init</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-border bg-bg-card px-2.5 py-1.5 text-[9.5px] text-text-secondary">
+                  <span className="min-w-0 truncate">
+                    {wtState.explicit ? `Override: ${wtPillLabel(wtState)}` : `Auto: ${wtPillLabel(wtState)}`}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {wtState.explicit && (
+                      <button
+                        type="button"
+                        data-testid="launcher-wt-reset-auto"
+                        onClick={resetWtToAuto}
+                        className="rounded border border-border bg-bg-inset px-2 py-0.5 text-[10px] text-text-secondary hover:text-text-primary"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="launcher-wt-apply"
+                      onClick={() => {
+                        if (wtPopTab === "base" && sanitizeNewBranchName(wtState.newBranch)) {
+                          setWtState((prev) => ({ ...prev, explicit: true, mode: "base" }));
+                        }
+                        closeWtPopover();
+                      }}
+                      className="rounded border border-signal-blue bg-signal-blue/15 px-2 py-0.5 text-[10px] font-semibold text-text-primary hover:bg-signal-blue/25"
+                    >
+                      Apply ↵
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 2×3 Matrix */}
             <div className="grid grid-cols-2 gap-3">
               {([0, 1] as const).map((col) => (
                 <div key={col} className="flex flex-col gap-1.5">
-                  <div className="px-1 text-[10px] uppercase tracking-wider text-text-secondary">
-                    {TAB_LAUNCHER_COLUMNS[col]}
+                  <div className="flex min-h-[20px] items-center justify-between gap-1.5 px-1 text-[10px] uppercase tracking-wider text-text-secondary">
+                    <span className="truncate">
+                      {col === 1 && inGitRepo ? wtColumn2Header(wtState) : TAB_LAUNCHER_COLUMNS[col]}
+                    </span>
+                    {col === 1 && inGitRepo && (
+                      <button
+                        type="button"
+                        data-testid="launcher-wt-pill"
+                        aria-expanded={wtPopOpen}
+                        title="Worktree target options (W)"
+                        onClick={() => {
+                          if (wtPopOpen) {
+                            closeWtPopover();
+                          } else {
+                            setPopoverOpen(false);
+                            setSearch("");
+                            setPopIndex(0);
+                            setWtPopTab(wtState.mode);
+                            setWtPopIndex(0);
+                            setWtPopOpen(true);
+                          }
+                        }}
+                        className={`inline-flex max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] normal-case tracking-normal transition-colors ${wtPillClasses(
+                          wtState,
+                          wtPopOpen,
+                        )}`}
+                      >
+                        <span aria-hidden="true">⎇</span>
+                        <span className="truncate">{wtPillLabel(wtState)}</span>
+                        <kbd className="rounded border border-border bg-bg-card px-1 text-[9px] text-text-secondary">
+                          W
+                        </kbd>
+                      </button>
+                    )}
                   </div>
                   {([0, 1, 2] as const).map((row) => {
                     const opt = optionAt(col, row)!;
@@ -1185,9 +2169,13 @@ export function TabLauncherOverlay({
             <div className="mt-3 flex items-center justify-between border-t border-border pt-2 text-[10px] text-text-secondary">
               <span>↑↓←→ select · Enter launch · 1–6 quick</span>
               <span>
-                {hasPresets
-                  ? "[/] preset · P search · Tab tab/split · Esc dismiss"
-                  : "Tab tab/split · Esc dismiss"}
+                {[
+                  hasPresets ? "[/] preset · P" : null,
+                  inGitRepo ? "W wt · F fetch" : null,
+                  "Tab tab/split · Esc dismiss",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </div>
           </div>

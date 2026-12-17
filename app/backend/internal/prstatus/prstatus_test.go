@@ -811,3 +811,35 @@ func TestViewerPRHeadRefOidFlowsIntoIndex(t *testing.T) {
 		t.Error("GraphQL query must select headRefOid")
 	}
 }
+
+func TestOpenPRsForRepo(t *testing.T) {
+	var nilC *Collector
+	if got := nilC.OpenPRsForRepo("sahil87/hexokit"); got != nil {
+		t.Fatalf("nil collector returned %+v, want nil", got)
+	}
+
+	c := newTestCollector(func(context.Context) ([]byte, error) {
+		nodes := strings.Join([]string{
+			`{"number":1421,"url":"https://github.com/sahil87/hexokit/pull/1421","title":"feat: zoom","state":"OPEN","isDraft":false,"isCrossRepository":false,"reviewDecision":"","updatedAt":"2026-12-17T00:00:00Z","headRefName":"feat/zoom","headRepository":{"nameWithOwner":"sahil87/hexokit"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}`,
+			`{"number":1398,"url":"https://github.com/sahil87/hexokit/pull/1398","title":"chore: nix","state":"OPEN","isDraft":false,"isCrossRepository":true,"reviewDecision":"","updatedAt":"2026-12-16T00:00:00Z","headRefName":"nix-flake","headRepository":{"nameWithOwner":"contrib/hexokit"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}`,
+			`{"number":1300,"url":"https://github.com/sahil87/hexokit/pull/1300","title":"old merged","state":"MERGED","isDraft":false,"isCrossRepository":false,"reviewDecision":"","updatedAt":"2026-12-15T00:00:00Z","headRefName":"old","headRepository":{"nameWithOwner":"sahil87/hexokit"},"commits":{"nodes":[]}}`,
+			`{"number":42,"url":"https://github.com/sahil87/other/pull/42","title":"other repo","state":"OPEN","isDraft":false,"isCrossRepository":false,"reviewDecision":"","updatedAt":"2026-12-14T00:00:00Z","headRefName":"feat/other","headRepository":{"nameWithOwner":"sahil87/other"},"commits":{"nodes":[]}}`,
+		}, ",")
+		return ghJSON(nodes), nil
+	})
+	c.refresh(context.Background())
+
+	got := c.OpenPRsForRepo("SAHIL87/HEXOKIT")
+	if len(got) != 2 {
+		t.Fatalf("got %d PRs, want 2: %+v", len(got), got)
+	}
+	if got[0].Number != 1421 || got[0].Title != "feat: zoom" || got[0].Branch != "feat/zoom" || got[0].CI != "pass" || got[0].IsFork {
+		t.Errorf("got[0] = %+v", got[0])
+	}
+	if got[1].Number != 1398 || !got[1].IsFork || got[1].CI != "fail" {
+		t.Errorf("got[1] = %+v", got[1])
+	}
+	if empty := c.OpenPRsForRepo(""); empty != nil {
+		t.Errorf("empty NWO returned %+v", empty)
+	}
+}

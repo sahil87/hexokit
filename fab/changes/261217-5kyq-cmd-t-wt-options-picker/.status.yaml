@@ -1,0 +1,54 @@
+id: 5kyq
+name: 261217-5kyq-cmd-t-wt-options-picker
+created: 2026-12-17T18:47:17Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 20
+    acceptance_completed: 0
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 88.1
+        competence: 90.0
+        disambiguation: 88.8
+stage_metrics:
+    intake: {started_at: "2026-12-17T18:47:17Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-17T18:49:29Z", first_started_at: "2026-12-17T18:47:17Z", active_s: 91}
+    apply: {started_at: "2026-12-17T18:49:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T19:17:35Z", first_started_at: "2026-12-17T18:49:29Z", active_s: 1686}
+    review: {started_at: "2026-12-17T19:17:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T19:17:35Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-17T19:17:35Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-17T19:17:35Z

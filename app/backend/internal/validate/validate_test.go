@@ -1058,3 +1058,83 @@ func TestValidateAgentPresetName(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateGitRef(t *testing.T) {
+	tests := []struct {
+		name    string
+		ref     string
+		wantErr bool
+	}{
+		{"head", "HEAD", false},
+		{"head tilde", "HEAD~5", false},
+		{"head caret", "HEAD^2", false},
+		{"remote ref", "origin/main", false},
+		{"nested slash", "origin/fix/pty-resize", false},
+		{"semver tag", "v3.26.0", false},
+		{"feature branch", "feat/foo-bar_baz", false},
+		{"short sha", "a91c4e2", false},
+		{"full sha", strings.Repeat("a", 40), false},
+		{"at max len", strings.Repeat("a", MaxGitRefLength), false},
+		{"empty", "", true},
+		{"whitespace only", "   ", true},
+		{"over max len", strings.Repeat("a", MaxGitRefLength+1), true},
+		{"leading dash flag injection", "--exec=evil", true},
+		{"single dash", "-", true},
+		{"inner space", "feat foo", true},
+		{"tab", "feat\tfoo", true},
+		{"newline", "feat\nfoo", true},
+		{"nul byte", "feat\x00foo", true},
+		{"control byte", "feat\x1bfoo", true},
+		{"double dot", "a..b", true},
+		{"reflog syntax", "main@{1}", true},
+		{"backslash", `feat\foo`, true},
+		{"colon", "a:b", true},
+		{"question", "feat?", true},
+		{"asterisk", "feat/*", true},
+		{"bracket", "feat[0]", true},
+		{"trailing dot", "feat.", true},
+		{"trailing slash", "feat/", true},
+		{"leading dot", ".hidden", true},
+		{"leading slash", "/main", true},
+		{"double slash", "a//b", true},
+		{"dot after slash", "a/.b", true},
+		{"lock suffix", "main.lock", true},
+		{"lock component", "a.lock/b", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ValidateGitRef(tc.ref, "Base ref")
+			if (got != "") != tc.wantErr {
+				t.Errorf("ValidateGitRef(%q) = %q, wantErr=%v", tc.ref, got, tc.wantErr)
+			}
+			if tc.wantErr && !strings.Contains(got, "Base ref") {
+				t.Errorf("ValidateGitRef(%q) = %q, want label in error", tc.ref, got)
+			}
+		})
+	}
+}
+
+func TestValidatePRNumber(t *testing.T) {
+	tests := []struct {
+		raw   string
+		valid bool
+	}{
+		{"1", true},
+		{"1421", true},
+		{"99999999", true},
+		{"", false},
+		{"0", false},
+		{"0123", false},
+		{"-12", false},
+		{"#1421", false},
+		{"123456789", false},
+		{"12;rm -rf /", false},
+		{"12a", false},
+		{" 12 ", false},
+	}
+	for _, tc := range tests {
+		if got := ValidatePRNumber(tc.raw) == ""; got != tc.valid {
+			t.Errorf("ValidatePRNumber(%q) valid = %v, want %v", tc.raw, got, tc.valid)
+		}
+	}
+}

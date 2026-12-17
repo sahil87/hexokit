@@ -4,6 +4,7 @@ import { server as mswServer } from "../../tests/msw/server";
 import { resetMockSessions } from "../../tests/msw/handlers";
 import {
   forkWindow,
+  getWtTargets,
   getHealth,
   getOperatorNotes,
   getOpenApps,
@@ -1389,6 +1390,83 @@ describe("POST verb migration + /options contract", () => {
     await spawnRiff("s", "a", { kind: "agent", detached: false });
     expect(bodies[0]).toEqual({ session: "a", kind: "shell", detached: true });
     expect(bodies[1]).toEqual({ session: "a" });
+  });
+
+  it("spawnRiff forwards worktree target options and cwd when set", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mswServer.use(
+      http.post("/api/riff", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ server: "s", session: "a", window: "w", windowId: "@10" });
+      }),
+    );
+    await spawnRiff("s", "a", {
+      worktreeBase: "origin/main",
+      worktreeFetch: true,
+      worktreeBranch: "feat/x",
+      worktreeNoInit: true,
+    });
+    await spawnRiff("s", "a", {
+      where: "checkout",
+      cwd: "/home/u/repo.worktrees/calm-badger",
+    });
+    expect(bodies[0]).toEqual({
+      session: "a",
+      worktreeBase: "origin/main",
+      worktreeFetch: true,
+      worktreeBranch: "feat/x",
+      worktreeNoInit: true,
+    });
+    expect(bodies[1]).toEqual({
+      session: "a",
+      where: "checkout",
+      cwd: "/home/u/repo.worktrees/calm-badger",
+    });
+  });
+
+  it("getWtTargets requests /api/git/wt-targets with server, session, and optional windowId", async () => {
+    const seen: string[] = [];
+    mswServer.use(
+      http.get("/api/git/wt-targets", ({ request }) => {
+        seen.push(request.url);
+        return HttpResponse.json({
+          inGitRepo: true,
+          repoRoot: "/repo",
+          head: { branch: "main", sha: "abc1234", detached: false, ahead: 0, behind: 0 },
+          defaultBase: "origin/main",
+          branches: [],
+          tags: [],
+          prs: [],
+        });
+      }),
+    );
+    const res = await getWtTargets("work", "main", "@4");
+    expect(res.inGitRepo).toBe(true);
+    expect(seen[0]).toContain("session=main");
+    expect(seen[0]).toContain("windowId=%404");
+    expect(seen[0]).toContain("server=work");
+  });
+
+  it("forkWindow forwards wtOpts query params when provided", async () => {
+    const urls: string[] = [];
+    mswServer.use(
+      http.post("/api/windows/@7/fork", ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json({ server: "work", session: "s", window: "w", windowId: "@11" });
+      }),
+    );
+    await forkWindow("work", "@7", "worktree", true, undefined, {
+      worktreePr: "1421",
+      worktreeNoInit: true,
+    });
+    await forkWindow("work", "@7", "checkout", false, undefined, {
+      cwd: "/home/u/calm-badger",
+    });
+    expect(urls[0]).toContain("where=worktree");
+    expect(urls[0]).toContain("detached=true");
+    expect(urls[0]).toContain("worktreePr=1421");
+    expect(urls[0]).toContain("worktreeNoInit=true");
+    expect(urls[1]).toContain("cwd=%2Fhome%2Fu%2Fcalm-badger");
   });
 
   it("getRiffPresets maps roles from gig, [] when absent", async () => {

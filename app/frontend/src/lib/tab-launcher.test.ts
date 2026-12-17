@@ -1,24 +1,32 @@
 import { describe, it, expect } from "vitest";
-import type { FabAgentPreset, GigCli } from "@/api/client";
+import type { FabAgentPreset, GigCli, WtTargetsResponse } from "@/api/client";
 import {
   TAB_LAUNCHER_HOLD_MS,
   TAB_LAUNCHER_OPTIONS,
   TAB_LAUNCHER_TAP_GRACE_MS,
   badgeForOption,
   buildCliCapsMap,
+  buildWtLaunchPayload,
   computeSplitPreview,
   disabledReasonForOption,
   findParentSplitDir,
   formatPresetSession,
   initialMatrixSelection,
+  initialWtState,
+  isPrQueryPrefix,
   moveMatrixSelection,
   optionAt,
   optionByKey,
+  parsePrQuery,
   radialPiePath,
   resolveTransferMode,
+  sanitizeNewBranchName,
   shortModelName,
   subtitleForOption,
   titleForOption,
+  wtColumn2Header,
+  wtPillLabel,
+  wtSubtitlePrefix,
   type TabLauncherContext,
 } from "./tab-launcher";
 import type { Layout } from "./surface-layout";
@@ -360,5 +368,105 @@ describe("tab-launcher model", () => {
 
     const promptCtx: TabLauncherContext = { ...autoCtx, selectedPreset: agyPreset };
     expect(badgeForOption(forkWt, promptCtx)).toBe("prompt");
+  });
+
+  it("models Smart Auto default (1b), existing-WT reuse (2a), PR detector, and explicit modes", () => {
+    const targets: WtTargetsResponse = {
+      inGitRepo: true,
+      repoRoot: "/home/u/repo.worktrees/arctic-treefrog",
+      head: { branch: "arctic-treefrog", sha: "a91c4e2", detached: false, ahead: 3, behind: 1 },
+      defaultBase: "origin/main",
+      branches: [],
+      tags: [{ name: "v3.26.0", sha: "1c77f04" }],
+      prs: [],
+    };
+    const autoState = initialWtState(targets);
+    expect(autoState.explicit).toBe(false);
+    expect(autoState.mode).toBe("base");
+    expect(autoState.baseRef).toBe("origin/main");
+    expect(autoState.fetch).toBe(true);
+    expect(wtPillLabel(autoState)).toBe("origin/main ↻");
+    expect(wtColumn2Header(autoState)).toBe("New worktree");
+
+    // 1b: fresh 4/5 get origin/main + fetch, fork 6 gets empty opts (HEAD pinned on backend).
+    expect(buildWtLaunchPayload(autoState, targets, false)).toEqual({
+      where: "worktree",
+      opts: { worktreeBase: "origin/main", worktreeFetch: true },
+    });
+    expect(buildWtLaunchPayload(autoState, targets, true)).toEqual({
+      where: "worktree",
+      opts: {},
+    });
+    expect(wtSubtitlePrefix(autoState, targets, "agent-wt")).toBe("origin/main ↻");
+    expect(wtSubtitlePrefix(autoState, targets, "fork-wt")).toBe("Off HEAD (arctic-treefrog)");
+
+    // Fallback when defaultBase is absent.
+    const noDefault: WtTargetsResponse = { ...targets, defaultBase: "" };
+    const headState = initialWtState(noDefault);
+    expect(headState.baseRef).toBe("HEAD");
+    expect(headState.fetch).toBe(false);
+    expect(wtPillLabel(headState)).toBe("off HEAD");
+    expect(buildWtLaunchPayload(headState, noDefault, false)).toEqual({
+      where: "worktree",
+      opts: {},
+    });
+
+    // 2a: existing worktree checkout reuse.
+    const reuseState = {
+      ...autoState,
+      explicit: true,
+      mode: "checkout" as const,
+      checkoutBranch: "feat/a",
+      checkoutExisting: { name: "calm-badger", path: "/home/u/repo.worktrees/calm-badger" },
+    };
+    expect(wtPillLabel(reuseState)).toBe("in calm-badger");
+    expect(wtColumn2Header(reuseState)).toBe("Existing WT · calm-badger");
+    expect(buildWtLaunchPayload(reuseState, targets, false)).toEqual({
+      where: "checkout",
+      cwd: "/home/u/repo.worktrees/calm-badger",
+    });
+    expect(buildWtLaunchPayload(reuseState, targets, true)).toEqual({
+      where: "checkout",
+      cwd: "/home/u/repo.worktrees/calm-badger",
+    });
+
+    // Explicit PR, Temp, and Base with branch + noInit.
+    expect(
+      buildWtLaunchPayload(
+        { ...autoState, explicit: true, mode: "pr", prNumber: "1421", noInit: true },
+        targets,
+        true,
+      ),
+    ).toEqual({
+      where: "worktree",
+      opts: { worktreePr: "1421", worktreeNoInit: true },
+    });
+    expect(
+      buildWtLaunchPayload(
+        { ...autoState, explicit: true, mode: "temp", tempRef: "v3.26.0", fetch: true, tempInit: true },
+        targets,
+        false,
+      ),
+    ).toEqual({
+      where: "worktree",
+      opts: { worktreeTemp: "v3.26.0", worktreeFetch: true, worktreeInit: true },
+    });
+    expect(
+      buildWtLaunchPayload(
+        { ...autoState, explicit: true, mode: "base", baseRef: "HEAD", fetch: false, newBranch: "feat my branch..", noInit: true },
+        targets,
+        false,
+      ),
+    ).toEqual({
+      where: "worktree",
+      opts: { worktreeBase: "HEAD", worktreeBranch: "feat-my-branch", worktreeNoInit: true },
+    });
+
+    // PR query & branch sanitizer helpers.
+    expect(isPrQueryPrefix("#1")).toBe(true);
+    expect(isPrQueryPrefix("feat")).toBe(false);
+    expect(parsePrQuery("#1421")).toBe("1421");
+    expect(parsePrQuery("#0")).toBeNull();
+    expect(sanitizeNewBranchName("..feat/foo bar..")).toBe("feat/foo-bar");
   });
 });

@@ -195,7 +195,11 @@ func TestBuildWtCreateArgs(t *testing.T) {
 		wtBase      string
 		wtBranch    string
 		checkout    string
+		wtPR        string
+		wtTemp      string
 		fetch       bool
+		noInit      bool
+		wtInit      bool
 		passthrough []string
 		want        []string
 	}{
@@ -295,10 +299,70 @@ func TestBuildWtCreateArgs(t *testing.T) {
 			wtBase: "3c51d29",
 			want:   []string{"create", "--json", "--non-interactive", "--open", "skip"},
 		},
+		{
+			name:   "pr mode with no-init drops fetch and positional branch",
+			where:  "worktree",
+			wtPR:   "1421",
+			noInit: true,
+			fetch:  true,
+			want:   []string{"create", "--pr", "1421", "--no-init", "--json", "--non-interactive", "--open", "skip"},
+		},
+		{
+			name:   "temp mode with init and fetch",
+			where:  "worktree",
+			wtTemp: "v3.26.0",
+			wtInit: true,
+			fetch:  true,
+			want:   []string{"create", "--temp", "v3.26.0", "--fetch", "--init", "--json", "--non-interactive", "--open", "skip"},
+		},
+		{
+			name:   "temp mode drops no-init and base/branch",
+			where:  "worktree",
+			wtTemp: "HEAD~1",
+			wtBase: "origin/main",
+			wtBranch: "ignored",
+			noInit: true,
+			want:   []string{"create", "--temp", "HEAD~1", "--json", "--non-interactive", "--open", "skip"},
+		},
+		{
+			name:   "base mode with no-init drops init",
+			where:  "worktree",
+			wtBase: "origin/main",
+			noInit: true,
+			wtInit: true,
+			want:   []string{"create", "--base", "origin/main", "--json", "--non-interactive", "--open", "skip"},
+		},
+		{
+			name:   "base mode with no-init",
+			where:  "worktree",
+			wtBase: "origin/main",
+			noInit: true,
+			want:   []string{"create", "--base", "origin/main", "--no-init", "--json", "--non-interactive", "--open", "skip"},
+		},
+		{
+			name:     "checkout mode ignores pr, temp, init, and no-init",
+			where:    "checkout",
+			wtPR:     "1421",
+			wtTemp:   "v3.26.0",
+			noInit:   true,
+			wtInit:   true,
+			want:     []string{"create", "--json", "--non-interactive", "--open", "skip"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			spec := EffectiveSpec{Where: tc.where, WorktreeName: tc.wtName, WorktreeBase: tc.wtBase, WorktreeBranch: tc.wtBranch, CheckoutBranch: tc.checkout, WorktreeFetch: tc.fetch}
+			spec := EffectiveSpec{
+				Where:          tc.where,
+				WorktreeName:   tc.wtName,
+				WorktreeBase:   tc.wtBase,
+				WorktreeBranch: tc.wtBranch,
+				CheckoutBranch: tc.checkout,
+				WorktreePR:     tc.wtPR,
+				WorktreeTemp:   tc.wtTemp,
+				WorktreeFetch:  tc.fetch,
+				WorktreeNoInit: tc.noInit,
+				WorktreeInit:   tc.wtInit,
+			}
 			got := buildWtCreateArgs(spec, tc.passthrough)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("buildWtCreateArgs() = %#v\nwant %#v", got, tc.want)

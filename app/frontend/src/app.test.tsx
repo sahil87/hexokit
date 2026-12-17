@@ -192,6 +192,7 @@ const apiSpies = vi.hoisted(() => ({
     Promise.resolve({ server: "srv", session: "alpha", window: "w-codex", windowId: "@12", mode: "canonical", targetCli: "codex" }),
   ),
   getGigPresets: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ installed: false })),
+  getWtTargets: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ inGitRepo: false })),
   addWebTab: vi.fn((..._args: unknown[]): Promise<{ index: number; existed: boolean; url: string }> =>
     Promise.resolve({ index: 1, existed: false, url: "https://example.com" }),
   ),
@@ -213,6 +214,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     spawnRiff: (...args: unknown[]) => apiSpies.spawnRiff(...args),
     forkWindow: (...args: unknown[]) => apiSpies.forkWindow(...args),
     getGigPresets: (...args: unknown[]) => apiSpies.getGigPresets(...args),
+    getWtTargets: (...args: unknown[]) => apiSpies.getWtTargets(...args),
     selectWindow: (...args: unknown[]) => apiSpies.selectWindow(...args),
     setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
     addWebTab: (...args: unknown[]) => apiSpies.addWebTab(...args),
@@ -1860,6 +1862,157 @@ describe("desktop operator route and role boards", () => {
       fireEvent.keyDown(window, { key: "3" });
     });
     expect(apiSpies.forkWindow).toHaveBeenCalledWith("srv", "@0", "checkout", true, "codex");
+  });
+
+  it("wires TabLauncherOverlay W1 git targets to spawnRiff and forkWindow", async () => {
+    resetAgentPresetCache();
+    apiSpies.getGigPresets.mockResolvedValue({ installed: false });
+    apiSpies.getWtTargets.mockResolvedValue({
+      inGitRepo: true,
+      repoRoot: "/tmp/repo",
+      head: { branch: "feat/x", sha: "1234567", detached: false, ahead: 1, behind: 0 },
+      defaultBase: "origin/main",
+      branches: [
+        { name: "origin/main", kind: "remote", sha: "abcdef0" },
+        {
+          name: "feat/a",
+          kind: "local",
+          sha: "9999999",
+          worktree: { name: "calm-badger", path: "/home/u/repo.worktrees/calm-badger" },
+        },
+      ],
+      tags: [],
+      prs: [],
+    });
+
+    const swRoot = createRootRoute({
+      component: () => (
+        <ThemeProvider>
+          <ToastProvider>
+            <InstanceNameProvider>
+              <ChromeProvider>
+                <ZenProvider>
+                  <FocusedTerminalProvider>
+                    <OptimisticProvider>
+                      <TopBarSlotProvider>
+                        <FocusedPaneProvider>
+                          <ServerDialogsProvider><NewSheetProvider>
+                            <PaletteActionsProvider globalActions={[]}>
+                              <GuiOffRequestProvider value={undefined}>
+                                <MetricsProvider value={null}>
+                                  <HostMetricsProvider value={null}>
+                                    <StandaloneSessionContextProvider
+                                      value={{
+                                        currentServer: null,
+                                        servers: [{ name: "srv", sessionCount: 1 }] as ServerInfo[],
+                                        serversLoaded: true,
+                                        sessionsByServer: new Map([
+                                          [
+                                            "srv",
+                                            [
+                                              makeSession({
+                                                name: "alpha",
+                                                windows: [
+                                                  makeWindowWithPanes({
+                                                    windowId: "@0",
+                                                    index: 0,
+                                                    isActiveWindow: true,
+                                                    agentProvider: "claude",
+                                                    agentCanFork: true,
+                                                    agentCanExport: true,
+                                                    panes: [{ paneId: "%1", paneIndex: 0, command: "claude", cwd: "/tmp/repo", gitBranch: "feat/x", isActive: true }],
+                                                  }),
+                                                ],
+                                              }),
+                                            ],
+                                          ],
+                                        ]),
+                                        sessionsReceivedByServer: new Map([["srv", true]]),
+                                        isConnectedByServer: new Map([["srv", true]]),
+                                      }}
+                                    >
+                                      <BoardPaletteProbe />
+                                      <Outlet />
+                                    </StandaloneSessionContextProvider>
+                                  </HostMetricsProvider>
+                                </MetricsProvider>
+                              </GuiOffRequestProvider>
+                            </PaletteActionsProvider>
+                          </NewSheetProvider></ServerDialogsProvider>
+                        </FocusedPaneProvider>
+                      </TopBarSlotProvider>
+                    </OptimisticProvider>
+                  </FocusedTerminalProvider>
+                </ZenProvider>
+              </ChromeProvider>
+            </InstanceNameProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      ),
+    });
+    const swServer = createRoute({ getParentRoute: () => swRoot, path: "/$server", component: ServerShell });
+    const swTerm = createRoute({
+      getParentRoute: () => swServer,
+      path: "/$window",
+      validateSearch: validateTerminalSearch,
+      params: {
+        parse: (params) => ({ window: urlSegmentToWindowId(params.window) }),
+        stringify: (params) => ({ window: windowIdToUrlSegment(params.window) }),
+      },
+    });
+    const router = createRouter({
+      routeTree: swRoot.addChildren([swServer.addChildren([swTerm])]),
+      history: createMemoryHistory({ initialEntries: ["/srv/0"] }),
+    });
+    render(<RouterProvider router={router} />);
+
+    await waitFor(() => {
+      expect(readRouteActions?.().find((a) => a.id === "tab-launcher-open")).toBeDefined();
+    });
+    const openTabLauncher = readRouteActions?.().find((a) => a.id === "tab-launcher-open");
+
+    apiSpies.spawnRiff.mockClear();
+    apiSpies.forkWindow.mockClear();
+    apiSpies.spawnRiff.mockResolvedValueOnce({ server: "srv", session: "alpha", window: "riff", windowId: "" });
+    act(() => {
+      openTabLauncher?.onSelect();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
+    });
+
+    // Launch key 5 under Auto -> origin/main + fetch.
+    act(() => {
+      fireEvent.keyDown(window, { key: "5" });
+    });
+    expect(apiSpies.spawnRiff).toHaveBeenCalledWith("srv", "alpha", {
+      where: "worktree",
+      worktreeBase: "origin/main",
+      worktreeFetch: true,
+    });
+
+    // Reopen, pick existing worktree branch in Checkout, launch key 6 -> forkWindow checkout + cwd.
+    act(() => {
+      openTabLauncher?.onSelect();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("launcher-wt-pill")).toBeInTheDocument();
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-tab-checkout"));
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-item-co-feat/a"));
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "6" });
+    });
+    expect(apiSpies.forkWindow).toHaveBeenCalledWith("srv", "@0", "checkout", false, undefined, {
+      cwd: "/home/u/repo.worktrees/calm-badger",
+    });
   });
 });
 

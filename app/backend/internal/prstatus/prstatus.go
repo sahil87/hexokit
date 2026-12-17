@@ -27,8 +27,10 @@ package prstatus
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,6 +167,11 @@ type Collector struct {
 	// last-good list until a fetch replaces it). Guarded by mu.
 	viewerPRs []ViewerPR
 
+	// extrasByURL carries non-persisted per-PR display metadata from the latest
+	// live batch (title, isFork) keyed by canonical PR URL, used by the wt targets
+	// picker without changing the persisted ViewerPR / PRStatus wire shapes.
+	extrasByURL map[string]prExtra
+
 	// onRefreshed, when non-nil, is called at the TAIL of a successful refresh
 	// pass — the disk-cache write seam (SeedCache.collectorRefreshed). Nil (every
 	// unwired/test collector) is a no-op, so nothing about an unwired collector's
@@ -239,14 +246,31 @@ func (c *Collector) ViewerPRs() []ViewerPR {
 	return append([]ViewerPR(nil), c.viewerPRs...)
 }
 
+type prExtra struct {
+	Title  string
+	IsFork bool
+}
+
+// OpenPRSummary is a cached open PR for a repository, returned by
+// Collector.OpenPRsForRepo without spawning any subprocesses.
+type OpenPRSummary struct {
+	Number int    `json:"number"`
+	Title  string `json:"title,omitempty"`
+	Branch string `json:"branch"`
+	State  string `json:"state"`
+	CI     string `json:"ci,omitempty"`
+	IsFork bool   `json:"isFork,omitempty"`
+}
+
 // NewCollector creates a PR-status collector that polls on the given interval.
 // Call Start to begin the background goroutine.
 func NewCollector(interval time.Duration) *Collector {
 	return &Collector{
-		byURL:     make(map[string]PRStatus),
-		interval:  interval,
-		ghExec:    defaultGhExec,
-		available: ghAvailable,
+		byURL:       make(map[string]PRStatus),
+		extrasByURL: make(map[string]prExtra),
+		interval:    interval,
+		ghExec:      defaultGhExec,
+		available:   ghAvailable,
 	}
 }
 
@@ -327,6 +351,7 @@ func (c *Collector) refresh(ctx context.Context) {
 	prs := batch.PRs
 
 	next := make(map[string]PRStatus, len(prs))
+	nextExtras := make(map[string]prExtra, len(prs))
 	now := time.Now()
 	for _, p := range prs {
 		// URL is the map key: a node with an empty URL (malformed/partial gh
@@ -347,6 +372,10 @@ func (c *Collector) refresh(ctx context.Context) {
 			Mergeable:      ParseMergeability(p.Mergeable),
 			HeadOid:        p.HeadRefOid,
 		}
+		nextExtras[p.URL] = prExtra{
+			Title:  p.Title,
+			IsFork: p.IsCrossRepository,
+		}
 	}
 
 	viewer := viewerPRsFrom(prs)
@@ -357,6 +386,7 @@ func (c *Collector) refresh(ctx context.Context) {
 	// a cache assembled from this state always describes ONE batch.
 	c.mu.Lock()
 	c.byURL = next
+	c.extrasByURL = nextExtras
 	c.viewerPRs = viewer
 	c.login = batch.Login
 	sink := c.onViewerPRs
@@ -442,8 +472,10 @@ const ghQuery = `query($limit: Int!) {
       nodes {
         number
         url
+        title
         state
         isDraft
+        isCrossRepository
         reviewDecision
         updatedAt
         headRefName
@@ -483,11 +515,13 @@ type ghResponse struct {
 }
 
 type ghPR struct {
-	Number         int    `json:"number"`
-	URL            string `json:"url"`
-	State          string `json:"state"` // OPEN | CLOSED | MERGED
-	IsDraft        bool   `json:"isDraft"`
-	ReviewDecision string `json:"reviewDecision"` // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | ""
+	Number            int    `json:"number"`
+	URL               string `json:"url"`
+	Title             string `json:"title"`
+	State             string `json:"state"` // OPEN | CLOSED | MERGED
+	IsDraft           bool   `json:"isDraft"`
+	IsCrossRepository bool   `json:"isCrossRepository"`
+	ReviewDecision    string `json:"reviewDecision"` // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | ""
 	// UpdatedAt / HeadRefName / HeadRepository serve the branch-derivation seed
 	// only (ViewerPR); they are not part of the displayed PRStatus. HeadRepository
 	// is a POINTER because GraphQL returns null for it when the head repo was
@@ -589,4 +623,66 @@ func mapReview(decision string) string {
 	default: // "" or unknown → none
 		return "none"
 	}
+}
+
+// OpenPRsForRepo returns cached OPEN pull requests belonging to repoNWO
+// (`owner/name`, case-insensitive) without spawning any subprocesses.
+// Returns nil when the collector is nil, repoNWO is empty, or no PRs match.
+func (c *Collector) OpenPRsForRepo(repoNWO string) []OpenPRSummary {
+	if c == nil || repoNWO == "" {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.viewerPRs) == 0 {
+		return nil
+	}
+	var out []OpenPRSummary
+	for _, vp := range c.viewerPRs {
+		if !strings.EqualFold(vp.State, "OPEN") {
+			continue
+		}
+		st, hasStatus := c.byURL[vp.URL]
+		if hasStatus && st.State != "" && !strings.EqualFold(st.State, "open") {
+			continue
+		}
+		baseRepo := prURLBaseRepo(vp.URL)
+		matchRepo := baseRepo
+		if matchRepo == "" {
+			matchRepo = vp.HeadRepo
+		}
+		if !strings.EqualFold(matchRepo, repoNWO) {
+			continue
+		}
+		extra := c.extrasByURL[vp.URL]
+		isFork := extra.IsFork || (vp.HeadRepo != "" && baseRepo != "" && !strings.EqualFold(vp.HeadRepo, baseRepo))
+		ci := ""
+		if hasStatus && st.Checks != "" && st.Checks != "none" {
+			ci = st.Checks
+		}
+		out = append(out, OpenPRSummary{
+			Number: vp.Number,
+			Title:  extra.Title,
+			Branch: vp.HeadRef,
+			State:  "open",
+			CI:     ci,
+			IsFork: isFork,
+		})
+	}
+	return out
+}
+
+// prURLBaseRepo extracts "owner/name" from a canonical PR URL such as
+// https://github.com/owner/name/pull/123. Returns "" if the URL does not
+// follow that shape.
+func prURLBaseRepo(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) >= 4 && parts[2] == "pull" && parts[0] != "" && parts[1] != "" {
+		return parts[0] + "/" + parts[1]
+	}
+	return ""
 }

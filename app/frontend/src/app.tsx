@@ -244,7 +244,12 @@ import { TtyOverflowMenu } from "@/components/minimal-terminal";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
 import { WorkspaceLauncherOverlay, type WorkspaceLauncherController, type WorkspaceLauncherPhase } from "@/components/workspace-launcher-overlay";
-import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
+import {
+  findParentSplitDir,
+  type TabLauncherActionId,
+  type TabLauncherDestination,
+  type TabLauncherWtPayload,
+} from "@/lib/tab-launcher";
 import { subscribeWorkspaceLauncher, type WorkspaceBootMode } from "@/lib/workspace-launcher";
 import { isModalOpen, subscribe as subscribeOverlay } from "@/lib/overlay-presence";
 import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
@@ -280,7 +285,7 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, startOperator, getHopRepos, addHopRepo, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry, type HopReposResponse } from "@/api/client";
+import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, getWtTargets, startOperator, getHopRepos, addHopRepo, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry, type HopReposResponse } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import {
   buildCanonicalTabLinksForKeys,
@@ -4204,12 +4209,17 @@ function AppShell() {
       actionId: TabLauncherActionId,
       destination: TabLauncherDestination,
       agentPreset?: string,
+      wtPayload?: TabLauncherWtPayload,
     ) => {
       if (server === DAEMON_SERVER) return;
       const targetSession = sessionNameRef.current;
       const curWin = launcherWindowRef.current;
       if (!targetSession) return;
       const originWindowId = windowParamRef.current;
+
+      const isCheckoutReuse = wtPayload?.where === "checkout";
+      const wtOpts = wtPayload?.where === "worktree" ? wtPayload.opts : undefined;
+      const hasWtOpts = wtOpts !== undefined && Object.keys(wtOpts).length > 0;
 
       if (destination === "tab") {
         switch (actionId) {
@@ -4231,8 +4241,17 @@ function AppShell() {
             if (curWin) void handleForkWindow(server, curWin.windowId, "checkout", agentPreset);
             return;
           case "term-wt":
-            addToast("Creating worktree terminal…", "info");
-            void spawnRiff(server, targetSession, { where: "worktree", kind: "shell" })
+            addToast(
+              isCheckoutReuse ? "Opening terminal in existing worktree…" : "Creating worktree terminal…",
+              "info",
+            );
+            void spawnRiff(
+              server,
+              targetSession,
+              isCheckoutReuse
+                ? { where: "checkout", kind: "shell", cwd: wtPayload.cwd }
+                : { where: "worktree", kind: "shell", ...(wtOpts ?? {}) },
+            )
               .then((res) => {
                 if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
               })
@@ -4240,20 +4259,50 @@ function AppShell() {
             return;
           case "agent-wt":
             addToast(
-              agentPreset ? `Creating worktree (${agentPreset})…` : "Creating worktree agent…",
+              isCheckoutReuse
+                ? agentPreset
+                  ? `Starting ${agentPreset} in existing worktree…`
+                  : "Starting agent in existing worktree…"
+                : agentPreset
+                  ? `Creating worktree (${agentPreset})…`
+                  : "Creating worktree agent…",
               "info",
             );
-            void spawnRiff(server, targetSession, {
-              where: "worktree",
-              ...(agentPreset ? { agentPreset } : {}),
-            })
+            void spawnRiff(
+              server,
+              targetSession,
+              isCheckoutReuse
+                ? {
+                    where: "checkout",
+                    cwd: wtPayload.cwd,
+                    ...(agentPreset ? { agentPreset } : {}),
+                  }
+                : {
+                    where: "worktree",
+                    ...(agentPreset ? { agentPreset } : {}),
+                    ...(wtOpts ?? {}),
+                  },
+            )
               .then((res) => {
                 if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
               })
               .catch((err: Error) => addToast(err.message || "Failed to start worktree agent", "error"));
             return;
           case "fork-wt":
-            if (curWin) void handleForkWindow(server, curWin.windowId, "worktree", agentPreset);
+            if (!curWin) return;
+            if (isCheckoutReuse) {
+              void handleForkWindow(server, curWin.windowId, "checkout", agentPreset, {
+                cwd: wtPayload.cwd,
+              });
+              return;
+            }
+            void handleForkWindow(
+              server,
+              curWin.windowId,
+              "worktree",
+              agentPreset,
+              hasWtOpts ? wtOpts : undefined,
+            );
             return;
         }
       }
@@ -4305,8 +4354,19 @@ function AppShell() {
             );
           return;
         case "term-wt":
-          addToast("Creating worktree terminal in split…", "info");
-          void spawnRiff(server, targetSession, { where: "worktree", kind: "shell", detached: true })
+          addToast(
+            isCheckoutReuse
+              ? "Opening terminal in existing worktree split…"
+              : "Creating worktree terminal in split…",
+            "info",
+          );
+          void spawnRiff(
+            server,
+            targetSession,
+            isCheckoutReuse
+              ? { where: "checkout", kind: "shell", detached: true, cwd: wtPayload.cwd }
+              : { where: "worktree", kind: "shell", detached: true, ...(wtOpts ?? {}) },
+          )
             .then((res) => {
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
@@ -4314,16 +4374,32 @@ function AppShell() {
           return;
         case "agent-wt":
           addToast(
-            agentPreset
-              ? `Creating worktree (${agentPreset}) in split…`
-              : "Creating worktree agent in split…",
+            isCheckoutReuse
+              ? agentPreset
+                ? `Starting ${agentPreset} in existing worktree split…`
+                : "Starting agent in existing worktree split…"
+              : agentPreset
+                ? `Creating worktree (${agentPreset}) in split…`
+                : "Creating worktree agent in split…",
             "info",
           );
-          void spawnRiff(server, targetSession, {
-            where: "worktree",
-            detached: true,
-            ...(agentPreset ? { agentPreset } : {}),
-          })
+          void spawnRiff(
+            server,
+            targetSession,
+            isCheckoutReuse
+              ? {
+                  where: "checkout",
+                  detached: true,
+                  cwd: wtPayload.cwd,
+                  ...(agentPreset ? { agentPreset } : {}),
+                }
+              : {
+                  where: "worktree",
+                  detached: true,
+                  ...(agentPreset ? { agentPreset } : {}),
+                  ...(wtOpts ?? {}),
+                },
+          )
             .then((res) => {
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
             })
@@ -4332,12 +4408,27 @@ function AppShell() {
         case "fork-wt":
           if (!curWin) return;
           addToast(
-            agentPreset
-              ? `Switching to ${agentPreset} in worktree split…`
-              : "Forking conversation to worktree split…",
+            isCheckoutReuse
+              ? agentPreset
+                ? `Switching to ${agentPreset} in existing worktree split…`
+                : "Forking conversation into existing worktree split…"
+              : agentPreset
+                ? `Switching to ${agentPreset} in worktree split…`
+                : "Forking conversation to worktree split…",
             "info",
           );
-          void forkWindow(server, curWin.windowId, "worktree", true, agentPreset)
+          void forkWindow(
+            server,
+            curWin.windowId,
+            isCheckoutReuse ? "checkout" : "worktree",
+            true,
+            agentPreset,
+            isCheckoutReuse
+              ? { cwd: wtPayload.cwd }
+              : hasWtOpts
+                ? wtOpts
+                : undefined,
+          )
             .then((res) => {
               if (agentPreset) {
                 addToast(`Switched to ${agentPreset}${res.mode ? ` (${res.mode})` : ""}`, "info");
@@ -7813,6 +7904,16 @@ function AppShell() {
                       resolvedLauncherPreset.name === NO_AGENT_PRESET
                         ? undefined
                         : resolvedLauncherPreset.name
+                    }
+                    fetchWtTargets={
+                      inGitRepo && (launcherSessionName ?? displaySession)
+                        ? () =>
+                            getWtTargets(
+                              server,
+                              launcherSessionName ?? displaySession,
+                              launcherWindow?.windowId,
+                            )
+                        : undefined
                     }
                     getLayoutSnapshot={() => {
                       const m = layoutMetricsRef.current?.();

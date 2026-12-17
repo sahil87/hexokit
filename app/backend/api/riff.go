@@ -128,16 +128,25 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Task         string `json:"task"`
-		RiffPreset   string `json:"riff_preset"`
-		LegacyPreset string `json:"preset"`
-		Session      string `json:"session"`
-		Where        string `json:"where"`
-		WorktreeName string `json:"worktreeName"`
-		Role         string `json:"role"`
-		AgentPreset  string `json:"agent_preset"`
-		Kind         string `json:"kind"`
-		Detached     bool   `json:"detached"`
+		Task           string `json:"task"`
+		RiffPreset     string `json:"riff_preset"`
+		LegacyPreset   string `json:"preset"`
+		Session        string `json:"session"`
+		Where          string `json:"where"`
+		WorktreeName   string `json:"worktreeName"`
+		WorktreeBase   string `json:"worktreeBase"`
+		WorktreeFetch  bool   `json:"worktreeFetch"`
+		WorktreeBranch string `json:"worktreeBranch"`
+		CheckoutBranch string `json:"checkoutBranch"`
+		WorktreePR     string `json:"worktreePr"`
+		WorktreeTemp   string `json:"worktreeTemp"`
+		WorktreeNoInit bool   `json:"worktreeNoInit"`
+		WorktreeInit   bool   `json:"worktreeInit"`
+		Cwd            string `json:"cwd"`
+		Role           string `json:"role"`
+		AgentPreset    string `json:"agent_preset"`
+		Kind           string `json:"kind"`
+		Detached       bool   `json:"detached"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON body")
@@ -186,6 +195,21 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	wtParams := wtSpawnParams{
+		WorktreeBase:   body.WorktreeBase,
+		WorktreeFetch:  body.WorktreeFetch,
+		WorktreeBranch: body.WorktreeBranch,
+		CheckoutBranch: body.CheckoutBranch,
+		WorktreePR:     body.WorktreePR,
+		WorktreeTemp:   body.WorktreeTemp,
+		WorktreeNoInit: body.WorktreeNoInit,
+		WorktreeInit:   body.WorktreeInit,
+		Cwd:            body.Cwd,
+	}
+	if errMsg := validateWtSpawnParams(where, wtParams); errMsg != "" {
+		writeError(w, http.StatusBadRequest, errMsg)
+		return
+	}
 	if body.Role != "" {
 		if errMsg := validate.ValidateRole(body.Role); errMsg != "" {
 			writeError(w, http.StatusBadRequest, errMsg)
@@ -212,6 +236,16 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, riffNonRepoMsg(body.Session, cwd, "riff needs a repo to create a worktree. Open the session in a git checkout and try again."))
 		return
 	}
+	if where == "checkout" && wtParams.Cwd != "" {
+		verifyCtx, verifyCancel := context.WithTimeout(context.Background(), wtOptionGitTimeout)
+		verifiedCwd, errMsg := verifyRepoWorktreeCwd(verifyCtx, repoRoot, wtParams.Cwd)
+		verifyCancel()
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+		repoRoot = verifiedCwd
+	}
 	// An explicit pick must name a preset gig lists in this repo (or "none"):
 	// checked before the engine creates anything. Absent, the engine resolves
 	// the group's then the workspace's option itself.
@@ -237,7 +271,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	engineCtx, engineCancel := context.WithTimeout(context.Background(), riffSpawnTimeout)
 	defer engineCancel()
 
-	res, err := s.riff.Spawn(engineCtx, riff.Options{
+	opts := riff.Options{
 		Server:       server,
 		Session:      body.Session,
 		RepoRoot:     repoRoot,
@@ -249,7 +283,11 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		AgentPreset:  body.AgentPreset,
 		Kind:         kind,
 		Detached:     body.Detached,
-	})
+	}
+	if where == "worktree" {
+		applyWtSpawnParams(engineCtx, repoRoot, &opts, wtParams)
+	}
+	res, err := s.riff.Spawn(engineCtx, opts)
 	if err != nil {
 		writeError(w, riffStatusForError(err), err.Error())
 		return
