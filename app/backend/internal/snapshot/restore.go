@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -47,7 +48,11 @@ type restoreOps struct {
 	// dirExists reports whether a stored pane cwd still exists on disk (a
 	// deleted worktree falls back to the server default dir with a note).
 	dirExists func(path string) bool
-	lookPath  func(file string) (string, error)
+	// socketExists reports whether the target server's socket file is still
+	// present on disk under tmux.SocketDir(), used to diagnose a server hung
+	// on exit when session recreation fails.
+	socketExists func(server string) bool
+	lookPath     func(file string) (string, error)
 }
 
 // ProductionRestoreOps returns the restoreOps wired to internal/tmux.
@@ -79,8 +84,18 @@ func productionRestoreOps() restoreOps {
 			info, err := os.Stat(path)
 			return err == nil && info.IsDir()
 		},
-		lookPath: exec.LookPath,
+		socketExists: defaultSocketExists,
+		lookPath:     exec.LookPath,
 	}
+}
+
+func defaultSocketExists(server string) bool {
+	name := server
+	if name == "" {
+		name = "default"
+	}
+	_, err := os.Stat(filepath.Join(tmux.SocketDir(), name))
+	return err == nil
 }
 
 // RestoreOptions configures optional restore behavior.
@@ -172,6 +187,7 @@ func restoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts
 	}
 
 	report := &Report{Server: server}
+	var createErrs []error
 
 	resumeActive := opts.ResumeAgents
 	if resumeActive && snapshotHasResumableCandidate(snap) {
@@ -236,6 +252,7 @@ func restoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts
 				report.Skipped = append(report.Skipped,
 					fmt.Sprintf("session %q window %d (%s): %v", sess.Name, win.Index, win.Name, werr))
 				if wi == 0 {
+					createErrs = append(createErrs, werr)
 					// Session create failed — nothing to hang the remaining
 					// windows on.
 					break
@@ -359,6 +376,11 @@ func restoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts
 	}
 
 	if len(report.Sessions) == 0 {
+		if looksLikeHungServer(server, createErrs, ops) {
+			return report, fmt.Errorf(
+				"restore: tmux server %q appears hung on exit (often held open by an attached control client) — run `xk daemon stop`, wait for the server process/socket to exit, retry `xk mux snapshot restore %s`, then run `xk daemon start`",
+				server, server)
+		}
 		return report, fmt.Errorf("restore: no sessions could be recreated on %q", server)
 	}
 
@@ -380,6 +402,44 @@ func restoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts
 	}
 
 	return report, nil
+}
+
+// looksLikeHungServer reports whether failed session recreation matches a tmux
+// server stuck mid-teardown (typically held open by an attached control client).
+// Gated on zero sessions recreated so a normal stale socket that `new-session`
+// cleanly unlinks and replaces never triggers a false positive.
+func looksLikeHungServer(server string, createErrs []error, ops restoreOps) bool {
+	if len(createErrs) == 0 {
+		return false
+	}
+	sockPresent := ops.socketExists != nil && ops.socketExists(server)
+	for _, err := range createErrs {
+		if err == nil {
+			continue
+		}
+		msg := err.Error()
+		if strings.Contains(msg, "server exited unexpectedly") {
+			return true
+		}
+		if sockPresent && isSocketConnectError(msg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSocketConnectError(msg string) bool {
+	for _, frag := range []string{
+		"error connecting to",
+		"failed to connect",
+		"Connection refused",
+		"no server running",
+	} {
+		if strings.Contains(msg, frag) {
+			return true
+		}
+	}
+	return false
 }
 
 // firstPaneCwd returns the stored cwd of the window's first pane ("" when the

@@ -798,3 +798,138 @@ func TestClient_PlainPipeSubprocessTeardownUnderRace(t *testing.T) {
 		t.Errorf("optionChanged = %+v, want [%+v]", sink.optionChanged, wantEv)
 	}
 }
+
+// trackingCloser wraps an io.ReadWriteCloser and records Close() via a channel
+// so tests can assert immediate teardown without waiting for stream EOF.
+type trackingCloser struct {
+	io.ReadWriteCloser
+	closedOnce sync.Once
+	closedCh   chan struct{}
+}
+
+func newTrackingCloser(rwc io.ReadWriteCloser) *trackingCloser {
+	return &trackingCloser{ReadWriteCloser: rwc, closedCh: make(chan struct{})}
+}
+
+func (tc *trackingCloser) Close() error {
+	err := tc.ReadWriteCloser.Close()
+	tc.closedOnce.Do(func() { close(tc.closedCh) })
+	return err
+}
+
+func TestClient_ExitEventTearsDownImmediatelyWithoutEOF(t *testing.T) {
+	// Stream delivers %begin and %exit server exited, then keeps the pipe OPEN
+	// (no EOF) — reproducing the cross-version PTY hang where tmux sends %exit
+	// but the control client never closes stdout on its own.
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pw.Close() })
+	go func() {
+		_, _ = pw.Write([]byte("%begin 1 1 0\n%exit server exited\n"))
+		// Deliberately keep pw open — readLoop must break on %exit without EOF.
+	}()
+
+	rwc := newTrackingCloser(&pipeReader{r: pr})
+	var childCmd *exec.Cmd
+	fs := &fakeSleep{}
+	var dials atomic.Int32
+	dial := func(ctx context.Context, _ string) (*exec.Cmd, io.ReadWriteCloser, error) {
+		if dials.Add(1) > 1 {
+			return nil, nil, errServerDead
+		}
+		cmd := exec.CommandContext(ctx, "sleep", "60")
+		if err := cmd.Start(); err != nil {
+			return nil, nil, err
+		}
+		childCmd = cmd
+		return cmd, rwc, nil
+	}
+
+	sink := &recordingSink{}
+	c, err := openWith(context.Background(), "exit-no-eof", sink, dial, fs.sleep)
+	if err != nil {
+		t.Fatalf("openWith: %v", err)
+	}
+	defer c.Close()
+
+	// Teardown must close the PTY/pipe, kill/reap the subprocess, and fire
+	// OnConnectionLost promptly — never waiting for EOF.
+	select {
+	case <-rwc.closedCh:
+	case <-time.After(1 * time.Second):
+		t.Fatalf("ptmx was not closed within 1s after %%exit on a non-EOF stream")
+	}
+
+	testutil.MustWaitUntil(t, 1*time.Second, func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return sink.lost == 1
+	}, "OnConnectionLost did not fire within 1s after %%exit")
+
+	if childCmd == nil || childCmd.ProcessState == nil {
+		t.Fatalf("control-client subprocess was not killed and reaped after %%exit")
+	}
+}
+
+func TestClient_BoundedTeardownDoesNotHangOnStalledWait(t *testing.T) {
+	origTimeout := teardownWaitTimeout
+	origWait := waitProcessFn
+	teardownWaitTimeout = 50 * time.Millisecond
+	releaseWait := make(chan struct{})
+	waitEntered := make(chan struct{}, 1)
+	waitFinished := make(chan struct{})
+	waitProcessFn = func(cmd *exec.Cmd) error {
+		select {
+		case waitEntered <- struct{}{}:
+		default:
+		}
+		<-releaseWait
+		err := cmd.Wait()
+		close(waitFinished)
+		return err
+	}
+	t.Cleanup(func() {
+		close(releaseWait)
+		select {
+		case <-waitFinished:
+		case <-time.After(2 * time.Second):
+		}
+		teardownWaitTimeout = origTimeout
+		waitProcessFn = origWait
+	})
+
+	rwc := newPipeReaderFromBytes([]byte("%begin 1 1 0\n"))
+	dial := func(ctx context.Context, _ string) (*exec.Cmd, io.ReadWriteCloser, error) {
+		cmd := exec.CommandContext(ctx, "sleep", "60")
+		if err := cmd.Start(); err != nil {
+			return nil, nil, err
+		}
+		return cmd, rwc, nil
+	}
+
+	sink := &recordingSink{}
+	c, err := openWith(context.Background(), "stalled-wait", sink, dial, realSleep)
+	if err != nil {
+		t.Fatalf("openWith: %v", err)
+	}
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return sink.established == 1
+	}, "client never established")
+
+	start := time.Now()
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	elapsed := time.Since(start)
+	if elapsed > 1*time.Second {
+		t.Fatalf("Close() took %v despite 50ms teardownWaitTimeout", elapsed)
+	}
+
+	select {
+	case <-waitEntered:
+	default:
+		t.Fatal("reapProcessBounded never invoked waitProcessFn")
+	}
+}

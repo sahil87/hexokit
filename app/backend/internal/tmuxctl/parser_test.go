@@ -133,6 +133,29 @@ func TestParseLine_OptionChanged(t *testing.T) {
 	}
 }
 
+func TestParseLine_Exit(t *testing.T) {
+	resetLoggedUnknowns()
+	cases := []struct {
+		line string
+		want ExitEvent
+	}{
+		{"%exit", ExitEvent{Reason: ""}},
+		{"%exit server exited", ExitEvent{Reason: "server exited"}},
+		{"%exit detached", ExitEvent{Reason: "detached"}},
+		{"\x1bP1000p%exit server exited\x1b\\", ExitEvent{Reason: "server exited"}},
+	}
+	for _, tc := range cases {
+		ev := ParseLine(tc.line)
+		got, ok := ev.(ExitEvent)
+		if !ok {
+			t.Fatalf("ParseLine(%q) = %T, want ExitEvent", tc.line, ev)
+		}
+		if got != tc.want {
+			t.Errorf("ParseLine(%q) = %+v, want %+v", tc.line, got, tc.want)
+		}
+	}
+}
+
 func TestParseLine_OutputDropped(t *testing.T) {
 	resetLoggedUnknowns()
 	if _, ok := ParseLine("%output %1 hello world").(IgnoredEvent); !ok {

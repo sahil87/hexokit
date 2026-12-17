@@ -1,0 +1,13 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-17T04:20:47Z"}
+{"args":"Execute step H1 (Handle %exit immediately in internal/tmuxctl + bounded teardown on disconnect; add hung-server detection in internal/snapshot/restore.go; update xk doctor restart note; add kill-server-while-attached integration tests) of plan 26-12-17-tmux-kill-hang-and-test-pin.md","cmd":"fab-new","event":"command","ts":"2026-12-17T04:20:47Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-17T04:23:02Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-17T04:23:33Z"}
+{"action":"exit","duration_s":166,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-17T04:23:33Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-17T04:32:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-17T04:33:09Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-17T04:47:58Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-17T04:47:58Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-17T04:47:58Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-17T04:47:58Z"}
+{"action":"exit","driver":"fab-fff","duration_s":889,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T04:47:58Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T04:47:58Z"}

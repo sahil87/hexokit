@@ -34,6 +34,10 @@ type fakeRestore struct {
 	// bornIndex is the index new sessions' first windows are born at
 	// (models base-index).
 	bornIndex int
+	// failCreateSession makes createSession and createSessionWithCommand fail.
+	failCreateSession error
+	// socketOnDisk controls the injected socketExists seam.
+	socketOnDisk bool
 	// lookPathErr simulates missing gig binary on PATH.
 	lookPathErr error
 }
@@ -44,12 +48,18 @@ func (f *fakeRestore) ops() restoreOps {
 			return f.live, nil
 		},
 		createSession: func(name, windowName, cwd, server string) (string, int, error) {
+			if f.failCreateSession != nil {
+				return "", 0, f.failCreateSession
+			}
 			f.nextWindow++
 			id := fmt.Sprintf("@%d", f.nextWindow)
 			f.calls = append(f.calls, fmt.Sprintf("new-session %s -n %s -c %q -> %s", name, windowName, cwd, id))
 			return id, f.bornIndex, nil
 		},
 		createSessionWithCommand: func(name, windowName, cwd, command, server string) (string, int, error) {
+			if f.failCreateSession != nil {
+				return "", 0, f.failCreateSession
+			}
 			f.nextWindow++
 			id := fmt.Sprintf("@%d", f.nextWindow)
 			f.calls = append(f.calls, fmt.Sprintf("new-session %s -n %s -c %q cmd=%q -> %s", name, windowName, cwd, command, id))
@@ -149,7 +159,8 @@ func (f *fakeRestore) ops() restoreOps {
 			f.calls = append(f.calls, fmt.Sprintf("server-rank %d", rank))
 			return nil
 		},
-		dirExists: func(path string) bool { return !f.missingDirs[path] },
+		dirExists:    func(path string) bool { return !f.missingDirs[path] },
+		socketExists: func(string) bool { return f.socketOnDisk },
 		lookPath: func(file string) (string, error) {
 			if f.lookPathErr != nil {
 				return "", f.lookPathErr
@@ -625,6 +636,92 @@ func TestRestoreWithOptions_ResumeAgents(t *testing.T) {
 		}
 		if len(report.Sessions[0].Windows[0].ResumedAgents) != 0 || len(report.Sessions[0].Windows[0].NotResumed) != 2 {
 			t.Errorf("w0 report = %+v", report.Sessions[0].Windows[0])
+		}
+	})
+}
+
+func TestRestoreHungServerDiagnostics(t *testing.T) {
+	snap := &Snapshot{
+		Server: "home",
+		Sessions: []Session{{
+			Name: "main",
+			Windows: []Window{{
+				ID:    "@1",
+				Index: 0,
+				Name:  "shell",
+				Panes: []Pane{{Index: 0, Cwd: "/tmp"}},
+			}},
+		}},
+	}
+
+	assertHungErr := func(t *testing.T, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("expected hung-server error, got nil")
+		}
+		msg := err.Error()
+		for _, want := range []string{
+			`tmux server "home" appears hung on exit`,
+			"xk daemon stop",
+			"xk mux snapshot restore home",
+			"xk daemon start",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("error %q missing %q", msg, want)
+			}
+		}
+	}
+
+	t.Run("socket on disk with server exited unexpectedly returns hung diagnostic", func(t *testing.T) {
+		f := &fakeRestore{
+			socketOnDisk:      true,
+			failCreateSession: errors.New("tmux new-session: server exited unexpectedly"),
+		}
+		_, err := restore(context.Background(), "home", snap, f.ops())
+		assertHungErr(t, err)
+	})
+
+	t.Run("socket on disk with connection error returns hung diagnostic", func(t *testing.T) {
+		f := &fakeRestore{
+			socketOnDisk:      true,
+			failCreateSession: errors.New("error connecting to /tmp/tmux-1000/home (Connection refused)"),
+		}
+		_, err := restore(context.Background(), "home", snap, f.ops())
+		assertHungErr(t, err)
+	})
+
+	t.Run("server exited unexpectedly without socket on disk still returns hung diagnostic", func(t *testing.T) {
+		f := &fakeRestore{
+			socketOnDisk:      false,
+			failCreateSession: errors.New("server exited unexpectedly"),
+		}
+		_, err := restore(context.Background(), "home", snap, f.ops())
+		assertHungErr(t, err)
+	})
+
+	t.Run("unrelated createSession error without hung signal preserves opaque fallback", func(t *testing.T) {
+		f := &fakeRestore{
+			socketOnDisk:      false,
+			failCreateSession: errors.New("permission denied"),
+		}
+		_, err := restore(context.Background(), "home", snap, f.ops())
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		want := `restore: no sessions could be recreated on "home"`
+		if err.Error() != want {
+			t.Errorf("err = %q, want %q", err.Error(), want)
+		}
+	})
+
+	t.Run("stale socket on disk does not trigger false positive when restore succeeds", func(t *testing.T) {
+		f := &fakeRestore{socketOnDisk: true}
+		report, err := restore(context.Background(), "home", snap, f.ops())
+		if err != nil {
+			t.Fatalf("expected clean restore over stale socket, got %v", err)
+		}
+		if len(report.Sessions) != 1 {
+			t.Errorf("restored sessions = %d, want 1", len(report.Sessions))
 		}
 	})
 }

@@ -7,7 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -560,4 +564,148 @@ func TestIntegration_TmuxCustomCapabilities_OptionChangedLatency(t *testing.T) {
 	if !found {
 		t.Fatalf("sink.optionChanged = %+v, want entry %+v", sink.optionChanged, wantEv)
 	}
+}
+
+// runKillServerWhileAttachedTest verifies that `tmux -L <sock> kill-server`
+// while a tmuxctl.Client is attached causes: (a) OnConnectionLost and control-
+// client process exit within 1s, (b) the tmux server PID exits and the socket
+// is no longer live within 2s, and (c) an immediate `new-session` on the same
+// socket succeeds cleanly with a fresh server PID.
+func runKillServerWhileAttachedTest(t *testing.T, role string, forceStockPTY bool) {
+	t.Helper()
+	bin := tmux.Binary()
+	if _, err := exec.LookPath(bin); err != nil {
+		t.Skip("tmux not available — skipping integration test")
+	}
+
+	if forceStockPTY {
+		origServerFeats := probeServerFeaturesFn
+		origBinFeats := probeBinaryFeaturesFn
+		probeServerFeaturesFn = func(context.Context, string) tmux.Features { return tmux.Features{} }
+		probeBinaryFeaturesFn = func(context.Context) tmux.Features { return tmux.Features{} }
+		t.Cleanup(func() {
+			probeServerFeaturesFn = origServerFeats
+			probeBinaryFeaturesFn = origBinFeats
+		})
+	} else {
+		feats := tmux.ProbeFeatures(context.Background())
+		if !feats.OptionNotify || !feats.NoTarget || !feats.NoPTY {
+			t.Skipf("tmux lacks custom hexokit_features (%+v) — skipping -C pipe kill-server integration test", feats)
+		}
+	}
+
+	socket := testSocketName(role)
+	socketPath := filepath.Join(tmux.SocketDir(), socket)
+	runTmux := func(args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		full := append([]string{"-L", socket}, args...)
+		return exec.CommandContext(ctx, bin, full...).CombinedOutput()
+	}
+
+	_, _ = runTmux("kill-server")
+	if out, err := runTmux("new-session", "-d", "-s", "main"); err != nil {
+		t.Skipf("could not create tmux session (likely no PTY): %v\n%s", err, string(out))
+	}
+	t.Cleanup(func() {
+		_, _ = runTmux("kill-server")
+		_ = os.Remove(socketPath)
+	})
+
+	serverPIDOut, err := runTmux("display-message", "-p", "#{pid}")
+	if err != nil {
+		t.Fatalf("query server pid: %v\n%s", err, string(serverPIDOut))
+	}
+	serverPID, err := strconv.Atoi(strings.TrimSpace(string(serverPIDOut)))
+	if err != nil || serverPID <= 0 {
+		t.Fatalf("invalid tmux server pid %q: %v", strings.TrimSpace(string(serverPIDOut)), err)
+	}
+
+	var firstPID atomic.Int64
+	wrappedDial := func(ctx context.Context, sock string) (*exec.Cmd, io.ReadWriteCloser, error) {
+		cmd, rwc, err := productionDial(ctx, sock)
+		if err == nil && cmd != nil && cmd.Process != nil {
+			firstPID.CompareAndSwap(0, int64(cmd.Process.Pid))
+		}
+		return cmd, rwc, err
+	}
+
+	sink := &recordingSink{}
+	c, err := openWith(context.Background(), socket, sink, wrappedDial, realSleep)
+	if err != nil {
+		if strings.Contains(err.Error(), "PTY") || strings.Contains(err.Error(), "pty") {
+			t.Skipf("PTY unavailable: %v", err)
+		}
+		t.Fatalf("openWith: %v", err)
+	}
+	defer c.Close()
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return sink.established >= 1
+	}, "did not see OnConnectionEstablished within 2s")
+
+	pid := int(firstPID.Load())
+	if pid <= 0 {
+		t.Fatal("control-client subprocess PID was not recorded")
+	}
+
+	killStart := time.Now()
+	if out, err := runTmux("kill-server"); err != nil {
+		t.Fatalf("kill-server: %v\n%s", err, string(out))
+	}
+
+	// (a) OnConnectionLost fires and the control-client subprocess exits within 1s.
+	testutil.MustWaitUntil(t, 1*time.Second, func() bool {
+		sink.mu.Lock()
+		lost := sink.lost
+		sink.mu.Unlock()
+		if lost < 1 {
+			return false
+		}
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}, "control client (pid %d) did not disconnect and exit within 1s of kill-server", pid)
+	t.Logf("control client disconnected and exited in %v", time.Since(killStart))
+
+	// (b) The tmux server process exits and the socket is no longer serving
+	// within 2s (tmux on Linux may leave a dead socket inode until the next
+	// server binds it, so verify both PID exit and dead-socket probe).
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		if !errors.Is(syscall.Kill(serverPID, 0), syscall.ESRCH) {
+			return false
+		}
+		_, statErr := os.Stat(socketPath)
+		if errors.Is(statErr, os.ErrNotExist) {
+			return true
+		}
+		out, listErr := runTmux("list-sessions")
+		return listErr != nil && tmux.IsServerGone(errors.New(string(out)+listErr.Error()))
+	}, "tmux server (pid %d) on socket %s did not exit within 2s of kill-server", serverPID, socketPath)
+	t.Logf("tmux server exited in %v", time.Since(killStart))
+
+	// (c) An immediate new-session on the same socket succeeds cleanly with a
+	// fresh server process.
+	if out, err := runTmux("new-session", "-d", "-s", "revived"); err != nil {
+		t.Fatalf("immediate new-session on socket %q after kill-server failed: %v\n%s", socket, err, string(out))
+	}
+	if !hasSession(t, socket, "revived") {
+		t.Fatalf("revived session not found on socket %q after recreation", socket)
+	}
+	newPIDOut, err := runTmux("display-message", "-p", "#{pid}")
+	if err != nil {
+		t.Fatalf("query revived server pid: %v\n%s", err, string(newPIDOut))
+	}
+	newServerPID, err := strconv.Atoi(strings.TrimSpace(string(newPIDOut)))
+	if err != nil || newServerPID <= 0 || newServerPID == serverPID {
+		t.Fatalf("revived server pid = %q, want fresh pid != %d", strings.TrimSpace(string(newPIDOut)), serverPID)
+	}
+}
+
+func TestIntegration_KillServerWhileAttached_PTY(t *testing.T) {
+	runKillServerWhileAttachedTest(t, "tmuxctl-kill-pty", true)
+}
+
+func TestIntegration_KillServerWhileAttached_NoPTY(t *testing.T) {
+	runKillServerWhileAttachedTest(t, "tmuxctl-kill-pipe", false)
 }
