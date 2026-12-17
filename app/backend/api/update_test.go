@@ -156,13 +156,13 @@ func TestHandleUpdateDaemonDown409(t *testing.T) {
 	}
 }
 
-// ----- shll-present (scoped toolkit update) path -----
+// ----- shll-present (full-roster toolkit update) path -----
 
-// TestHandleUpdateShllScopedSpawnsMatched verifies R9: with shll present and a
-// non-force click, the handler runs `shll update <matched tools…>` in the
-// `update` job window with the checker's match set as argv, and the 202 carries
-// the watch target.
-func TestHandleUpdateShllScopedSpawnsMatched(t *testing.T) {
+// TestHandleUpdateShllSpawnsFullRoster verifies that with shll present and a
+// non-force click, the handler runs an unscoped `shll update --yes` in the
+// `update` job window (updating all shll tools rather than passing positional
+// tool names), and the 202 carries the watch target.
+func TestHandleUpdateShllSpawnsFullRoster(t *testing.T) {
 	var rec jobRecord
 	withSeams(t, "/opt/homebrew/Cellar/run-kit/3.8.0/bin/run-kit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
 	s := newUpdateServer(multiToolChecker(t))
@@ -176,26 +176,19 @@ func TestHandleUpdateShllScopedSpawnsMatched(t *testing.T) {
 	if rec.window != "update" {
 		t.Errorf("job window = %q, want update", rec.window)
 	}
-	// argv = [<shll path> update --yes <matched roster order>]. Matched is
-	// roster order (fab-kit before run-kit, sorted names); --yes is the
-	// handler's unattended-consent flag, present on every spawn.
-	want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "fab-kit", "run-kit"}
+	want := []string{"/opt/homebrew/bin/shll", "update", "--yes"}
 	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
 		t.Errorf("job argv = %v, want %v", rec.argv, want)
 	}
 }
 
-// TestHandleUpdateShllDropsFlagLikeToolName verifies the manifest is remote
-// input: a matched tool name that could be interpreted as a flag (leading `-`)
-// is dropped from the `shll update` argv rather than passed through, so it can
-// never inject into shll's flag parser. A legitimate sibling in the same match
-// set is still passed.
-func TestHandleUpdateShllDropsFlagLikeToolName(t *testing.T) {
+// TestHandleUpdateShllNeverForwardsManifestNamesToArgv verifies that remote
+// manifest tool names (including hostile flag-like entries such as "--force")
+// never reach `shll update` argv because the handler always runs an unscoped
+// full-roster update.
+func TestHandleUpdateShllNeverForwardsManifestNamesToArgv(t *testing.T) {
 	var rec jobRecord
 	withSeams(t, "/opt/homebrew/Cellar/run-kit/3.9.0/bin/run-kit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
-	// A checker whose match set contains a hostile report tool name ("--force")
-	// next to a legitimate sibling. run-kit itself is at latest so its row won't
-	// match, keeping the assertion focused on the sibling verdicts.
 	c := updatecheck.New("3.9.0", true)
 	c.SetCheckForTest(func(string) (updatecheck.CheckReport, error) {
 		return updatecheck.CheckReport{Schema: 1, Tools: []updatecheck.CheckTool{
@@ -214,16 +207,9 @@ func TestHandleUpdateShllDropsFlagLikeToolName(t *testing.T) {
 	if res.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
 	}
-	// argv must carry the legit sibling only — the flag-like name is dropped.
-	// The handler-added --yes is present by construction, never via the manifest.
-	want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "fab-kit"}
+	want := []string{"/opt/homebrew/bin/shll", "update", "--yes"}
 	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
-		t.Errorf("job argv = %v, want %v (flag-like tool name must be dropped)", rec.argv, want)
-	}
-	for _, a := range rec.argv {
-		if a == "--force" {
-			t.Errorf("hostile manifest tool name reached argv: %v", rec.argv)
-		}
+		t.Errorf("job argv = %v, want %v (manifest tool names must never reach argv)", rec.argv, want)
 	}
 }
 
@@ -291,7 +277,7 @@ func TestHandleUpdateShllPresentIgnoresBrew409(t *testing.T) {
 	if res.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202 (no brew-409 on the shll path) (body=%s)", res.Code, res.Body.String())
 	}
-	want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "fab-kit"}
+	want := []string{"/opt/homebrew/bin/shll", "update", "--yes"}
 	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
 		t.Errorf("job argv = %v, want %v", rec.argv, want)
 	}
@@ -853,14 +839,14 @@ func TestHandleUpdateSiblingMajorNotBlocked(t *testing.T) {
 	if res.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202 (sibling major must not trigger self major gate, body=%s)", res.Code, res.Body.String())
 	}
-	want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "fab-kit", "hexokit"}
+	want := []string{"/opt/homebrew/bin/shll", "update", "--yes"}
 	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
 		t.Errorf("job argv = %v, want %v (no --allow-major)", rec.argv, want)
 	}
 }
 
 func TestHandleUpdateMajorSelfAllowedForwardsAllowMajorFlag(t *testing.T) {
-	t.Run("scoped-non-force", func(t *testing.T) {
+	t.Run("non-force", func(t *testing.T) {
 		var rec jobRecord
 		withSeams(t, "/opt/homebrew/Cellar/hexokit/3.44.0/bin/hexokit", nil, "/opt/homebrew/bin/shll", nil, recordingJob(&rec))
 		s := newUpdateServer(majorSelfChecker(t, true))
@@ -870,7 +856,7 @@ func TestHandleUpdateMajorSelfAllowedForwardsAllowMajorFlag(t *testing.T) {
 		if res.Code != http.StatusAccepted {
 			t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
 		}
-		want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "--allow-major", "fab-kit", "hexokit"}
+		want := []string{"/opt/homebrew/bin/shll", "update", "--yes", "--allow-major"}
 		if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
 			t.Errorf("job argv = %v, want %v", rec.argv, want)
 		}

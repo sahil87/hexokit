@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"hexokit/internal/daemon"
 	"hexokit/internal/selfpath"
 	"hexokit/internal/updatecheck"
-	"hexokit/internal/validate"
 )
 
 // postRemediationRecheckDelay is how long after a scoped `shll update` spawn the
@@ -173,28 +171,22 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Major-update gate: require explicit allowMajor opt-in when HexoKit has a
-	// pending major increase inside this update's scope (force sweep or
-	// included in Matched). Sibling-only scoped updates are never blocked.
+	// Major-update gate: require explicit allowMajor opt-in whenever HexoKit
+	// has a pending major increase (since `shll update` updates all shll tools).
 	if s.updateChecker != nil && !allowMajor {
 		snap := s.updateChecker.Snapshot()
 		if v, ok := updatecheck.FindSelfMajorIncrease(snap.Tools); ok {
-			inScope := force || slices.ContainsFunc(snap.Matched, func(m updatecheck.ToolUpdate) bool {
-				return m.Tool == v.Tool
-			})
-			if inScope {
-				latest := strings.TrimPrefix(v.Latest, "v")
-				writeError(w, http.StatusConflict, fmt.Sprintf(
-					"HexoKit v%s is a major release that requires cycling all tmux sessions on this host — confirm the major-update dialog (or pass allowMajor: true) only when ready.",
-					latest,
-				))
-				return
-			}
+			latest := strings.TrimPrefix(v.Latest, "v")
+			writeError(w, http.StatusConflict, fmt.Sprintf(
+				"HexoKit v%s is a major release that requires cycling all tmux sessions on this host — confirm the major-update dialog (or pass allowMajor: true) only when ready.",
+				latest,
+			))
+			return
 		}
 	}
 
-	// shll present → scoped toolkit update. The lookup is fail-silent (an error
-	// simply routes to the run-kit-self fallback below).
+	// shll present → full-roster toolkit update. The lookup is fail-silent (an
+	// error simply routes to the run-kit-self fallback below).
 	if shllPath, err := lookShllFn(); err == nil {
 		s.handleShllUpdate(w, r, shllPath, force, allowMajor)
 		return
@@ -203,61 +195,33 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	s.handleSelfUpdate(w, r, force)
 }
 
-// handleShllUpdate runs a scoped (or full-roster, on force) `shll update` in
-// the `update` job window. The match set is read from the checker snapshot; on
-// the non-force path an empty match set 409s before spawning (mirroring today's
-// qualify-409 gate). After spawning it schedules a ~2min post-remediation
-// re-check (R17) so a consumed match clears promptly on the siblings-only path
-// (no daemon restart).
-//
-// `--yes` is mandatory on both paths: the job window has a TTY but no operator,
-// so shll's terminal agent-setup refresh would otherwise park the job forever
-// at its interactive `Write these changes? [y/N]` consent prompt (rk's own
-// non-TTY refusal never fires inside a pane). The append is unconditional — a
-// shll predating the flag (shll backlog [3ovi]) hard-errors visibly in the job
-// window, which is the accepted trade over the silent hang.
-// `--allow-major` is appended strictly when allowMajor is true (immediately
-// after `--yes` and before any positional tool names) so minor/patch updates
-// stay compatible with older shll binaries.
+// handleShllUpdate runs a full-roster `shll update --yes [--allow-major]` in
+// the `update` job window so every shll tool stays in sync (parallel direct
+// downloads make updating the whole roster as fast as a subset, and avoiding
+// positional tool args prevents non-notable siblings from drifting behind and
+// keeps remote manifest strings out of argv). On the non-force path an empty
+// match set still 409s before spawning (mirroring the qualify-409 gate). After
+// spawning it schedules a ~2min post-remediation re-check (R17).
 func (s *Server) handleShllUpdate(w http.ResponseWriter, r *http.Request, shllPath string, force, allowMajor bool) {
+	if !force {
+		if s.updateChecker == nil || len(s.updateChecker.Snapshot().Matched) == 0 {
+			writeError(w, http.StatusConflict, "no update available")
+			return
+		}
+	}
+
 	args := []string{shllPath, "update", "--yes"}
 	if allowMajor {
 		args = append(args, "--allow-major")
 	}
-	if !force {
-		var matched []string
-		if s.updateChecker != nil {
-			for _, m := range s.updateChecker.Snapshot().Matched {
-				// Tool names come from the REMOTE shll.ai manifest, so validate each
-				// before it reaches `shll update` argv — a name starting with `-` (or
-				// carrying whitespace/control chars) could be misread as a flag by
-				// shll's arg parser (constitution §I). A rejected name is dropped and
-				// logged, not passed through.
-				if msg := validate.ValidateToolName(m.Tool); msg != "" {
-					s.logger.Warn("dropping invalid manifest tool name from shll update argv", "tool", m.Tool, "reason", msg)
-					continue
-				}
-				matched = append(matched, m.Tool)
-			}
-		}
-		if len(matched) == 0 {
-			writeError(w, http.StatusConflict, "no update available")
-			return
-		}
-		args = append(args, matched...)
-	}
-	// force keeps args == [shll update --yes [--allow-major]] — a full-roster sweep with no tool args.
 
 	if !s.runJobAndRespond(w, r, "updating", "update", args) {
 		return
 	}
 
 	// Schedule a delayed re-check so a consumed match clears within minutes
-	// instead of waiting for the 6h ticker (R17). Applies to BOTH scoped paths
-	// (non-force scoped + force sweep). When run-kit was in the spawned scope the
-	// daemon restarts and this process-local timer dies with it — harmless. The
-	// shll-absent `rk update` fallback (handleSelfUpdate) needs no re-check: it
-	// always restarts the daemon, which resets state.
+	// instead of waiting for the 6h ticker (R17). When hexokit itself updates,
+	// the daemon restarts and this process-local timer dies with it — harmless.
 	if s.updateChecker != nil {
 		s.updateChecker.RecheckAfter(postRemediationRecheckDelay)
 	}
