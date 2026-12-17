@@ -158,6 +158,29 @@ func TestWindowSendAgentTargetResolvesAgentPane(t *testing.T) {
 	}
 }
 
+func TestWindowSendAgentTargetResolvesHooklessAgentPane(t *testing.T) {
+	// target:"agent" on a split whose hookless agent pane (%2, Command:"pi")
+	// is NOT active resolves to %2 rather than 404 or the active shell (%1).
+	sess := []sessions.ProjectSession{
+		{Name: "s", Windows: []tmux.WindowInfo{
+			{WindowID: "@1", Panes: []tmux.PaneInfo{
+				{PaneID: "%1", IsActive: true, Command: "zsh"},
+				{PaneID: "%2", IsActive: false, Command: "pi"},
+			}},
+		}},
+	}
+	ops := &mockTmuxOps{}
+	router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: sess}, ops, "host")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, windowSendReq("@1", `{"text":"hello","mode":"raw","target":"agent"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if ops.pasteAgentRawPaneID != "%2" {
+		t.Fatalf("raw delivery pane = %q, want %%2 (the hookless agent pane)", ops.pasteAgentRawPaneID)
+	}
+}
+
 func TestWindowSendAgentTargetNoAgent404(t *testing.T) {
 	// Fail-closed: no pane carries an agent session → 404, and NOTHING is
 	// pasted — an agent-targeted send to a shell window never executes there.

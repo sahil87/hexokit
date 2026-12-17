@@ -188,7 +188,7 @@ func TestOperatorRequestMissingTranscriptUsesPane(t *testing.T) {
 	}
 }
 
-// TestOperatorRequestOperatorNoAgentPane: an operator window with no reconciled
+// TestOperatorRequestOperatorNoAgentPane: an operator window with no live
 // agent pane cannot receive requests — 404, no injection.
 func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 	sf := &mockSessionFetcher{result: []sessions.ProjectSession{
@@ -198,7 +198,7 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 		}},
 		{Name: "_rk-operator", Windows: []tmux.WindowInfo{
 			{WindowID: "@9", Role: "operator", AgentState: "idle",
-				Panes: []tmux.PaneInfo{{PaneID: "%9", IsActive: true}}},
+				Panes: []tmux.PaneInfo{{PaneID: "%9", IsActive: true, Command: "zsh"}}},
 		}},
 	}}
 	ops := &mockTmuxOps{}
@@ -211,6 +211,57 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 	}
 	if len(ops.agentSendCalls) != 0 {
 		t.Errorf("injection ran (%v) for a chatless operator", ops.agentSendCalls)
+	}
+}
+
+// TestOperatorRequestHooklessOperatorResolvesAgentPane: a live operator pane
+// without @rk_pane_agent_session (hookless agent CLI or lifecycle-only pane)
+// still receives operator requests instead of failing with 404.
+func TestOperatorRequestHooklessOperatorResolvesAgentPane(t *testing.T) {
+	cases := []struct {
+		name         string
+		operatorPane tmux.PaneInfo
+	}{
+		{
+			name:         "hookless agent command",
+			operatorPane: tmux.PaneInfo{PaneID: "%9", IsActive: true, Command: "pi"},
+		},
+		{
+			name:         "lifecycle state without session ref",
+			operatorPane: tmux.PaneInfo{PaneID: "%9", IsActive: true, AgentState: tmux.AgentStateIdle},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fastAgentSendProbe(t)
+			sf := &mockSessionFetcher{result: []sessions.ProjectSession{
+				{Name: "s", Windows: []tmux.WindowInfo{
+					{WindowID: "@1", Name: "riff-tempered-gopher",
+						Panes: []tmux.PaneInfo{{PaneID: "%1", IsActive: true, Command: "pi"}}},
+				}},
+				{Name: "_rk-operator", Windows: []tmux.WindowInfo{
+					{WindowID: "@9", Name: "operator", Role: "operator", AgentState: tmux.AgentStateUnknown,
+						Panes: []tmux.PaneInfo{
+							{PaneID: "%8", IsActive: false, Command: "zsh"},
+							tc.operatorPane,
+						}},
+				}},
+			}}
+			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
+			router, _ := newChatTestRouter(t, sf, ops)
+
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			if ops.pasteAgentPaneID != "%9" {
+				t.Errorf("delivered pane = %q, want %%9", ops.pasteAgentPaneID)
+			}
+			if !strings.Contains(ops.setAgentBufferText, "tmux capture-pane -p -t %1 -S -30") {
+				t.Errorf("prompt did not target hookless subject pane %%1: %s", ops.setAgentBufferText)
+			}
+		})
 	}
 }
 

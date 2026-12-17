@@ -327,8 +327,10 @@ structured 409 `"nothing is waiting on this server"` with no delivery — the
 seam's valid-request-wrong-state class, same as the busy gate. Delivery goes through
 `deliverOperatorPrompt`, the seam BOTH handlers share so the two cannot drift:
 the busy gate (`active`/`waiting` ⇒ 409 naming the state; `idle` or unknown
-proceeds), `sessions.ResolveAgentPane` over the operator's panes (404
-`"operator window has no agent session"` when none), and in-process
+proceeds), `sessions.ResolveAgentContextPane` over the operator's panes (404
+`"operator window has no agent session"` when none — preferring reconciled
+`@rk_pane_agent_session` carriers, then known lifecycle state, then recognized
+agent commands so hookless live operators still receive requests), and in-process
 `s.injectIntoPane` under one `agentSendTotalBudget` deadline. The route queues
 non-chat requests on busy rejection or a pre-paste composer hold. A full
 queue returns 409. Chat surfaces composer holds as structured 409s. Delivery
@@ -481,11 +483,12 @@ core `deliverOperatorPrompt` (so the paths cannot drift), which delivers
 in-process via
 `s.injectIntoPane` with `SendOpts{Submit: true, Unattended: !chatDelivery}` —
 the same `api`-package seam the compose-send route uses, NOT an HTTP self-call — where
-`operatorPaneID` is `sessions.ResolveAgentPane(operator.Panes)` over the
-OPERATOR window's panes (active-pane-first rollup; injection targets the pane,
-never the window, never the subject's pane). An operator window with no
-reconciled agent pane ⇒ `404` (`"operator window has no agent session"` — an
-operator that isn't a live agent can't receive requests). The engine semantics
+`operatorPaneID` is `sessions.ResolveAgentContextPane(operator.Panes)` over the
+OPERATOR window's panes (active-pane-first among `@rk_pane_agent_session`
+carriers, then known lifecycle state, then recognized agent commands; injection
+targets the pane, never the window, never the subject's pane). An operator
+window with no live agent pane ⇒ `404` (`"operator window has no agent session"`
+— an operator that isn't a live agent can't receive requests). The engine semantics
 are handler-boundary sanitize, per-(server,paneID)
 whole-sequence lock, ONE shared deadline (`agentSendTotalBudget`, applied
 INSIDE the core so both callers get identical injection bounding) threading all

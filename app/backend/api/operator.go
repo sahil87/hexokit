@@ -812,7 +812,7 @@ func (s *Server) deliverOperatorPrompt(ctx context.Context, server string, opera
 		}
 	}
 
-	_, _, operatorPaneID := sessions.ResolveAgentPane(operator.Panes)
+	operatorPaneID := sessions.ResolveAgentContextPane(operator.Panes)
 	if operatorPaneID == "" {
 		// An operator that isn't a live agent can't receive requests.
 		return &operatorReject{http.StatusNotFound, "operator window has no agent session"}
