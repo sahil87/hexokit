@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -622,70 +623,87 @@ func stubDriftSeams(t *testing.T, servers []string, versions map[string]tmux.Ver
 }
 
 // TestTmuxVersionCheckDriftNotes pins the drift-note shapes: a strictly-older
-// running server appends the restart sentence (socket named) after the base
-// note; equal, newer, suffix-only, and unknown server versions contribute
-// nothing; enumeration errors and an unknown binary skip the sweep; the row
-// stays OK in every branch (drift is informational — Constitution VI).
+// TestTmuxVersionCheckDriftNotes pins the concise drift-summary shapes: one or
+// more strictly-older running servers collapse into one [WARN] summary clause
+// pointing at `xk mux upgrade-tmux --all`; equal, newer, suffix-only, and
+// unknown server versions contribute nothing and keep Warn=false; enumeration
+// errors and an unknown binary skip the sweep; the row stays OK in every branch.
 func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 	stubBinary := func(v tmux.Version, known bool) {
 		orig := tmuxVersionProbe
 		tmuxVersionProbe = func(context.Context) (tmux.Version, bool) { return v, known }
 		t.Cleanup(func() { tmuxVersionProbe = orig })
 	}
-	binary := tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}
-	driftSentence := func(server, raw string) string {
-		if server == daemon.ServerSocket {
-			return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — restart safely with: xk daemon restart --full", server, raw)
-		}
-		return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", server, raw, server, server)
-	}
+	binary := tmux.Version{Major: 3, Minor: 8, Fork: 3, Raw: "3.8a-hk3"}
 
-	t.Run("older server appends the drift sentence after the plain version", func(t *testing.T) {
+	t.Run("older server collapses into a concise WARN summary after the plain version", func(t *testing.T) {
 		stubBinary(binary, true)
 		stubDriftSeams(t, []string{"default"}, map[string]tmux.Version{
-			"default": {Major: 3, Minor: 2, Raw: "3.2a"},
+			"default": {Major: 3, Minor: 8, Fork: 0, Raw: "3.8a"},
 		})
 		c := tmuxVersionCheck()
-		if !c.OK {
-			t.Errorf("drift must never fail the row, got %+v", c)
+		if !c.OK || !c.Warn {
+			t.Errorf("older server must stay OK with Warn=true, got %+v", c)
 		}
-		want := "3.8a; " + driftSentence("default", "3.2a")
+		want := "3.8a-hk3; 1 running server(s) on older tmux (default: 3.8a) — upgrade at a quiet moment with: xk mux upgrade-tmux --all"
+		if c.Note != want {
+			t.Errorf("note = %q, want %q", c.Note, want)
+		}
+	})
+
+	t.Run("multiple older servers collapse into one concise summary line", func(t *testing.T) {
+		stubBinary(binary, true)
+		stubDriftSeams(t, []string{"alpha", "beta", "gamma", daemon.ServerSocket}, map[string]tmux.Version{
+			"alpha":             {Major: 3, Minor: 8, Fork: 0, Raw: "3.8a"},
+			"beta":              {Major: 3, Minor: 8, Fork: 0, Raw: "3.8a"},
+			"gamma":             {Major: 3, Minor: 8, Fork: 3, Raw: "3.8a-hk3"}, // current — skipped
+			daemon.ServerSocket: {Major: 3, Minor: 8, Fork: 1, Raw: "3.8a-hk1"},
+		})
+		c := tmuxVersionCheck()
+		if !c.OK || !c.Warn {
+			t.Errorf("multi-server drift must be OK+Warn, got %+v", c)
+		}
+		want := "3.8a-hk3; 3 running server(s) on older tmux (alpha: 3.8a, beta: 3.8a, rk-daemon: 3.8a-hk1) — upgrade at a quiet moment with: xk mux upgrade-tmux --all"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
 	})
 
 	t.Run("only strictly-older servers drift in a mixed sweep", func(t *testing.T) {
-		stubBinary(binary, true)
-		stubDriftSeams(t, []string{"default", "rk-daemon", "rk-fresh"}, map[string]tmux.Version{
-			"default":   {Major: 3, Minor: 8, Raw: "3.8"}, // suffix-only difference — no drift
-			"rk-daemon": {Major: 3, Minor: 2, Raw: "3.2a"},
-			"rk-fresh":  {Major: 4, Minor: 0, Raw: "4.0"}, // server ahead — no drift
+		stock := tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}
+		stubBinary(stock, true)
+		stubDriftSeams(t, []string{"default", daemon.ServerSocket, "rk-fresh"}, map[string]tmux.Version{
+			"default":           {Major: 3, Minor: 8, Raw: "3.8"}, // suffix-only difference — no drift
+			daemon.ServerSocket: {Major: 3, Minor: 2, Raw: "3.2a"},
+			"rk-fresh":          {Major: 4, Minor: 0, Raw: "4.0"}, // server ahead — no drift
 		})
 		c := tmuxVersionCheck()
-		want := "3.8a; " + driftSentence("rk-daemon", "3.2a")
+		if !c.OK || !c.Warn {
+			t.Errorf("drift row must be OK+Warn, got %+v", c)
+		}
+		want := "3.8a; 1 running server(s) on older tmux (rk-daemon: 3.2a) — upgrade at a quiet moment with: xk mux upgrade-tmux --all"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
 	})
 
-	t.Run("unknown server version is silently skipped", func(t *testing.T) {
+	t.Run("unknown server version is silently skipped without Warn", func(t *testing.T) {
 		stubBinary(binary, true)
 		stubDriftSeams(t, []string{"default"}, nil)
 		c := tmuxVersionCheck()
-		if c.Note != "3.8a" {
-			t.Errorf("note = %q, want the plain version %q", c.Note, "3.8a")
+		if !c.OK || c.Warn || c.Note != "3.8a-hk3" {
+			t.Errorf("got %+v, want OK=true Warn=false note=%q", c, "3.8a-hk3")
 		}
 	})
 
-	t.Run("enumeration error leaves the base note unchanged", func(t *testing.T) {
+	t.Run("enumeration error leaves the base note unchanged without Warn", func(t *testing.T) {
 		stubBinary(binary, true)
 		stubDriftSeams(t, nil, nil)
 		origList := tmuxServerList
 		tmuxServerList = func(context.Context) ([]string, error) { return nil, fmt.Errorf("socket dir unreadable") }
 		t.Cleanup(func() { tmuxServerList = origList })
 		c := tmuxVersionCheck()
-		if !c.OK || c.Note != "3.8a" {
+		if !c.OK || c.Warn || c.Note != "3.8a-hk3" {
 			t.Errorf("enumeration error must degrade to the base note, got %+v", c)
 		}
 	})
@@ -699,25 +717,132 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 		}
 		t.Cleanup(func() { tmuxServerList = origList })
 		c := tmuxVersionCheck()
-		if !c.OK || c.Note != "" {
+		if !c.OK || c.Warn || c.Note != "" {
 			t.Errorf("unknown binary must keep today's empty-note row, got %+v", c)
 		}
 	})
 
-	t.Run("drift appends after the below-floor upgrade message", func(t *testing.T) {
+	t.Run("drift appends after the below-floor upgrade message with Warn", func(t *testing.T) {
 		below := tmux.Version{Major: 3, Minor: 3, Raw: "3.3"}
 		stubBinary(below, true)
 		stubDriftSeams(t, []string{"default"}, map[string]tmux.Version{
 			"default": {Major: 3, Minor: 1, Raw: "3.1"},
 		})
 		c := tmuxVersionCheck()
-		if !c.OK {
-			t.Errorf("below-floor + drift must stay OK, got %+v", c)
+		if !c.OK || !c.Warn {
+			t.Errorf("below-floor + drift must stay OK with Warn=true, got %+v", c)
 		}
 		want := tmux.UpgradeHint(runtime.GOOS, exec.LookPath, "3.3") +
-			"; " + fmt.Sprintf("tmux 3.3 installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", "default", "3.1", "default", "default")
+			"; 1 running server(s) on older tmux (default: 3.1) — upgrade at a quiet moment with: xk mux upgrade-tmux --all"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
+		}
+	})
+}
+
+func TestDoctorWarnTierRenderingAndJSON(t *testing.T) {
+	origColor := doctorWarnColorFn
+	t.Cleanup(func() { doctorWarnColorFn = origColor })
+
+	warnReport := doctorReport{
+		OK: true,
+		Checks: []doctorCheck{
+			{Name: "tmux", OK: true, Warn: true, Note: "3.8a-hk3; 1 running server(s) on older tmux (work: 3.8a) — upgrade at a quiet moment with: xk mux upgrade-tmux --all"},
+			{Name: "daemon autostart", OK: true, Warn: true, Note: "on (boot); registration stale — re-run 'xk daemon autostart on'"},
+			{Name: "hop", OK: true, Note: "ready (3 repos)"},
+		},
+	}
+
+	t.Run("non-TTY prints plain [WARN], warning count summary, and exits 0", func(t *testing.T) {
+		doctorWarnColorFn = func(io.Writer) bool { return false }
+		cmd := newDoctorCmd()
+		var outBuf, errBuf bytes.Buffer
+		cmd.SetOut(&outBuf)
+		cmd.SetErr(&errBuf)
+		if err := renderDoctorReport(cmd, warnReport, false); err != nil {
+			t.Fatalf("WARN rows must exit 0 (nil error), got %v", err)
+		}
+		got := errBuf.String()
+		if !strings.Contains(got, "  [WARN] tmux — ") {
+			t.Errorf("missing plain [WARN] tmux row:\n%s", got)
+		}
+		if !strings.Contains(got, "  [WARN] daemon autostart — ") {
+			t.Errorf("missing plain [WARN] autostart row:\n%s", got)
+		}
+		if !strings.Contains(got, "  [ OK ] hop — ready (3 repos)") {
+			t.Errorf("missing [ OK ] hop row:\n%s", got)
+		}
+		if !strings.Contains(got, "All checks passed (2 warning(s)).") {
+			t.Errorf("missing warning count summary:\n%s", got)
+		}
+		if strings.Contains(got, "\x1b[33m") {
+			t.Errorf("non-TTY output must not include ANSI escapes:\n%s", got)
+		}
+	})
+
+	t.Run("TTY wraps [WARN] in amber ANSI", func(t *testing.T) {
+		doctorWarnColorFn = func(io.Writer) bool { return true }
+		cmd := newDoctorCmd()
+		var outBuf, errBuf bytes.Buffer
+		cmd.SetOut(&outBuf)
+		cmd.SetErr(&errBuf)
+		if err := renderDoctorReport(cmd, warnReport, false); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(errBuf.String(), "  \x1b[33m[WARN]\x1b[0m tmux — ") {
+			t.Errorf("expected amber ANSI [WARN] on TTY:\n%q", errBuf.String())
+		}
+	})
+
+	t.Run("NO_COLOR disables amber ANSI in default doctorWarnColorFn", func(t *testing.T) {
+		doctorWarnColorFn = origColor
+		t.Setenv("NO_COLOR", "1")
+		if doctorWarnColorFn(os.Stderr) {
+			t.Error("expected default doctorWarnColorFn to return false when NO_COLOR is set")
+		}
+	})
+
+	t.Run("zero warnings keeps plain All checks passed.", func(t *testing.T) {
+		doctorWarnColorFn = func(io.Writer) bool { return false }
+		cmd := newDoctorCmd()
+		var outBuf, errBuf bytes.Buffer
+		cmd.SetOut(&outBuf)
+		cmd.SetErr(&errBuf)
+		clean := doctorReport{OK: true, Checks: []doctorCheck{{Name: "hop", OK: true, Note: "ready"}}}
+		if err := renderDoctorReport(cmd, clean, false); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(errBuf.String(), "\nAll checks passed.\n") {
+			t.Errorf("expected plain All checks passed., got:\n%q", errBuf.String())
+		}
+	})
+
+	t.Run("--json emits warn:true on warning rows, omits warn on clean rows, and stays ok:true", func(t *testing.T) {
+		cmd := newDoctorCmd()
+		var outBuf, errBuf bytes.Buffer
+		cmd.SetOut(&outBuf)
+		cmd.SetErr(&errBuf)
+		if err := renderDoctorReport(cmd, warnReport, true); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var env struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				OK     bool             `json:"ok"`
+				Checks []map[string]any `json:"checks"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(outBuf.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal json: %v (stdout=%q)", err, outBuf.String())
+		}
+		if !env.OK || !env.Result.OK {
+			t.Fatalf("expected ok:true, got %+v", env)
+		}
+		if env.Result.Checks[0]["warn"] != true || env.Result.Checks[1]["warn"] != true {
+			t.Errorf("expected warn:true on checks 0 and 1, got %+v", env.Result.Checks)
+		}
+		if _, exists := env.Result.Checks[2]["warn"]; exists {
+			t.Errorf("expected warn omitted on clean check, got %+v", env.Result.Checks[2])
 		}
 	})
 }
@@ -2380,6 +2505,10 @@ func TestAutostartCheck(t *testing.T) {
 			}
 			if !got.OK {
 				t.Errorf("row must always be OK: %+v", got)
+			}
+			wantWarn := tc.err == nil && tc.status.Stale
+			if got.Warn != wantWarn {
+				t.Errorf("Warn = %v, want %v (status=%+v)", got.Warn, wantWarn, tc.status)
 			}
 			if got.Hint != "" {
 				t.Errorf("Hint = %q, want empty (remediation rides the note)", got.Hint)

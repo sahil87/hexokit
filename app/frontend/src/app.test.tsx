@@ -791,6 +791,13 @@ describe("resolveServerView — three-way route guard", () => {
     expect(resolveServerView("typo", [], null, false)).toBe("view");
     expect(resolveServerView("typo", srv("alpha"), null, false)).toBe("view");
   });
+
+  it("holds 'view' while reconnecting even when serversLoaded is true and the list is transiently empty", () => {
+    expect(resolveServerView("alpha", [], null, true, true)).toBe("view");
+    expect(resolveServerView("alpha", srv("bravo"), null, true, true)).toBe("view");
+    // Once reconnecting clears and the server is still absent, it flips to not-found.
+    expect(resolveServerView("alpha", [], null, true, false)).toBe("not-found");
+  });
 });
 
 /**

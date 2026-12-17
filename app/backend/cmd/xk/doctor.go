@@ -34,6 +34,7 @@ import (
 	"hexokit/internal/tmux"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // tmuxVersionProbe is the seam for the PATH tmux version probe, shared by the
@@ -55,12 +56,14 @@ var (
 var ephemeralServersList = tmux.EphemeralServers
 
 // doctorCheck is one dependency check in the --json report. `ok` is the pass
-// flag; `hint` carries the remediation string on failure (empty when ok);
-// `note` carries informational state on a passing check (e.g. an optional
-// artifact reported as not installed).
+// flag; `warn` marks an advisory warning that renders [WARN] while keeping
+// `ok: true` and exit 0; `hint` carries the remediation string on failure
+// (empty when ok); `note` carries informational state on a passing check (e.g.
+// an optional artifact reported as not installed).
 type doctorCheck struct {
 	Name string `json:"name"`
 	OK   bool   `json:"ok"`
+	Warn bool   `json:"warn,omitempty"`
 	Hint string `json:"hint,omitempty"`
 	Note string `json:"note,omitempty"`
 	// failLabel overrides the human [FAIL] row's default "<name> not found"
@@ -473,6 +476,7 @@ func autostartCheck(status func(context.Context) (autostart.Status, error)) doct
 	summary := s.Summary()
 	frags := []string{summary}
 	if s.Stale {
+		check.Warn = true
 		frags = append(frags, "registration stale — re-run 'xk daemon autostart on'")
 	}
 	if s.LastExitCode != nil && *s.LastExitCode != 0 {
@@ -626,9 +630,9 @@ func legacyOptionsCheck() doctorCheck {
 // the plain version at/above the floor, the shared below-floor message below
 // it (WARN-shaped — the row stays OK, mirroring the code-server precedent;
 // doctor is the detail view, not the enforcement point), and no note for an
-// unknown version (never block on a parse). When the binary version is known,
-// drift sentences for running servers still executing an older version are
-// appended (see tmuxDriftNotes). --json carries the note verbatim.
+// unknown version (never block on a parse). When the binary version is known
+// and one or more running servers are strictly older, a single concise drift
+// summary is appended and check.Warn is set (advisory [WARN], exit 0).
 func tmuxVersionCheck() doctorCheck {
 	check := doctorCheck{Name: "tmux", OK: true}
 	ctx, cancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
@@ -642,27 +646,26 @@ func tmuxVersionCheck() doctorCheck {
 	} else {
 		check.Note = v.Raw
 	}
-	check.Note = strings.Join(append([]string{check.Note}, tmuxDriftNotes(v)...), "; ")
+	if drift := tmuxDriftSummary(v); drift != "" {
+		check.Warn = true
+		check.Note += "; " + drift
+	}
 	return check
 }
 
-// tmuxDriftNotes sweeps the live tmux servers and returns one drift sentence
-// per server still executing a version strictly older than the on-disk binary
-// — an upgrade replaces the binary but never the running servers, and that
-// latency is invisible without this note. Informational only, doctor-only,
-// and never a restart (Constitution VI: the timing is the user's call — the
-// sentence names the cost). Only servers ListServers confirmed live are
-// probed (a tmux command on a dead socket can resurrect a server); every
-// failure — enumeration error, unknown server version — degrades to a silent
-// skip, so drift can never fail or block the row.
-func tmuxDriftNotes(binary tmux.Version) []string {
+// tmuxDriftSummary sweeps live tmux servers and returns one concise advisory
+// summary when at least one server is still executing a version strictly older
+// than the on-disk binary. Only servers ListServers confirmed live are probed
+// (a tmux command on a dead socket can resurrect a server); enumeration errors
+// and unknown server versions degrade silently so drift never fails or blocks.
+func tmuxDriftSummary(binary tmux.Version) string {
 	ctx, cancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
 	defer cancel()
 	servers, err := tmuxServerList(ctx)
 	if err != nil {
-		return nil
+		return ""
 	}
-	var notes []string
+	var older []string
 	for _, server := range servers {
 		probeCtx, probeCancel := context.WithTimeout(context.Background(), tmux.TmuxTimeout)
 		sv, ok := tmuxServerVersionProbe(probeCtx, server)
@@ -670,13 +673,13 @@ func tmuxDriftNotes(binary tmux.Version) []string {
 		if !ok || !sv.OlderThan(binary) {
 			continue
 		}
-		if server == daemon.ServerSocket {
-			notes = append(notes, fmt.Sprintf("tmux %s installed but running server %q is %s — restart safely with: xk daemon restart --full", binary.Raw, server, sv.Raw))
-			continue
-		}
-		notes = append(notes, fmt.Sprintf("tmux %s installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", binary.Raw, server, sv.Raw, server, server))
+		older = append(older, fmt.Sprintf("%s: %s", server, sv.Raw))
 	}
-	return notes
+	if len(older) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d running server(s) on older tmux (%s) — upgrade at a quiet moment with: xk mux upgrade-tmux --all",
+		len(older), strings.Join(older, ", "))
 }
 
 // tmuxConfigClassify is the seam for the managed-conf classifier — tests
@@ -1406,8 +1409,26 @@ func newDoctorCmd() *cobra.Command {
 	return cmd
 }
 
+// doctorWarnColorFn decides whether [WARN] uses amber ANSI coloring on stderr.
+// Disabled automatically on pipes/non-TTY writers and whenever NO_COLOR is set;
+// tests substitute it to exercise both plain and TTY rendering deterministically.
+var doctorWarnColorFn = func(w io.Writer) bool {
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
+}
+
 func runDoctor(cmd *cobra.Command, asJSON bool) error {
 	report := runDoctorChecks()
+	return renderDoctorReport(cmd, report, asJSON)
+}
+
+func renderDoctorReport(cmd *cobra.Command, report doctorReport, asJSON bool) error {
 	sink := newSink(cmd)
 
 	if asJSON {
@@ -1420,13 +1441,24 @@ func runDoctor(cmd *cobra.Command, asJSON bool) error {
 
 	// Human diagnostic output goes to stderr (Principle 2: this is status,
 	// not the data a machine consumer parses — that is the --json path).
-	// Under --quiet (Principle 9) the banner, [ OK ] rows, and success tail
-	// are chatter and drop; [FAIL] rows carry the remediation hint (actionable
-	// error detail) and MUST survive, so they write to ungated stderr.
+	// Under --quiet (Principle 9) the banner, [ OK ]/[WARN] rows, and success
+	// tail are chatter and drop; [FAIL] rows carry the remediation hint
+	// (actionable error detail) and MUST survive, so they write to ungated stderr.
 	stderr := cmd.ErrOrStderr()
+	warnTag := "[WARN]"
+	if doctorWarnColorFn(stderr) {
+		warnTag = "\x1b[33m[WARN]\x1b[0m"
+	}
+	warnings := 0
 	sink.Notef("Checking runtime dependencies...\n")
 	for _, c := range report.Checks {
 		switch {
+		case c.OK && c.Warn && c.Note != "":
+			warnings++
+			sink.Notef("  %s %s — %s\n", warnTag, c.Name, c.Note)
+		case c.OK && c.Warn:
+			warnings++
+			sink.Notef("  %s %s\n", warnTag, c.Name)
 		case c.OK && c.Note != "":
 			sink.Notef("  [ OK ] %s — %s\n", c.Name, c.Note)
 		case c.OK:
@@ -1438,7 +1470,11 @@ func runDoctor(cmd *cobra.Command, asJSON bool) error {
 	if !report.OK {
 		return fmt.Errorf("one or more dependency checks failed")
 	}
-	sink.Notef("\nAll checks passed.\n")
+	if warnings > 0 {
+		sink.Notef("\nAll checks passed (%d warning(s)).\n", warnings)
+	} else {
+		sink.Notef("\nAll checks passed.\n")
+	}
 	return nil
 }
 

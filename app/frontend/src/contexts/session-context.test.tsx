@@ -3,6 +3,7 @@ import { renderHook, act, cleanup, render, screen } from "@testing-library/react
 import { StrictMode, type ReactNode } from "react";
 import {
   SessionProvider,
+  RECONNECT_ROUTE_GRACE_MS,
   useSessionContext,
   useHostMetrics,
   useHostServices,
@@ -560,6 +561,88 @@ describe("SessionProvider — single state socket, per-server subscriptions", ()
       "rk-daemon",
       "rk-test-e2e",
     ]);
+  });
+
+  it("holds reconnecting across disconnect + transient empty /api/servers and clears once viewed server returns", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(listServers).mockResolvedValue([{ name: "work", sessionCount: 1 }]);
+      setMockMatches([{ params: { server: "work" } }]);
+      const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(result.current.reconnecting).toBe(false);
+
+      // Simulate daemon restart: socket drops and /api/servers transiently returns [].
+      vi.mocked(listServers).mockResolvedValue([]);
+      MockWebSocket.outage = true;
+      act(() => { MockWebSocket.current!.close(); });
+      expect(result.current.reconnecting).toBe(true);
+
+      // Even after the 3s disconnect fallback fetches [], reconnecting stays true.
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(result.current.servers).toEqual([]);
+      expect(result.current.reconnecting).toBe(true);
+
+      // Daemon comes back: close the stalled CONNECTING attempt so StateSocket
+      // reconnects on the next backoff tick; first /api/servers is still [],
+      // then the retry sees "work" again and clears reconnecting immediately.
+      MockWebSocket.outage = false;
+      act(() => { MockWebSocket.current!.close(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(result.current.reconnecting).toBe(true);
+
+      vi.mocked(listServers).mockResolvedValue([{ name: "work", sessionCount: 1 }]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(result.current.servers.map((s) => s.name)).toEqual(["work"]);
+      expect(result.current.reconnecting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears reconnecting after RECONNECT_ROUTE_GRACE_MS if the viewed server never returns", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(listServers).mockResolvedValue([{ name: "work", sessionCount: 1 }]);
+      setMockMatches([{ params: { server: "work" } }]);
+      const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      // Drop and reconnect to a daemon that no longer has "work".
+      vi.mocked(listServers).mockResolvedValue([]);
+      act(() => { MockWebSocket.current!.close(); });
+      expect(result.current.reconnecting).toBe(true);
+
+      // Reconnect fires after 1s backoff; grace window holds for 15s post-reconnect.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(result.current.reconnecting).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(RECONNECT_ROUTE_GRACE_MS - 100); });
+      expect(result.current.reconnecting).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(result.current.reconnecting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps reconnecting false on a live connected server-gone event", async () => {
+    vi.mocked(listServers).mockResolvedValueOnce([{ name: "work", sessionCount: 1 }]);
+    setMockMatches([{ params: { server: "work" } }]);
+    const { result } = renderHook(() => useSessionContext(), { wrapper: Wrapper });
+    await settle();
+
+    expect(result.current.reconnecting).toBe(false);
+    vi.mocked(listServers).mockResolvedValueOnce([]);
+    await act(async () => {
+      WS.forServer("work")!.emit("server-gone", {});
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.reconnecting).toBe(false);
+    expect(result.current.servers).toEqual([]);
   });
 });
 

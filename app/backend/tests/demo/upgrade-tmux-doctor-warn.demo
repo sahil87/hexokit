@@ -1,0 +1,10 @@
+# Stand-in tmux reports installed binary as 3.8a-hk3 and live servers as stock 3.8a; everything else delegates to real tmux.
+mkdir -p "$HOME/t" && printf '%s\n' '#!/bin/sh' 'case "$*" in' '  -V) echo "tmux 3.8a-hk3" ;;' '  *"#{version}"*) echo "3.8a" ;;' '  *) exec /usr/bin/tmux "$@" ;;' 'esac' > "$HOME/t/tmux" && chmod +x "$HOME/t/tmux"
+tmux -L "${DEMO_TMUX_SERVER}-a" new-session -d -s alpha
+tmux -L "${DEMO_TMUX_SERVER}-b" new-session -d -s beta
+# Doctor collapses multiple older servers into one concise [WARN] row pointing at xk mux upgrade-tmux --all.
+PATH="$HOME/t:$PATH" hexokit doctor 2>&1 | grep -E '\] tmux —'
+# New detached upgrade-tmux verb help.
+hexokit mux upgrade-tmux --help | head -20
+# Non-TTY invocation without --yes fails fast naming --yes (never blocks or mutates).
+PATH="$HOME/t:$PATH" hexokit mux upgrade-tmux "${DEMO_TMUX_SERVER}-a"

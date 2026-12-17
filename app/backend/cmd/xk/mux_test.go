@@ -64,6 +64,7 @@ func TestMuxFamilyRegistered(t *testing.T) {
 				case "new":
 				case "adopt":
 				case "reap":
+				case "upgrade-tmux":
 				case "init-conf":
 				case "guard":
 				case "snapshot":
@@ -84,8 +85,8 @@ func TestMuxFamilyRegistered(t *testing.T) {
 					t.Errorf("mux %s does not inherit the -L/--server flag", sub.Name())
 				}
 			}
-			if len(c.Commands()) != 14 {
-				t.Errorf("mux has %d subcommands, want exactly 14 (send, await, capture, kill, process, panes, sessions, inventory, new, adopt, reap, snapshot, init-conf, guard)", len(c.Commands()))
+			if len(c.Commands()) != 15 {
+				t.Errorf("mux has %d subcommands, want exactly 15 (send, await, capture, kill, process, panes, sessions, inventory, new, adopt, reap, snapshot, upgrade-tmux, init-conf, guard)", len(c.Commands()))
 			}
 			found = true
 		}
