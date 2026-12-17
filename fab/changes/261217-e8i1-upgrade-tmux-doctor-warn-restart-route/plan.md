@@ -161,40 +161,44 @@ Unit, integration, and Playwright e2e tests SHALL cover all added/changed behavi
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `xk mux upgrade-tmux` is registered under `mux` Server ops, rejects invalid/conflicting args and inherited `-L` with exit `2`, hides internal worker flags, and is listed in `internal/mcp/policy.go` `neverTools`
-- [ ] A-002 R2: `xk mux upgrade-tmux` compares live server `#{version}` against installed `tmux -V`, skips already-current servers and `rk-test-*` under `--all`, errors exit `1` on unknown `<server>`, and exits `0` cleanly when all servers are already current
-- [ ] A-003 R3: `xk mux upgrade-tmux` prompts with server list + session/tab counts on TTY without `--yes`, refuses non-TTY without `--yes` (exit `1` naming `--yes`), and aborts cleanly on decline
-- [ ] A-004 R4: `xk mux upgrade-tmux` captures fresh snapshots fail-closed before detaching, spawns a `Setsid` detached worker logging to `<logsDir>/upgrade-tmux.log`, emits human/JSON receipt, and executes `[6n6g]` teardown/restore order (`daemon.Stop` → kill non-daemon → kill `rk-daemon` if behind → 5 s socket wait → `RestoreWithOptions` with `!noResume` → `daemon.Start`)
-- [ ] A-005 R5: `doctorCheck` has `Warn bool` (`json:"warn,omitempty"`), `xk doctor` renders `[WARN]` (amber on TTY unless `NO_COLOR`, plain otherwise), prints `All checks passed (<W> warning(s)).` when `W > 0`, and exits `0`
-- [ ] A-006 R6: `autostartCheck` sets `Warn: true` on `s.Stale` and `tmuxVersionCheck` collapses older servers into one concise summary pointing at `xk mux upgrade-tmux --all` with `Warn: true`
-- [ ] A-007 R7: `SessionProvider` exposes `reconnecting` with a 15 s bounded grace window (`RECONNECT_ROUTE_GRACE_MS = 15_000`), refreshes servers on reconnect, and `resolveServerView` / `AppShell` preserve `/$server/$window` across daemon restart without regressing immediate live `server-gone` fallback
+- [x] A-001 R1: `xk mux upgrade-tmux` is registered under `mux` Server ops, rejects invalid/conflicting args and inherited `-L` with exit `2`, hides internal worker flags, and is listed in `internal/mcp/policy.go` `neverTools`
+- [x] A-002 R2: `xk mux upgrade-tmux` compares live server `#{version}` against installed `tmux -V`, skips already-current servers and `rk-test-*` under `--all`, errors exit `1` on unknown `<server>`, and exits `0` cleanly when all servers are already current
+- [x] A-003 R3: `xk mux upgrade-tmux` prompts with server list + session/tab counts on TTY without `--yes`, refuses non-TTY without `--yes` (exit `1` naming `--yes`), and aborts cleanly on decline
+- [x] A-004 R4: `xk mux upgrade-tmux` captures fresh snapshots fail-closed before detaching, spawns a `Setsid` detached worker logging to `<logsDir>/upgrade-tmux.log`, emits human/JSON receipt, and executes `[6n6g]` teardown/restore order (`daemon.Stop` → kill non-daemon → kill `rk-daemon` if behind → 5 s socket wait → `RestoreWithOptions` with `!noResume` → `daemon.Start`)
+- [x] A-005 R5: `doctorCheck` has `Warn bool` (`json:"warn,omitempty"`), `xk doctor` renders `[WARN]` (amber on TTY unless `NO_COLOR`, plain otherwise), prints `All checks passed (<W> warning(s)).` when `W > 0`, and exits `0`
+- [x] A-006 R6: `autostartCheck` sets `Warn: true` on `s.Stale` and `tmuxVersionCheck` collapses older servers into one concise summary pointing at `xk mux upgrade-tmux --all` with `Warn: true`
+- [x] A-007 R7: `SessionProvider` exposes `reconnecting` with a 15 s bounded grace window (`RECONNECT_ROUTE_GRACE_MS = 15_000`), refreshes servers on reconnect, and `resolveServerView` / `AppShell` preserve `/$server/$window` across daemon restart without regressing immediate live `server-gone` fallback
 
 ### Behavioral Correctness
 
-- [ ] A-008 R6: Existing `doctor-tmux-fork-drift.demo` and `doctor_test.go` pass with the new concise `[WARN]` drift format and no multi-server wall of text remains
-- [ ] A-009 R7: A simulated `/ws/state` disconnect + transient empty `/api/servers` + reconnect keeps the browser on `/$server/$window`, whereas a live connected `server-gone` still redirects immediately
+- [x] A-008 R6: Existing `doctor-tmux-fork-drift.demo` and `doctor_test.go` pass with the new concise `[WARN]` drift format and no multi-server wall of text remains
+- [x] A-009 R7: A simulated `/ws/state` disconnect + transient empty `/api/servers` + reconnect keeps the browser on `/$server/$window`, whereas a live connected `server-gone` still redirects immediately
 
 ### Scenario Coverage
 
-- [ ] A-010 R4: Live-tmux integration test on throwaway `rk-test-*` sockets exercises snapshot → kill → socket wait → restore (`--resume` and `--no-resume`) end-to-end
-- [ ] A-011 R8: Playwright e2e spec `app/frontend/tests/e2e/restart-route-preserve.spec.ts` passes with `Proves:` and `Steps:` JSDoc comments, and demo inputs `upgrade-tmux-doctor-warn.demo` and `restart-route-preserve.demo.ts` exist and pass
+- [x] A-010 R4: Live-tmux integration test on throwaway `rk-test-*` sockets exercises snapshot → kill → socket wait → restore (`--resume` and `--no-resume`) end-to-end
+- [x] A-011 R8: Playwright e2e spec `app/frontend/tests/e2e/restart-route-preserve.spec.ts` passes with `Proves:` and `Steps:` JSDoc comments, and demo inputs `upgrade-tmux-doctor-warn.demo` and `restart-route-preserve.demo.ts` exist and pass
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R4: A pre-detach snapshot capture failure aborts `xk mux upgrade-tmux` without spawning the detached worker or killing any server; a single server restore failure inside the detached worker does not prevent restoring remaining servers or restarting the daemon
-- [ ] A-013 R7: After the 15 s reconnect grace window expires with the viewed server still absent, `reconnecting` clears and normal not-found/external-exit handling resumes
+- [x] A-012 R4: A pre-detach snapshot capture failure aborts `xk mux upgrade-tmux` without spawning the detached worker or killing any server; a single server restore failure inside the detached worker does not prevent restoring remaining servers or restarting the daemon
+- [x] A-013 R7: After the 15 s reconnect grace window expires with the viewed server still absent, `reconnecting` clears and normal not-found/external-exit handling resumes
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New Go and TypeScript code follows neighboring patterns (`cmd/xk/` seams, `outputSink`, `usageArgs`, `SessionProvider` refs/timers) with focused functions and no unnecessary duplication
-- [ ] A-015 Process execution & security: Every new subprocess call uses `exec.CommandContext` (or explicit argv slice for detached `Setsid` spawn) with no shell string construction, and all server names validate through `validate.ValidateServerName`
-- [ ] A-016 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, and `just test-e2e` all pass cleanly
+- [x] A-014 Pattern consistency: New Go and TypeScript code follows neighboring patterns (`cmd/xk/` seams, `outputSink`, `usageArgs`, `SessionProvider` refs/timers) with focused functions and no unnecessary duplication
+- [x] A-015 Process execution & security: Every new subprocess call uses `exec.CommandContext` (or explicit argv slice for detached `Setsid` spawn) with no shell string construction, and all server names validate through `validate.ValidateServerName`
+- [x] A-016 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, and `just test-e2e` all pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

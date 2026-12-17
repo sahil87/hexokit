@@ -59,8 +59,6 @@ type upgradeTmuxCandidate struct {
 	Name     string
 	Current  tmux.Version
 	IsDaemon bool
-	Sessions int
-	Windows  int
 }
 
 type upgradeTmuxReceipt struct {
@@ -170,7 +168,7 @@ func runUpgradeTmuxForeground(cmd *cobra.Command, args []string, all, noResume, 
 	}
 
 	if !yes {
-		if err := confirmUpgradeTmux(cmd, ctx, sink, candidates, binary, !noResume); err != nil {
+		if err := confirmUpgradeTmux(cmd, ctx, candidates, binary, !noResume); err != nil {
 			return err
 		}
 	}
@@ -253,30 +251,33 @@ func collectUpgradeTmuxCandidates(ctx context.Context, targetServer string, all 
 	return out, nil
 }
 
-func confirmUpgradeTmux(cmd *cobra.Command, ctx context.Context, sink outputSink, candidates []upgradeTmuxCandidate, binary tmux.Version, resume bool) error {
+func confirmUpgradeTmux(cmd *cobra.Command, ctx context.Context, candidates []upgradeTmuxCandidate, binary tmux.Version, resume bool) error {
 	if !upgradeTmuxStdinTTYFn(cmd.InOrStdin()) {
 		return errors.New("refusing to upgrade tmux servers without a TTY — re-run with --yes")
 	}
 
-	sink.Dataf("Upgrading %d tmux server(s) to %s (sessions will briefly disconnect and restore):\n", len(candidates), binary.Raw)
+	// Prompt on stderr (ungated, matching xk gui off) so interactive confirmation
+	// never corrupts stdout --json receipts and stays visible under --quiet.
+	promptOut := cmd.ErrOrStderr()
+	fmt.Fprintf(promptOut, "Upgrading %d tmux server(s) to %s (sessions will briefly disconnect and restore):\n", len(candidates), binary.Raw)
 	for _, c := range candidates {
 		if c.IsDaemon {
-			sink.Dataf("  %s (%s -> %s, daemon server)\n", c.Name, c.Current.Raw, binary.Raw)
+			fmt.Fprintf(promptOut, "  %s (%s -> %s, daemon server)\n", c.Name, c.Current.Raw, binary.Raw)
 			continue
 		}
 		sessions, windows := countCandidateLayout(ctx, c.Name)
 		if sessions > 0 || windows > 0 {
-			sink.Dataf("  %s (%s -> %s, %d session(s), %d tab(s))\n", c.Name, c.Current.Raw, binary.Raw, sessions, windows)
+			fmt.Fprintf(promptOut, "  %s (%s -> %s, %d session(s), %d tab(s))\n", c.Name, c.Current.Raw, binary.Raw, sessions, windows)
 		} else {
-			sink.Dataf("  %s (%s -> %s)\n", c.Name, c.Current.Raw, binary.Raw)
+			fmt.Fprintf(promptOut, "  %s (%s -> %s)\n", c.Name, c.Current.Raw, binary.Raw)
 		}
 	}
 	if resume {
-		sink.Dataf("Mode: restore layouts and resume captured agent sessions (pass --no-resume for fresh shells).\n")
+		fmt.Fprintf(promptOut, "Mode: restore layouts and resume captured agent sessions (pass --no-resume for fresh shells).\n")
 	} else {
-		sink.Dataf("Mode: restore layouts with fresh shells (--no-resume).\n")
+		fmt.Fprintf(promptOut, "Mode: restore layouts with fresh shells (--no-resume).\n")
 	}
-	sink.Dataf("Continue? [y/N]\n")
+	fmt.Fprintf(promptOut, "Continue? [y/N]\n")
 	if !confirm(bufio.NewReader(cmd.InOrStdin())) {
 		return errors.New("aborted")
 	}
@@ -345,6 +346,7 @@ func spawnDetachedUpgradeTmux(binPath, logPath string, nonDaemon []string, inclu
 	if includeDaemon {
 		argv = append(argv, "--_include-daemon")
 	}
+	argv = append(argv, "--")
 	argv = append(argv, nonDaemon...)
 
 	// Context is Background intentionally: the detached child must outlive this

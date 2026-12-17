@@ -296,21 +296,24 @@ func TestMuxUpgradeTmuxConfirmationAndSnapshotFailClosed(t *testing.T) {
 		}
 	})
 
-	t.Run("TTY decline prints blast radius and aborts without spawning", func(t *testing.T) {
+	t.Run("TTY decline prints blast radius on stderr and aborts without spawning", func(t *testing.T) {
 		h := setupUpgradeTmuxTest(t)
 		h.isTTY = true
 		h.liveServers = []string{"work"}
 		h.serverVers["work"] = tmux.Version{Major: 3, Minor: 8, Fork: 0, Raw: "3.8a"}
 
-		stdout, _, err := runUpgradeTmuxCmd(t, "n\n", "work")
+		stdout, stderr, err := runUpgradeTmuxCmd(t, "n\n", "work")
 		if err == nil || !strings.Contains(err.Error(), "aborted") {
 			t.Fatalf("expected aborted error, got %v", err)
 		}
 		if h.spawnCalled {
 			t.Error("must not spawn after user declines")
 		}
-		if !strings.Contains(stdout, "1 session(s), 1 tab(s)") || !strings.Contains(stdout, "Continue? [y/N]") {
-			t.Errorf("prompt missing blast radius:\n%s", stdout)
+		if stdout != "" {
+			t.Errorf("interactive prompt must not write to stdout, got %q", stdout)
+		}
+		if !strings.Contains(stderr, "1 session(s), 1 tab(s)") || !strings.Contains(stderr, "Continue? [y/N]") {
+			t.Errorf("stderr prompt missing blast radius:\n%s", stderr)
 		}
 	})
 
@@ -563,76 +566,91 @@ func TestMuxUpgradeTmuxLiveTmuxIntegration(t *testing.T) {
 		t.Skip("tmux not on PATH")
 	}
 
-	socket := fmt.Sprintf("rk-test-upgtmux-%d-%d", os.Getpid(), time.Now().UnixNano())
-	t.Cleanup(func() {
-		_ = tmux.KillServer(socket)
-		if dir := tmux.SocketDir(); dir != "" {
-			_ = os.Remove(filepath.Join(dir, socket))
-		}
-	})
+	for _, tc := range []struct {
+		name     string
+		noResume bool
+	}{
+		{name: "resume_default", noResume: false},
+		{name: "no_resume", noResume: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			socket := fmt.Sprintf("rk-test-upgtmux-%s-%d-%d", tc.name, os.Getpid(), time.Now().UnixNano())
+			t.Cleanup(func() {
+				_ = tmux.KillServer(socket)
+				if dir := tmux.SocketDir(); dir != "" {
+					_ = os.Remove(filepath.Join(dir, socket))
+				}
+			})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
 
-	// Seed a real throwaway tmux server with two windows and a HexoKit option.
-	if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
-		"new-session", "-d", "-s", "alpha", "-n", "main", "-c", t.TempDir()).CombinedOutput(); err != nil {
-		t.Fatalf("start throwaway tmux server: %v\n%s", err, out)
-	}
-	if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
-		"new-window", "-d", "-t", "=alpha:", "-n", "agent", "-c", t.TempDir()).CombinedOutput(); err != nil {
-		t.Fatalf("create second window: %v\n%s", err, out)
-	}
-	if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
-		"set-option", "-w", "-t", "=alpha:agent", "@rk_win_note", "1700000000:keep me").CombinedOutput(); err != nil {
-		t.Fatalf("stamp @rk_win_note: %v\n%s", err, out)
-	}
+			// Seed a real throwaway tmux server with two windows and a HexoKit option.
+			if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
+				"new-session", "-d", "-s", "alpha", "-n", "main", "-c", t.TempDir()).CombinedOutput(); err != nil {
+				t.Fatalf("start throwaway tmux server: %v\n%s", err, out)
+			}
+			if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
+				"new-window", "-d", "-t", "=alpha:", "-n", "agent", "-c", t.TempDir()).CombinedOutput(); err != nil {
+				t.Fatalf("create second window: %v\n%s", err, out)
+			}
+			if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
+				"set-option", "-w", "-t", "=alpha:agent", "@rk_win_note", "1700000000:keep me").CombinedOutput(); err != nil {
+				t.Fatalf("stamp @rk_win_note: %v\n%s", err, out)
+			}
 
-	// Point snapshot store at a temp dir and stub daemon lifecycle so the host's
-	// real rk-daemon is never touched, while CaptureServer/KillServer/ServerAlive/
-	// RestoreWithOptions all execute against the real throwaway tmux server.
-	storeDir := t.TempDir()
-	origStore := newSnapshotStore
-	origIsRun := upgradeTmuxDaemonIsRunningFn
-	origStop := upgradeTmuxDaemonStopFn
-	origStart := upgradeTmuxDaemonStartFn
-	t.Cleanup(func() {
-		newSnapshotStore = origStore
-		upgradeTmuxDaemonIsRunningFn = origIsRun
-		upgradeTmuxDaemonStopFn = origStop
-		upgradeTmuxDaemonStartFn = origStart
-	})
-	newSnapshotStore = func() (*snapshot.Store, error) { return snapshot.NewStore(storeDir), nil }
-	upgradeTmuxDaemonIsRunningFn = func() bool { return false }
-	upgradeTmuxDaemonStopFn = func() error { return nil }
-	upgradeTmuxDaemonStartFn = func() error { return nil }
+			// Point snapshot store at a temp dir and stub daemon lifecycle so the host's
+			// real rk-daemon is never touched, while CaptureServer/KillServer/ServerAlive/
+			// RestoreWithOptions all execute against the real throwaway tmux server.
+			storeDir := t.TempDir()
+			origStore := newSnapshotStore
+			origIsRun := upgradeTmuxDaemonIsRunningFn
+			origStop := upgradeTmuxDaemonStopFn
+			origStart := upgradeTmuxDaemonStartFn
+			t.Cleanup(func() {
+				newSnapshotStore = origStore
+				upgradeTmuxDaemonIsRunningFn = origIsRun
+				upgradeTmuxDaemonStopFn = origStop
+				upgradeTmuxDaemonStartFn = origStart
+			})
+			newSnapshotStore = func() (*snapshot.Store, error) { return snapshot.NewStore(storeDir), nil }
+			upgradeTmuxDaemonIsRunningFn = func() bool { return false }
+			upgradeTmuxDaemonStopFn = func() error { return nil }
+			upgradeTmuxDaemonStartFn = func() error { return nil }
 
-	if err := snapshotUpgradeTmuxTargets(ctx, []string{socket}); err != nil {
-		t.Fatalf("pre-detach snapshot failed: %v", err)
-	}
+			if err := snapshotUpgradeTmuxTargets(ctx, []string{socket}); err != nil {
+				t.Fatalf("pre-detach snapshot failed: %v", err)
+			}
 
-	var logBuf bytes.Buffer
-	if err := runUpgradeTmuxDetached(ctx, &logBuf, []string{socket}, false, true, 0); err != nil {
-		t.Fatalf("detached worker failed: %v\nlog:\n%s", err, logBuf.String())
-	}
+			var logBuf bytes.Buffer
+			if err := runUpgradeTmuxDetached(ctx, &logBuf, []string{socket}, false, tc.noResume, 0); err != nil {
+				t.Fatalf("detached worker failed: %v\nlog:\n%s", err, logBuf.String())
+			}
 
-	after, err := snapshot.CaptureServer(ctx, socket)
-	if err != nil {
-		t.Fatalf("capture restored server: %v", err)
-	}
-	if len(after.Sessions) != 1 || after.Sessions[0].Name != "alpha" {
-		t.Fatalf("restored sessions = %+v, want single session alpha", after.Sessions)
-	}
-	if len(after.Sessions[0].Windows) != 2 {
-		t.Fatalf("restored window count = %d, want 2", len(after.Sessions[0].Windows))
-	}
-	var sawNote bool
-	for _, w := range after.Sessions[0].Windows {
-		if w.Name == "agent" && w.Note == "1700000000:keep me" {
-			sawNote = true
-		}
-	}
-	if !sawNote {
-		t.Errorf("restored windows missing @rk_win_note on agent window: %+v", after.Sessions[0].Windows)
+			wantLog := fmt.Sprintf("resume=%v", !tc.noResume)
+			if !strings.Contains(logBuf.String(), wantLog) {
+				t.Errorf("worker log missing %q:\n%s", wantLog, logBuf.String())
+			}
+
+			after, err := snapshot.CaptureServer(ctx, socket)
+			if err != nil {
+				t.Fatalf("capture restored server: %v", err)
+			}
+			if len(after.Sessions) != 1 || after.Sessions[0].Name != "alpha" {
+				t.Fatalf("restored sessions = %+v, want single session alpha", after.Sessions)
+			}
+			if len(after.Sessions[0].Windows) != 2 {
+				t.Fatalf("restored window count = %d, want 2", len(after.Sessions[0].Windows))
+			}
+			var sawNote bool
+			for _, w := range after.Sessions[0].Windows {
+				if w.Name == "agent" && w.Note == "1700000000:keep me" {
+					sawNote = true
+				}
+			}
+			if !sawNote {
+				t.Errorf("restored windows missing @rk_win_note on agent window: %+v", after.Sessions[0].Windows)
+			}
+		})
 	}
 }

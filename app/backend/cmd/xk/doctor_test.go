@@ -794,6 +794,14 @@ func TestDoctorWarnTierRenderingAndJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("NO_COLOR disables amber ANSI in default doctorWarnColorFn", func(t *testing.T) {
+		doctorWarnColorFn = origColor
+		t.Setenv("NO_COLOR", "1")
+		if doctorWarnColorFn(os.Stderr) {
+			t.Error("expected default doctorWarnColorFn to return false when NO_COLOR is set")
+		}
+	})
+
 	t.Run("zero warnings keeps plain All checks passed.", func(t *testing.T) {
 		doctorWarnColorFn = func(io.Writer) bool { return false }
 		cmd := newDoctorCmd()

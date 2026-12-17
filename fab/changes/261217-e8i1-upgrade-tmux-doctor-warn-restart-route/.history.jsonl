@@ -12,3 +12,15 @@
 {"action":"done","event":"task","task":"T005","ts":"2026-12-17T13:53:45Z"}
 {"action":"exit","driver":"fab-fff","duration_s":1253,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T13:53:45Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T13:53:45Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"58297231","rung":"pane","stage":"review","ts":"2026-12-17T13:55:15Z"}
+{"action":"end","cli":"pi","duration_s":458,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"58297231","rung":"pane","stage":"review","state":"done","ts":"2026-12-17T14:02:53Z"}
+{"action":"exit","duration_s":564,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-17T14:03:09Z"}
+{"event":"review","result":"failed","ts":"2026-12-17T14:03:09Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-17T14:03:09Z"}
+{"action":"exit","driver":"fab-fff","duration_s":166,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T14:05:55Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T14:05:55Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"5e05c97b","rung":"pane","stage":"review","ts":"2026-12-17T14:06:15Z"}
+{"action":"end","cli":"pi","duration_s":140,"effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"5e05c97b","rung":"pane","stage":"review","state":"done","ts":"2026-12-17T14:08:35Z"}
+{"action":"exit","driver":"fab-fff","duration_s":175,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-17T14:08:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-17T14:08:50Z"}
+{"event":"review","result":"passed","ts":"2026-12-17T14:08:50Z"}

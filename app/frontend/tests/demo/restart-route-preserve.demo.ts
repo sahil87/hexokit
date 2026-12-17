@@ -48,8 +48,7 @@ test("open terminal tab survives daemon restart without bouncing to Host Overvie
 }) => {
   test.setTimeout(60_000);
   let serversResponse = [{ name: SERVER, sessionCount: 1, windowCount: 1, defaultWindowId: "@1" }];
-  let activeStateWs: WebSocketRoute | null = null;
-  let stateConnections = 0;
+  const state: { ws: WebSocketRoute | null; connections: number } = { ws: null, connections: 0 };
 
   await page.route("**/api/servers", (route) =>
     route.fulfill({
@@ -69,10 +68,10 @@ test("open terminal tab survives daemon restart without bouncing to Host Overvie
   );
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.routeWebSocket(/\/ws\/state/, (ws) => {
-    stateConnections++;
-    activeStateWs = ws;
+    state.connections++;
+    state.ws = ws;
     ws.onClose(() => {
-      if (activeStateWs === ws) activeStateWs = null;
+      if (state.ws === ws) state.ws = null;
     });
     ws.onMessage((raw) => {
       let msg: { op?: string; kind?: string; key?: string; req?: number };
@@ -104,9 +103,9 @@ test("open terminal tab survives daemon restart without bouncing to Host Overvie
 
   // Trigger simulated daemon restart: transient empty server list + WS drop.
   serversResponse = [];
-  activeStateWs?.close();
+  state.ws?.close();
 
-  await expect.poll(() => stateConnections, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => state.connections, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   await beat(page, 3_600);
 
   if (BEFORE) {
