@@ -839,23 +839,91 @@ func TestHostsLinkEndpoint(t *testing.T) {
 			t.Errorf("bare ts.net PeerURL = %q, want https://hk-a.tail1234.ts.net", resBare.PeerURL)
 		}
 
-		// 6. Peer 409 conflict, peer 403 with hint, and unreachable 502.
+		// 6. Peer 409/400 conflicts, peer 403 structured fallback, peer 500 generic 502, and unreachable structured 502.
 		peerStatus = http.StatusConflict
 		peerErrMsg = `a host named "b" already exists`
-		if rec409 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`); rec409.Code != http.StatusConflict {
+		rec409 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if rec409.Code != http.StatusConflict {
 			t.Errorf("peer 409 -> %d, want 409", rec409.Code)
 		}
+		var doc409 map[string]any
+		_ = json.Unmarshal(rec409.Body.Bytes(), &doc409)
+		if _, hasCode := doc409["code"]; hasCode {
+			t.Errorf("peer 409 unexpectedly included code: %v", doc409)
+		}
+
+		peerStatus = http.StatusBadRequest
+		peerErrMsg = "invalid host name"
+		rec400 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if rec400.Code != http.StatusBadRequest {
+			t.Errorf("peer 400 -> %d, want 400", rec400.Code)
+		}
+		var doc400 map[string]any
+		_ = json.Unmarshal(rec400.Body.Bytes(), &doc400)
+		if _, hasCode := doc400["code"]; hasCode {
+			t.Errorf("peer 400 unexpectedly included code: %v", doc400)
+		}
+
 		peerStatus = http.StatusForbidden
 		peerErrMsg = "forbidden: tailscale access restricted to node owner"
 		peerErrHint = "Caller is a tagged Tailscale device."
-		rec403 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"hk-a.tail1234.ts.net"}`)
+		rec403 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"hk-a.tail1234.ts.net","name":"box-b"}`)
 		if rec403.Code != http.StatusBadGateway || !strings.Contains(rec403.Body.String(), peerErrHint) {
 			t.Errorf("peer 403 with hint -> %d %s, want 502 with hint", rec403.Code, rec403.Body.String())
 		}
+		var doc403 hostsLinkErrorResponse
+		if err := json.Unmarshal(rec403.Body.Bytes(), &doc403); err != nil {
+			t.Fatalf("decode 403 response: %v", err)
+		}
+		if doc403.Code != hosts.LinkFailurePeerForbidden ||
+			doc403.SelfURL != "https://hk-b.tail1234.ts.net" ||
+			doc403.PeerURL != "https://hk-a.tail1234.ts.net" ||
+			doc403.FallbackCommand != "xk hosts add https://hk-b.tail1234.ts.net --name box-b" ||
+			doc403.Hint == "" ||
+			!strings.Contains(doc403.Error, peerErrMsg) ||
+			!strings.Contains(doc403.Error, peerErrHint) {
+			t.Errorf("peer 403 structured body = %+v", doc403)
+		}
+
+		peerStatus = http.StatusInternalServerError
+		peerErrMsg = "internal failure"
+		peerErrHint = ""
+		rec500 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if rec500.Code != http.StatusBadGateway {
+			t.Errorf("peer 500 -> %d, want 502", rec500.Code)
+		}
+		var doc500 map[string]any
+		_ = json.Unmarshal(rec500.Body.Bytes(), &doc500)
+		if _, hasCode := doc500["code"]; hasCode {
+			t.Errorf("peer 500 unexpectedly included code: %v", doc500)
+		}
+
 		peerStatus = http.StatusOK
 		peerErrHint = ""
-		if rec502 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://unreachable.tail1234.ts.net"}`); rec502.Code != http.StatusBadGateway {
+		rec502 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://unreachable.tail1234.ts.net"}`)
+		if rec502.Code != http.StatusBadGateway {
 			t.Errorf("unreachable peer -> %d, want 502", rec502.Code)
+		}
+		var doc502 hostsLinkErrorResponse
+		if err := json.Unmarshal(rec502.Body.Bytes(), &doc502); err != nil {
+			t.Fatalf("decode unreachable response: %v", err)
+		}
+		if doc502.Code != hosts.LinkFailurePeerUnreachable ||
+			doc502.SelfURL != "https://hk-b.tail1234.ts.net" ||
+			doc502.PeerURL != "https://unreachable.tail1234.ts.net" ||
+			doc502.FallbackCommand != "xk hosts add https://hk-b.tail1234.ts.net" ||
+			doc502.Hint == "" ||
+			!strings.Contains(doc502.Error, "could not reach") {
+			t.Errorf("unreachable peer structured body = %+v", doc502)
+		}
+
+		rec502Named := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://unreachable.tail1234.ts.net","name":"ws-05"}`)
+		var doc502Named hostsLinkErrorResponse
+		if err := json.Unmarshal(rec502Named.Body.Bytes(), &doc502Named); err != nil {
+			t.Fatalf("decode unreachable named response: %v", err)
+		}
+		if doc502Named.FallbackCommand != "xk hosts add https://hk-b.tail1234.ts.net --name ws-05" {
+			t.Errorf("unreachable named fallbackCommand = %q", doc502Named.FallbackCommand)
 		}
 	})
 }

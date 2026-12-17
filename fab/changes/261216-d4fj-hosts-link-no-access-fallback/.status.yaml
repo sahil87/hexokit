@@ -1,0 +1,57 @@
+id: d4fj
+name: 261216-d4fj-hosts-link-no-access-fallback
+created: 2026-12-16T19:24:05Z
+created_by: sahil87
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 13
+    acceptance_completed: 13
+confidence:
+    certain: 6
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 84.2
+        reversibility: 90.8
+        competence: 91.7
+        disambiguation: 89.2
+stage_metrics:
+    intake: {started_at: "2026-12-16T19:24:05Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T19:52:17Z", first_started_at: "2026-12-16T19:24:05Z", active_s: 95}
+    apply: {started_at: "2026-12-16T19:52:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T20:04:53Z", first_started_at: "2026-12-16T19:52:17Z", active_s: 756}
+    review: {started_at: "2026-12-16T20:04:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T20:22:50Z", first_started_at: "2026-12-16T20:04:53Z", active_s: 1077}
+    hydrate: {started_at: "2026-12-16T20:22:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T20:24:01Z", first_started_at: "2026-12-16T20:22:50Z", active_s: 71}
+    ship: {started_at: "2026-12-16T20:24:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T20:25:15Z", first_started_at: "2026-12-16T20:24:01Z", active_s: 74}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1452
+base_branch: main
+true_impact:
+    added: 982
+    deleted: 17
+    net: 965
+    excluding:
+        added: 590
+        deleted: 13
+        net: 577
+    tests:
+        added: 372
+        deleted: 4
+        net: 368
+    computed_at: "2026-12-16T20:25:15Z"
+    computed_at_stage: ship
+summary: Structured 502 no-access classification on POST /api/hosts/link and exit-0 completion with fallback xk hosts add command in xk hosts link
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T20:25:15Z

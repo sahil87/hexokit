@@ -617,6 +617,7 @@ func TestHostsLink_FlowDaemonAutoStartTailscalePollingQuietJSONAndUsage(t *testi
 			"selfUrl":         "https://hk-newbox.tail1234.ts.net",
 			"selfName":        "custom-box",
 			"peerUrl":         "https://hk-loom2.tail1234.ts.net",
+			"linked":          true,
 			"mutual":          false,
 			"existingOnPeer":  false,
 			"existingLocally": false,
@@ -862,6 +863,187 @@ func TestHostsLink_AutostartBestEffort(t *testing.T) {
 		}
 		if linkCalled != 2 || stdoutQ != "https://hk-newbox.tail1234.ts.net\n" || stderrQ != "" {
 			t.Errorf("quiet linkCalled=%d stdout=%q stderr=%q", linkCalled, stdoutQ, stderrQ)
+		}
+	})
+}
+
+func TestHostsLink_NoAccessFallbackCompletion(t *testing.T) {
+	newLinkMock := func(t *testing.T, handler http.HandlerFunc) {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:        tailnet.StateReady,
+					Enabled:      true,
+					URL:          "https://hk-newbox.tail1234.ts.net",
+					CanonicalURL: "https://hk-newbox.tail1234.ts.net",
+				})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				handler(w, r)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		origOrigin := tailscaleOriginFn
+		origSelf := selfHealthFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{Status: "ok"}, true
+		}
+		withFakeAutostart(t, &fakeAutostart{
+			status: autostart.Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: autostart.StartsAtBoot},
+		})
+		t.Cleanup(func() {
+			srv.Close()
+			tailscaleOriginFn = origOrigin
+			selfHealthFn = origSelf
+		})
+	}
+
+	t.Run("peer_unreachable completes with exit 0, stdout URL, no-access note, fallback command, quiet, and JSON", func(t *testing.T) {
+		newLinkMock(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":           "could not reach https://hk-macbook-pro.tail1234.ts.net/api/hosts/add (context deadline exceeded)",
+				"code":            string(hosts.LinkFailurePeerUnreachable),
+				"hint":            "This host may not have Tailscale ACL access to https://hk-macbook-pro.tail1234.ts.net.",
+				"selfUrl":         "https://hk-newbox.tail1234.ts.net",
+				"peerUrl":         "https://hk-macbook-pro.tail1234.ts.net",
+				"fallbackCommand": "xk hosts add https://hk-newbox.tail1234.ts.net",
+			})
+		})
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "hk-macbook-pro.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("expected exit 0 on peer_unreachable, got err=%v stderr=%q", err, stderr)
+		}
+		if stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want bare selfUrl", stdout)
+		}
+		for _, want := range []string{
+			"✓ HexoKit is ready on this host (https://hk-newbox.tail1234.ts.net).",
+			"no access",
+			"Finish linking from the other machine:",
+			"xk hosts add https://hk-newbox.tail1234.ts.net",
+		} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("stderr missing %q:\n%s", want, stderr)
+			}
+		}
+
+		// --quiet drops stderr chatter while keeping bare selfUrl on stdout.
+		stdoutQ, stderrQ, err := execHosts(t, "hosts", "link", "hk-macbook-pro.tail1234.ts.net", "--quiet")
+		if err != nil {
+			t.Fatalf("expected exit 0 with --quiet, got err=%v", err)
+		}
+		if stdoutQ != "https://hk-newbox.tail1234.ts.net\n" || stderrQ != "" {
+			t.Errorf("quiet stdout=%q stderr=%q", stdoutQ, stderrQ)
+		}
+
+		// --json returns ok: true with linked: false and fallback metadata.
+		stdoutJ, stderrJ, err := execHosts(t, "hosts", "link", "hk-macbook-pro.tail1234.ts.net", "--json")
+		if err != nil {
+			t.Fatalf("expected exit 0 with --json, got err=%v stderr=%q", err, stderrJ)
+		}
+		var env struct {
+			OK     bool                `json:"ok"`
+			Result hostsLinkJSONResult `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(stdoutJ), &env); err != nil {
+			t.Fatalf("decode json envelope: %v\nraw: %s", err, stdoutJ)
+		}
+		if !env.OK || env.Result.Linked || env.Result.Code != hosts.LinkFailurePeerUnreachable ||
+			env.Result.SelfURL != "https://hk-newbox.tail1234.ts.net" ||
+			env.Result.PeerURL != "https://hk-macbook-pro.tail1234.ts.net" ||
+			env.Result.FallbackCommand != "xk hosts add https://hk-newbox.tail1234.ts.net" ||
+			env.Result.Warning == "" {
+			t.Errorf("unexpected JSON envelope: %+v", env)
+		}
+	})
+
+	t.Run("peer_forbidden completes with exit 0, surfaces peer reason, and derives fallbackCommand when omitted", func(t *testing.T) {
+		newLinkMock(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":   "forbidden: tailscale access restricted to node owner — Caller is a tagged Tailscale device.",
+				"code":    string(hosts.LinkFailurePeerForbidden),
+				"selfUrl": "https://hk-newbox.tail1234.ts.net",
+				"peerUrl": "https://hk-macbook-pro.tail1234.ts.net",
+			})
+		})
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "hk-macbook-pro.tail1234.ts.net", "--name", "ws-05")
+		if err != nil {
+			t.Fatalf("expected exit 0 on peer_forbidden, got err=%v stderr=%q", err, stderr)
+		}
+		if stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want bare selfUrl", stdout)
+		}
+		for _, want := range []string{
+			"✓ HexoKit is ready on this host (https://hk-newbox.tail1234.ts.net).",
+			"access was denied by the peer",
+			"Caller is a tagged Tailscale device.",
+			"xk hosts add https://hk-newbox.tail1234.ts.net --name ws-05",
+		} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("stderr missing %q:\n%s", want, stderr)
+			}
+		}
+	})
+
+	t.Run("200 OK JSON envelope sets linked: true", func(t *testing.T) {
+		newLinkMock(t, func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"selfUrl":  "https://hk-newbox.tail1234.ts.net",
+				"selfName": "newbox",
+				"peerUrl":  "https://hk-loom2.tail1234.ts.net",
+				"peerName": "loom2",
+				"mutual":   true,
+			})
+		})
+		stdoutJ, _, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net", "--json")
+		if err != nil {
+			t.Fatalf("hosts link --json err = %v", err)
+		}
+		var env struct {
+			OK     bool                `json:"ok"`
+			Result hostsLinkJSONResult `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(stdoutJ), &env); err != nil {
+			t.Fatalf("decode json: %v", err)
+		}
+		if !env.OK || !env.Result.Linked || !env.Result.Mutual {
+			t.Errorf("unexpected 200 JSON envelope: %+v", env)
+		}
+	})
+
+	t.Run("409, generic 502, unknown code, and missing selfUrl still fail with exit 1", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			status int
+			body   map[string]string
+		}{
+			{"conflict 409", http.StatusConflict, map[string]string{"error": `a host named "ws" already exists`}},
+			{"generic 502", http.StatusBadGateway, map[string]string{"error": "peer returned HTTP 500"}},
+			{"unknown code 502", http.StatusBadGateway, map[string]string{"error": "boom", "code": "weird", "selfUrl": "https://hk-newbox.tail1234.ts.net"}},
+			{"missing selfUrl 502", http.StatusBadGateway, map[string]string{"error": "boom", "code": string(hosts.LinkFailurePeerUnreachable)}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				newLinkMock(t, func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(tc.status)
+					_ = json.NewEncoder(w).Encode(tc.body)
+				})
+				_, stderr, err := execHosts(t, "hosts", "link", "hk-loom2.tail1234.ts.net")
+				if err == nil {
+					t.Fatalf("expected error for %s, got nil (stderr=%q)", tc.name, stderr)
+				}
+				if strings.Contains(stderr, "Finish linking from the other machine") {
+					t.Errorf("unexpected fallback message for %s:\n%s", tc.name, stderr)
+				}
+			})
 		}
 	})
 }
