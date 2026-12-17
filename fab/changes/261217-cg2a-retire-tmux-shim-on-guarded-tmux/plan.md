@@ -122,41 +122,45 @@ A CLI demo command list at `app/backend/tests/demo/retire-tmux-shim.demo` SHALL 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `tmux.HasBuiltinKillServerGuard` and `(Version).HasBuiltinKillServerGuard` return `true` for `sahil87/tmux >= 3.8a-hk4` (`3.8a-hk4`, `3.8a-hk5`, `3.9-hk4`, `4.0-hk1`) and `false` for stock `tmux` (`3.8a`, `4.0`), `< 3.8a-hk4` (`3.8a-hk3`), and invalid strings; `VersionOfBinary` probes an explicit binary path via `exec.CommandContext`
-- [ ] A-002 R2: `xk agent setup` skips installing `~/.local/share/rk/shims/tmux` when the resolved real `tmux` has the built-in guard, removes an existing rk-owned `tmux` shim through the standard consent flow, and keeps `rk-browser`, `xdg-open`, and the PATH block intact
-- [ ] A-003 R3: `xk shell-init zsh|bash` omits `shimPathReassert` and its banner note when `~/.local/share/rk/shims/tmux` is absent, and emits `[ -e "$HOME/.local/share/rk/shims/tmux" ]`-guarded `shimPathReassert` when present
-- [ ] A-004 R4: `xk doctor` reports `[ OK ] tmux guard — built-in (<ver>); PATH resolves directly to <path>` when the shim is absent and PATH resolves to a guarded tmux, and `[ OK ] tmux guard — built-in (<ver>); redundant shim still at <shimPath> (run 'xk agent setup' to remove)` when an rk-owned shim is still present
-- [ ] A-005 R5: `configs/tmux/pinned-version.env` pins `TMUX_VERSION=3.8a-hk5` with all four exact SHA256 digests and `just setup` verifies and caches `tmux 3.8a-hk5`
+- [x] A-001 R1: `tmux.HasBuiltinKillServerGuard` and `(Version).HasBuiltinKillServerGuard` return `true` for `sahil87/tmux >= 3.8a-hk4` (`3.8a-hk4`, `3.8a-hk5`, `3.9-hk4`, `4.0-hk1`) and `false` for stock `tmux` (`3.8a`, `4.0`), `< 3.8a-hk4` (`3.8a-hk3`), and invalid strings; `VersionOfBinary` probes an explicit binary path via `exec.CommandContext`
+- [x] A-002 R2: `xk agent setup` skips installing `~/.local/share/rk/shims/tmux` when the resolved real `tmux` has the built-in guard, removes an existing rk-owned `tmux` shim through the standard consent flow, and keeps `rk-browser`, `xdg-open`, and the PATH block intact
+- [x] A-003 R3: `xk shell-init zsh|bash` omits `shimPathReassert` and its banner note when `~/.local/share/rk/shims/tmux` is absent, and emits `[ -e "$HOME/.local/share/rk/shims/tmux" ]`-guarded `shimPathReassert` when present
+- [x] A-004 R4: `xk doctor` reports `[ OK ] tmux guard — built-in (<ver>); PATH resolves directly to <path>` when the shim is absent and PATH resolves to a guarded tmux, and `[ OK ] tmux guard — built-in (<ver>); redundant shim still at <shimPath> (run 'xk agent setup' to remove)` when an rk-owned shim is still present
+- [x] A-005 R5: `configs/tmux/pinned-version.env` pins `TMUX_VERSION=3.8a-hk5` with all four exact SHA256 digests and `just setup` verifies and caches `tmux 3.8a-hk5`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: When the resolved real `tmux` is stock (`3.8a`) or `< 3.8a-hk4`, `xk agent setup` still installs `~/.local/share/rk/shims/tmux`, and `xk mux guard` plus permanent hidden root alias `xk tmux-guard` remain intact
-- [ ] A-007 R6: `app/backend/tests/demo/retire-tmux-shim.demo` exists and `just test-demo` passes alongside `just lint` and `just test-backend-race`
+- [x] A-006 R2: When the resolved real `tmux` is stock (`3.8a`) or `< 3.8a-hk4`, `xk agent setup` still installs `~/.local/share/rk/shims/tmux`, and `xk mux guard` plus permanent hidden root alias `xk tmux-guard` remain intact
+- [x] A-007 R6: `app/backend/tests/demo/retire-tmux-shim.demo` exists and `just test-demo` passes alongside `just lint` and `just test-backend-race`
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests in `app/backend/internal/tmux/version_test.go` cover `HasBuiltinKillServerGuard` boundary versions and `VersionOfBinary`
-- [ ] A-009 R2: Unit tests in `app/backend/cmd/xk/agent_setup_test.go` and `browser_shim_test.go` cover guarded-tmux absent shim, guarded-tmux redundant shim removal (`--yes`, interactive decline, `--dry-run`), foreign/symlink preservation, and stock-tmux install
-- [ ] A-010 R3: Unit tests in `app/backend/cmd/xk/shell_init_test.go` cover `shimPathReassert` omission when `tmux` shim is absent, emission when present, and eval-time gating on `shims/tmux`
-- [ ] A-011 R4: Unit tests in `app/backend/cmd/xk/doctor_test.go` cover built-in absent-shim, built-in redundant-shim, and all pre-existing stock-tmux shim states
+- [x] A-008 R1: Unit tests in `app/backend/internal/tmux/version_test.go` cover `HasBuiltinKillServerGuard` boundary versions and `VersionOfBinary`
+- [x] A-009 R2: Unit tests in `app/backend/cmd/xk/agent_setup_test.go` and `browser_shim_test.go` cover guarded-tmux absent shim, guarded-tmux redundant shim removal (`--yes`, interactive decline, `--dry-run`), foreign/symlink preservation, and stock-tmux install
+- [x] A-010 R3: Unit tests in `app/backend/cmd/xk/shell_init_test.go` cover `shimPathReassert` omission when `tmux` shim is absent, emission when present, and eval-time gating on `shims/tmux`
+- [x] A-011 R4: Unit tests in `app/backend/cmd/xk/doctor_test.go` cover built-in absent-shim, built-in redundant-shim, and all pre-existing stock-tmux shim states
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: A symlink or non-HexoKit file at `~/.local/share/rk/shims/tmux` is never deleted by `xk agent setup` even when `tmux >= 3.8a-hk4`
-- [ ] A-013 R4: An unreadable file at `~/.local/share/rk/shims/tmux` still fails `xk doctor` even when `tmux >= 3.8a-hk4`
+- [x] A-012 R2: A symlink or non-HexoKit file at `~/.local/share/rk/shims/tmux` is never deleted by `xk agent setup` even when `tmux >= 3.8a-hk4`
+- [x] A-013 R4: An unreadable file at `~/.local/share/rk/shims/tmux` still fails `xk doctor` even when `tmux >= 3.8a-hk4`
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New code follows naming, test-seam, and error-handling conventions of `internal/tmux` and `cmd/xk`
-- [ ] A-015 No unnecessary duplication: Existing `readShimEntry`, `hasShimOwnership`, `findRealTmux`, and `ParseVersion` helpers are reused
-- [ ] A-016 Process execution safety: Every new subprocess call uses `exec.CommandContext` with explicit argv slices and caller-owned timeout (no shell strings)
-- [ ] A-017 Go lint clean: `just lint` passes with zero warnings or errors
+- [x] A-014 Pattern consistency: New code follows naming, test-seam, and error-handling conventions of `internal/tmux` and `cmd/xk`
+- [x] A-015 No unnecessary duplication: Existing `readShimEntry`, `hasShimOwnership`, `findRealTmux`, and `ParseVersion` helpers are reused
+- [x] A-016 Process execution safety: Every new subprocess call uses `exec.CommandContext` with explicit argv slices and caller-owned timeout (no shell strings)
+- [x] A-017 Go lint clean: `just lint` passes with zero warnings or errors
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds built-in guard retirement while deliberately retaining the legacy `tmux` shim, `xk mux guard`, hidden `xk tmux-guard`, and conditional `shimPathReassert` for stock-`tmux` hosts and pre-existing shims.
 
 ## Assumptions
 

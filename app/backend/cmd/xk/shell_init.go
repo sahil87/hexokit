@@ -19,18 +19,18 @@ import (
 // subcommand is reached the regular way via `hexokit <subcommand>` (or the
 // `rk`/`xk`/`run-kit` invocation names). Besides completion, the zsh/bash
 // output carries only shimPathReassert.
-func shellInitBanner(shell string) string {
+func shellInitBanner(shell string, includeReassert bool) string {
 	installRC := "~/.zshrc"
 	if shell == "bash" {
 		installRC = "~/.bashrc"
 	}
 	reassert := ""
-	if emitsShimPathReassert(shell) {
+	if includeReassert {
 		reassert = `
 #
 # It also re-asserts the HexoKit tmux guard shim (~/.local/share/rk/shims) at the
-# front of PATH when that directory exists, so a PATH prepend that ran earlier
-# in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
+# front of PATH when ~/.local/share/rk/shims/tmux exists, so a PATH prepend that
+# ran earlier in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
 	}
 	return fmt.Sprintf(`# hexokit(1) %[1]s completion
 # Install:
@@ -235,7 +235,8 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	}
 
 	out := cmd.OutOrStdout()
-	if _, err := io.WriteString(out, shellInitBanner(shell)); err != nil {
+	includeReassert := emitsShimPathReassert(shell)
+	if _, err := io.WriteString(out, shellInitBanner(shell, includeReassert)); err != nil {
 		return fmt.Errorf("xk shell-init: write banner: %w", err)
 	}
 
@@ -282,7 +283,7 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("xk shell-init: powershell completion: %w", err)
 		}
 	}
-	if emitsShimPathReassert(shell) {
+	if includeReassert {
 		if _, err := io.WriteString(out, shimPathReassert); err != nil {
 			return fmt.Errorf("xk shell-init: write tmux guard PATH re-assert: %w", err)
 		}

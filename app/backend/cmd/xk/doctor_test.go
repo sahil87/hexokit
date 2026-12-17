@@ -321,6 +321,42 @@ func TestTmuxGuardShimCheckBuiltinGuard(t *testing.T) {
 		}
 	})
 
+	t.Run("redundant marker-less tmux-guard regular shim with guarded real tmux", func(t *testing.T) {
+		home := t.TempDir()
+		shim := tmuxShimPath(home)
+		writeStub(t, filepath.Dir(shim), "tmux", "#!/bin/sh\nexec /opt/homebrew/bin/rk tmux-guard \"$@\"\n", 0o755)
+		guardedDir := t.TempDir()
+		writeStub(t, guardedDir, "tmux", "#!/bin/sh\necho 'tmux 3.8a-hk5'\n", 0o755)
+		pathEnv := filepath.Dir(shim) + string(os.PathListSeparator) + guardedDir
+		c := tmuxGuardShimCheck(home, pathEnv, func(string) (string, error) { return shim, nil })
+		if !c.OK {
+			t.Fatalf("redundant tmux-guard shim on guarded tmux must be OK, got %+v", c)
+		}
+		wantNote := "built-in (3.8a-hk5); redundant shim still at " + shim + " (run 'xk agent setup' to remove)"
+		if c.Note != wantNote {
+			t.Errorf("Note = %q, want %q", c.Note, wantNote)
+		}
+	})
+
+	t.Run("symlink to tmux-guard file is treated as non-HexoKit even with guarded tmux", func(t *testing.T) {
+		home := t.TempDir()
+		shim := tmuxShimPath(home)
+		if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target := writeStub(t, home, "custom-tmux", "#!/bin/sh\nexec /opt/homebrew/bin/rk tmux-guard \"$@\"\n", 0o755)
+		if err := os.Symlink(target, shim); err != nil {
+			t.Fatal(err)
+		}
+		guardedDir := t.TempDir()
+		writeStub(t, guardedDir, "tmux", "#!/bin/sh\necho 'tmux 3.8a-hk5'\n", 0o755)
+		pathEnv := filepath.Dir(shim) + string(os.PathListSeparator) + guardedDir
+		c := tmuxGuardShimCheck(home, pathEnv, func(string) (string, error) { return shim, nil })
+		if !c.OK || !strings.Contains(c.Note, "non-HexoKit file") {
+			t.Errorf("symlink must read as non-HexoKit file, got %+v", c)
+		}
+	})
+
 	t.Run("unreadable file at shim path still fails even with guarded tmux", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("running as root — file permissions do not restrict reads")

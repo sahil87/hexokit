@@ -124,28 +124,29 @@ func defaultProbeRealTmuxVersion(home string) (tmux.Version, bool) {
 	return tmux.VersionOfBinary(ctx, realBin)
 }
 
+type managedShim struct {
+	name, label, marker, script string
+}
+
 func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent, goos string) error {
-	var shims []struct{ name, label, marker, script string }
+	var shims []managedShim
+	retired := false
 	if !uninstall {
 		if ver, ok := probeRealTmuxVersionFn(home); ok && ver.HasBuiltinKillServerGuard() {
 			if err := retireRedundantTmuxShim(sink, reader, tmuxShimPath(home), ver.Raw, cons); err != nil {
 				return err
 			}
-		} else {
-			shims = append(shims, struct{ name, label, marker, script string }{
-				"tmux", "tmux guard", tmuxShimMarker, tmuxShimScript(rkPath),
-			})
+			retired = true
 		}
-	} else {
-		shims = append(shims, struct{ name, label, marker, script string }{
-			"tmux", "tmux guard", tmuxShimMarker, tmuxShimScript(rkPath),
-		})
 	}
-	shims = append(shims, struct{ name, label, marker, script string }{
+	if !retired {
+		shims = append(shims, managedShim{"tmux", "tmux guard", tmuxShimMarker, tmuxShimScript(rkPath)})
+	}
+	shims = append(shims, managedShim{
 		browserShimName, "browser opener", browserMarker, browserShimScript(rkPath, browserMarker, goos == "darwin"),
 	})
 	if goos == "linux" || uninstall {
-		shims = append(shims, struct{ name, label, marker, script string }{
+		shims = append(shims, managedShim{
 			xdgOpenName, "browser opener", xdgOpenMarker, browserShimScript(rkPath, xdgOpenMarker, false),
 		})
 	}

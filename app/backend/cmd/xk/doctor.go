@@ -1104,15 +1104,18 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 		check.Note = "not installed (optional — install with `xk agent setup`)"
 		return check
 	}
+	isOwnedRegular := shimInfo.Mode().IsRegular() && (hasShimOwnership(content, tmuxShimMarker) || strings.Contains(content, "tmux-guard"))
+	if isOwnedRegular {
+		if realBin, err := findRealTmux(pathEnv, rkShimsDir(home)); err == nil {
+			if v, ok := doctorTmuxBinaryVersionFn(realBin); ok && v.HasBuiltinKillServerGuard() {
+				check.Note = fmt.Sprintf("built-in (%s); redundant shim still at %s (run 'xk agent setup' to remove)", v.Raw, shimPath)
+				return check
+			}
+		}
+	}
 	if !hasShimOwnership(content, tmuxShimMarker) {
 		check.Note = fmt.Sprintf("not installed (a non-HexoKit file occupies %s — HexoKit only recognizes shims it owns)", shimPath)
 		return check
-	}
-	if realBin, err := findRealTmux(pathEnv, rkShimsDir(home)); err == nil {
-		if v, ok := doctorTmuxBinaryVersionFn(realBin); ok && v.HasBuiltinKillServerGuard() {
-			check.Note = fmt.Sprintf("built-in (%s); redundant shim still at %s (run 'xk agent setup' to remove)", v.Raw, shimPath)
-			return check
-		}
 	}
 	// The shim is only as alive as the rk binary its exec line names: verify
 	// the embedded target is still a regular executable file before vouching
