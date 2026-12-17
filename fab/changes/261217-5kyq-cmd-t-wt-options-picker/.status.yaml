@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-17T18:47:17Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-17T18:49:29Z", first_started_at: "2026-12-17T18:47:17Z", active_s: 91}
     apply: {started_at: "2026-12-17T19:26:51Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T19:32:45Z", first_started_at: "2026-12-17T18:49:29Z", active_s: 2040}
     review: {started_at: "2026-12-17T19:32:45Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T19:37:09Z", first_started_at: "2026-12-17T19:17:35Z", active_s: 820}
-    hydrate: {started_at: "2026-12-17T19:37:09Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T19:37:09Z"}
+    hydrate: {started_at: "2026-12-17T19:37:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T19:41:30Z", first_started_at: "2026-12-17T19:37:09Z", active_s: 261}
+    ship: {started_at: "2026-12-17T19:41:30Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T19:41:30Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 7068
-    deleted: 109
-    net: 6959
+    added: 7320
+    deleted: 105
+    net: 7215
     excluding:
-        added: 4195
-        deleted: 109
-        net: 4086
+        added: 4419
+        deleted: 105
+        net: 4314
     tests:
-        added: 1241
+        added: 1262
         deleted: 6
-        net: 1235
-    computed_at: "2026-12-17T19:32:45Z"
-    computed_at_stage: apply
+        net: 1256
+    computed_at: "2026-12-17T19:41:30Z"
+    computed_at_stage: hydrate
+summary: Added W1 Column-2 worktree options pill and 4-tab popover to Cmd+T/Cmd+D launcher with /api/git/wt-targets and riff/fork worktree extensions
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T19:37:09Z
+last_updated: 2026-12-17T19:41:30Z
