@@ -19,6 +19,7 @@ import {
   useUpdateNotification,
 } from "@/contexts/session-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 import { useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -742,7 +743,7 @@ export function StatusBar({
     chordHintFor(actionId, keybindings, keybindingHost.platform);
 
   const version = daemonVersion ? displayVersion(daemonVersion) : null;
-  const hostName = instanceName ?? metrics?.hostname ?? null;
+  const hostName = instanceName ?? (metrics?.hostname ? shortHostLabel(metrics.hostname) : null);
   // Right-cluster identity fragments are click-to-copy of their displayed
   // strings. They carry no 3-char label, so the fragment's own text swaps to
   // `copied ✓` during the feedback window (live metrics and the connection

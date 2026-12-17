@@ -179,12 +179,25 @@ function slugifyHostLabel(raw: string): string {
   return collapsed.slice(0, HOSTS_YAML_MAX_NAME_LENGTH).replace(/-+$/, "");
 }
 
+const IPV4_LITERAL = /^\d+(?:\.\d+){3}$/;
+
+/**
+ * Derive a short default display label from a raw OS/DNS hostname by taking
+ * the substring before the first dot (e.g.
+ * `"dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"` -> `"dev-ws-sahil-04"`).
+ * Leaves IPv4 literals and leading-dot strings intact.
+ */
+export function shortHostLabel(hostname: string): string {
+  const trimmed = hostname.trim();
+  if (trimmed === "" || IPV4_LITERAL.test(trimmed)) return trimmed;
+  const dot = trimmed.indexOf(".");
+  return dot > 0 ? trimmed.slice(0, dot) : trimmed;
+}
+
 function originFallbackLabel(fallbackOrigin: string): string {
   try {
     const hostname = new URL(fallbackOrigin).hostname.replace(/^\[|\]$/g, "");
-    const isIPv4 = /^\d+(?:\.\d+){3}$/.test(hostname);
-    const label = !isIPv4 && hostname.includes(".") ? hostname.split(".")[0] : hostname;
-    return slugifyHostLabel(label);
+    return slugifyHostLabel(shortHostLabel(hostname));
   } catch {
     return "";
   }

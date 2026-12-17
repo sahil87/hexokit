@@ -5,6 +5,7 @@ import { controlClass } from "@/components/control";
 import { HostFormDialog, INVALID_HOST_URL_MESSAGE, reduceOrigin } from "@/components/host-form-dialog";
 import { useToast } from "@/components/toast";
 import { useOptionalInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 import {
   canConfirmedRemoveShellHost,
   canRemoveShellHost,
@@ -134,7 +135,7 @@ export function useHostEditRemove({
           const prevInstanceName = instanceNameCtx.instanceName ?? "";
           if (name !== prevInstanceName) {
             instanceNameCtx.setInstanceName(name === "" ? null : name);
-            const nextLabel = name || instanceNameCtx.hostname || live.name;
+            const nextLabel = name || shortHostLabel(instanceNameCtx.hostname) || live.name;
             if (nextLabel !== live.name) {
               setServers((prev) =>
                 prev
@@ -204,7 +205,8 @@ export function HostEditRemoveDialogs({ flow }: { flow: HostEditRemoveFlow }) {
   const isSelf = flow.editTarget?.active === true;
   const selfInitialName =
     isSelf && instanceNameCtx ? (instanceNameCtx.instanceName ?? "") : (flow.editTarget?.name ?? "");
-  const selfPlaceholder = isSelf && instanceNameCtx ? (instanceNameCtx.hostname || flow.editTarget?.name) : undefined;
+  const selfPlaceholder =
+    isSelf && instanceNameCtx ? (shortHostLabel(instanceNameCtx.hostname) || flow.editTarget?.name) : undefined;
   return (
     <>
       {flow.confirmTarget !== null && (

@@ -244,6 +244,67 @@ func TestWhoamiLocalOnlyAndOfflineDegrade(t *testing.T) {
 			t.Errorf("unexpected offline result: %+v", env.Result)
 		}
 	})
+
+	t.Run("dotted FQDN defaults Name to short label while keeping raw Hostname", func(t *testing.T) {
+		const fqdn = "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"
+		stubWhoamiServer(t,
+			map[string]any{"status": "ok", "hostname": fqdn},
+			tailnet.Status{State: tailnet.StateOff},
+		)
+
+		_, stderr, err := execWhoami(t)
+		if err != nil {
+			t.Fatalf("whoami err = %v", err)
+		}
+		if !strings.Contains(stderr, "Name:          dev-ws-sahil-04\n") {
+			t.Errorf("expected short Name in stderr, got %q", stderr)
+		}
+
+		jOut, _, err := execWhoami(t, "--json")
+		if err != nil {
+			t.Fatalf("whoami --json err = %v", err)
+		}
+		var env struct {
+			OK     bool       `json:"ok"`
+			Result whoamiInfo `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(jOut), &env); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if env.Result.Name != "dev-ws-sahil-04" || env.Result.Hostname != fqdn {
+			t.Errorf("got Name=%q Hostname=%q, want dev-ws-sahil-04 / %q", env.Result.Name, env.Result.Hostname, fqdn)
+		}
+	})
+
+	t.Run("daemon unreachable with dotted FQDN defaults Name to short label", func(t *testing.T) {
+		const fqdn = "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"
+		origOrigin := whoamiOriginFn
+		origHost := whoamiOSHostnameFn
+		origSettings := whoamiSettingsLoadFn
+		whoamiOriginFn = func(context.Context) string { return "http://127.0.0.1:1" }
+		whoamiOSHostnameFn = func() (string, error) { return fqdn, nil }
+		whoamiSettingsLoadFn = func() settings.Settings { return settings.Settings{} }
+		t.Cleanup(func() {
+			whoamiOriginFn = origOrigin
+			whoamiOSHostnameFn = origHost
+			whoamiSettingsLoadFn = origSettings
+		})
+
+		jOut, _, err := execWhoami(t, "--json")
+		if err != nil {
+			t.Fatalf("offline whoami --json err = %v", err)
+		}
+		var env struct {
+			OK     bool       `json:"ok"`
+			Result whoamiInfo `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(jOut), &env); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if env.Result.Name != "dev-ws-sahil-04" || env.Result.Hostname != fqdn {
+			t.Errorf("got Name=%q Hostname=%q, want dev-ws-sahil-04 / %q", env.Result.Name, env.Result.Hostname, fqdn)
+		}
+	})
 }
 
 func TestWhoamiTransportParseAndUsageError(t *testing.T) {

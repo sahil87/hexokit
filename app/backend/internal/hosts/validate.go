@@ -140,17 +140,29 @@ func ValidateOrigin(raw string) string {
 	return ""
 }
 
+// ShortHostLabel derives a short default display label from a raw OS/DNS
+// hostname by taking the substring before the first dot (e.g.
+// "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal" -> "dev-ws-sahil-04").
+// IP literals (e.g. "10.0.0.1") and leading-dot strings (e.g. ".local") are
+// returned unchanged after trimming whitespace.
+func ShortHostLabel(host string) string {
+	trimmed := strings.TrimSpace(host)
+	if trimmed == "" || net.ParseIP(trimmed) != nil {
+		return trimmed
+	}
+	if dot := strings.IndexByte(trimmed, '.'); dot > 0 {
+		return trimmed[:dot]
+	}
+	return trimmed
+}
+
 // DeriveName produces a valid host name from a peer's /api/health payload,
 // preferring instanceName over the short hostname (first DNS label). Returns an
 // error pointing to --name if no valid name can be derived.
 func DeriveName(health HealthInfo) (string, error) {
 	candidate := strings.TrimSpace(health.InstanceName)
 	if candidate == "" {
-		h := strings.TrimSpace(health.Hostname)
-		if dot := strings.IndexByte(h, '.'); dot >= 0 {
-			h = h[:dot]
-		}
-		candidate = h
+		candidate = ShortHostLabel(health.Hostname)
 	}
 	sanitized := sanitizeHostName(candidate)
 	if msg := ValidateName(sanitized); msg != "" {

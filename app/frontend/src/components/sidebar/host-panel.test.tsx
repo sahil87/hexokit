@@ -213,4 +213,13 @@ describe("HostPanel instance display name (260723-o7q8)", () => {
     renderPanel({ server: snapshot("mac-mini"), host: null });
     expect(screen.getByText("mac-mini")).toBeInTheDocument();
   });
+
+  it("shortens a dotted FQDN metrics hostname to the label before the first dot", () => {
+    renderPanel({
+      server: snapshot("dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"),
+      host: null,
+    });
+    expect(screen.getByText("dev-ws-sahil-04")).toBeInTheDocument();
+    expect(screen.queryByText(/asia-south1-a/)).not.toBeInTheDocument();
+  });
 });

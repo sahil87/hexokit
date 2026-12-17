@@ -22,6 +22,7 @@ import {
   textSettingInputClass,
 } from "@/components/text-setting-core";
 import { hostColorOutline, normalizeHostHex, resolveHostColor } from "@/lib/host-colors";
+import { shortHostLabel } from "@/lib/host-label";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 import { useTheme } from "@/contexts/theme-context";
 import { deriveUIColors } from "@/themes";
@@ -221,7 +222,9 @@ function AddHostForm({
   }, [urlDraft, useShellHosts]);
 
   const probedName =
-    probe.kind === "ok" ? probe.health.instanceName || probe.health.hostname : "";
+    probe.kind === "ok"
+      ? probe.health.instanceName || shortHostLabel(probe.health.hostname)
+      : "";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

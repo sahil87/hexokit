@@ -478,6 +478,21 @@ describe("StatusBar (260814-ldbs)", () => {
     expect(screen.getByTestId("status-bar-window")).toBeInTheDocument();
   });
 
+  it("shortens a dotted FQDN metrics hostname in the host cluster when instanceName is unset", () => {
+    mockMetrics = makeMetrics({ hostname: "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal" });
+    render(
+      <ChromeProvider>
+        <InstanceNameValueProvider
+          value={{ hostname: "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal", instanceName: null, displayName: "dev-ws-sahil-04", setInstanceName: vi.fn() }}
+        >
+          <StatusBar window={null} isConnected={true} />
+        </InstanceNameValueProvider>
+      </ChromeProvider>,
+    );
+    expect(within(hostCluster()).getByText("dev-ws-sahil-04")).toBeInTheDocument();
+    expect(within(hostCluster()).queryByText(/asia-south1-a/)).not.toBeInTheDocument();
+  });
+
   describe("measured priority fold", () => {
     it("the hidden probe carries no accessible identity — every labelled control resolves exactly once", () => {
       // aria-hidden + inert on the probe container do NOT hide raw attributes

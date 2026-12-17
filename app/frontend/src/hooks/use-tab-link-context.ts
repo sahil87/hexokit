@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useOptionalInstanceName } from "@/contexts/instance-name-context";
 import { useTailscale } from "@/contexts/session-context";
+import { shortHostLabel } from "@/lib/host-label";
 import { normalizeTabOrigin } from "@/lib/tab-ref";
 
 export interface TabLinkContextValue {
@@ -28,7 +29,7 @@ export function useTabLinkContext(): TabLinkContextValue {
   const canonicalUrl = rawCanonical ? normalizeTabOrigin(rawCanonical) : null;
 
   const windowOrigin = typeof window !== "undefined" ? window.location.origin : "";
-  const shortHostName = (instance?.instanceName || instance?.hostname || "").trim();
+  const shortHostName = (instance?.instanceName || shortHostLabel(instance?.hostname ?? "")).trim();
 
   return useMemo(
     () => ({ canonicalUrl, windowOrigin, shortHostName }),

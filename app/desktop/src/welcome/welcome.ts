@@ -33,6 +33,14 @@
 
 const LOCAL_STATUS_POLL_MS = 3000;
 
+/** Mirrors `shortHostLabel` in `../hosts-yaml.ts` (welcome.ts is import-free). */
+function shortHostLabel(hostname: string): string {
+  const trimmed = hostname.trim();
+  if (trimmed === "" || /^\d+(?:\.\d+){3}$/.test(trimmed)) return trimmed;
+  const dot = trimmed.indexOf(".");
+  return dot > 0 ? trimmed.slice(0, dot) : trimmed;
+}
+
 interface WelcomeBridge {
   testHost(url: string): Promise<unknown>;
   addHost(name: string, url: string, canonicalUrl?: string): Promise<unknown>;
@@ -995,8 +1003,8 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
       return;
     }
 
-    // A blank Name falls back to the ping's instanceName or hostname (store
-    // falls back to the origin when both are empty).
+    // A blank Name falls back to the ping's instanceName or short hostname
+    // (store falls back to the origin when both are empty).
     setBusy("Connecting…");
     const pingInstanceName =
       "instanceName" in ping && typeof ping.instanceName === "string" ? ping.instanceName : "";
@@ -1005,7 +1013,7 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
         ? ping.canonicalUrl
         : undefined;
     const added = await bridge.addHost(
-      els.nameInput.value.trim() || pingInstanceName || ping.hostname,
+      els.nameInput.value.trim() || pingInstanceName || shortHostLabel(ping.hostname),
       ping.origin,
       pingCanonicalUrl,
     );

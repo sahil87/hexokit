@@ -1,0 +1,3 @@
+# xk whoami defaults Name to the short label before the first dot while keeping raw Hostname.
+xk whoami
+xk whoami --json

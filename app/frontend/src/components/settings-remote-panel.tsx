@@ -24,6 +24,7 @@ import {
 import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
 import { useOptionalInstanceAccent } from "@/contexts/instance-accent-context";
 import { useOptionalInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 import { useHostsGen, useTailscale } from "@/contexts/session-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
@@ -108,8 +109,8 @@ export function SettingsRemotePanel({
     effectiveAddress.tab === SETTINGS_PLACES.addHost.tab &&
     effectiveAddress.section === SETTINGS_PLACES.addHost.section &&
     effectiveAddress.item === SETTINGS_PLACES.addHost.item;
-  const effectiveDisplayName = instanceNameCtx?.displayName || hostName;
-  const effectiveHostname = instanceNameCtx?.hostname || hostName;
+  const effectiveDisplayName = instanceNameCtx?.displayName || shortHostLabel(hostName);
+  const effectiveHostname = shortHostLabel(instanceNameCtx?.hostname || hostName);
   const regInstanceName = registry.settingValue("instance_name");
   const effectiveInstanceName =
     instanceNameCtx !== null

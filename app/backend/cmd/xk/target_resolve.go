@@ -135,11 +135,7 @@ func (id localHostIdentity) matchesName(name string) bool {
 }
 
 func shortHostLabel(host string) string {
-	host = strings.TrimSpace(host)
-	if dot := strings.IndexByte(host, '.'); dot >= 0 {
-		return host[:dot]
-	}
-	return host
+	return hosts.ShortHostLabel(host)
 }
 
 type resolvedCLITarget struct {

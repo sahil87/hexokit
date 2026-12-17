@@ -52,6 +52,33 @@ describe("InstanceNameProvider", () => {
     expect(screen.getByTestId("display").textContent).toBe("mac-mini");
   });
 
+  it("displayName strips FQDN domain suffix while keeping raw hostname intact", async () => {
+    vi.mocked(getHealth).mockResolvedValue({
+      status: "ok",
+      hostname: "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal",
+    });
+    renderProvider();
+    await waitFor(() =>
+      expect(screen.getByTestId("hostname").textContent).toBe(
+        "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal",
+      ),
+    );
+    expect(screen.getByTestId("display").textContent).toBe("dev-ws-sahil-04");
+  });
+
+  it("displayName preserves explicit instanceName verbatim even when it contains dots", async () => {
+    vi.mocked(getHealth).mockResolvedValue({
+      status: "ok",
+      hostname: "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal",
+      instanceName: "My Box 2.0",
+    });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("display").textContent).toBe("My Box 2.0"));
+    expect(screen.getByTestId("hostname").textContent).toBe(
+      "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal",
+    );
+  });
+
   it("displayName prefers the instanceName override from health", async () => {
     vi.mocked(getHealth).mockResolvedValue({
       status: "ok",

@@ -148,7 +148,7 @@ func gatherWhoami(ctx context.Context) whoamiInfo {
 		Transport: transportLocalOnly,
 	}
 	if info.Name == "" {
-		info.Name = info.Hostname
+		info.Name = shortHostLabel(info.Hostname)
 	}
 
 	var health whoamiHealthPayload
@@ -169,7 +169,7 @@ func gatherWhoami(ctx context.Context) whoamiInfo {
 		if health.InstanceName != "" {
 			info.Name = health.InstanceName
 		} else if info.Hostname != "" {
-			info.Name = info.Hostname
+			info.Name = shortHostLabel(info.Hostname)
 		}
 	}
 
