@@ -501,6 +501,27 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     await waitFor(() => expect(screen.getByTestId("other-host-row-box2")).toBeInTheDocument());
   });
 
+  it("derives short label before first dot in + Add host placeholder and probe preview when peer has no instanceName", async () => {
+    vi.mocked(probeRemoteHealth).mockResolvedValueOnce({
+      status: "ok",
+      hostname: "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal",
+      os: "linux",
+      version: "4.0.2",
+    });
+
+    renderPanel({ surface: "browser", tailscale: makeStatus() });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-dev-ws-sahil-04.bat-ordinal.ts.net" },
+    });
+
+    const preview = await screen.findByTestId("add-host-probe-preview");
+    expect(preview).toHaveTextContent("dev-ws-sahil-04");
+    expect(preview).not.toHaveTextContent("asia-south1-a");
+    expect(preview).toHaveTextContent("linux · 4.0.2");
+    expect(screen.getByLabelText("Name (optional)")).toHaveAttribute("placeholder", "dev-ws-sahil-04");
+  });
+
   it("shows unreachable fallback in + Add host and surfaces save error inline", async () => {
     vi.mocked(probeRemoteHealth).mockRejectedValue(new Error("connect ECONNREFUSED"));
     vi.mocked(addHost).mockRejectedValueOnce(new Error("provide a name to add while offline"));
@@ -1405,6 +1426,39 @@ describe("SettingsRemotePanel — Self row, section order, inline swatch picker,
     const sshInput = within(thisHost).getByLabelText("SSH host");
     const allAnchorEls = Array.from(thisHost.querySelectorAll("[data-settings-anchor], .settings-scope-row"));
     expect(allAnchorEls[allAnchorEls.length - 1]).toContainElement(sshInput);
+  });
+
+  it("renders short default label on self row, This host heading, and self Edit placeholder while preserving rawHostname when instanceName is unset", () => {
+    const fqdn = "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal";
+    renderPanel({
+      surface: "browser",
+      hostName: fqdn,
+      instanceName: {
+        hostname: fqdn,
+        instanceName: null,
+        displayName: "dev-ws-sahil-04",
+        setInstanceName: vi.fn(),
+      },
+    });
+
+    const panel = screen.getByTestId("settings-remote-panel");
+    const sections = within(panel).getAllByRole("region");
+    expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Hosts",
+      "This host (dev-ws-sahil-04)",
+      "Connections",
+    ]);
+
+    const selfRow = screen.getByTestId("self-host-row");
+    expect(within(selfRow).getByText("dev-ws-sahil-04")).toBeInTheDocument();
+    expect(within(selfRow).queryByText(fqdn)).not.toBeInTheDocument();
+
+    const thisHost = sections[1];
+    expect(within(thisHost).getByText(fqdn)).toBeInTheDocument();
+
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const editDialog = screen.getByRole("dialog", { name: "Edit host" });
+    expect(within(editDialog).getByLabelText("Name")).toHaveAttribute("placeholder", "dev-ws-sahil-04");
   });
 
   it("includes self row in shell and browser, supports inline HostSwatchPopover, self Edit, and non-self Edit URL", async () => {

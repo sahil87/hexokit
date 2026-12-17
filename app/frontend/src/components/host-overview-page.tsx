@@ -23,6 +23,7 @@ import { useWorkspaceColors } from "@/hooks/use-workspace-colors";
 import { useToast } from "@/components/toast";
 import { useHostMetrics, useHostServices, useSessionContext } from "@/contexts/session-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { useServerDialogs } from "@/contexts/server-dialogs-context";
 import { useTheme } from "@/contexts/theme-context";
@@ -721,7 +722,7 @@ export function HostOverviewPage() {
               <SystemCard />
               {hostMetrics && (
                 <div className="text-xs text-text-secondary font-mono truncate mb-2">
-                  {instanceName ?? hostMetrics.hostname}
+                  {instanceName ?? shortHostLabel(hostMetrics.hostname)}
                 </div>
               )}
               {hostMetrics ? (

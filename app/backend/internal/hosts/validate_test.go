@@ -171,6 +171,26 @@ func TestValidateName(t *testing.T) {
 	}
 }
 
+func TestShortHostLabel(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal", "dev-ws-sahil-04"},
+		{"MacBook-Pro.local", "MacBook-Pro"},
+		{"  loom2  ", "loom2"},
+		{"10.0.0.1", "10.0.0.1"},
+		{"::1", "::1"},
+		{".local", ".local"},
+		{"   ", ""},
+	}
+	for _, tc := range cases {
+		if got := ShortHostLabel(tc.in); got != tc.want {
+			t.Errorf("ShortHostLabel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestDeriveName(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -179,6 +199,7 @@ func TestDeriveName(t *testing.T) {
 	}{
 		{"prefers instanceName", HealthInfo{InstanceName: "Loom 2", Hostname: "ignored.local"}, "loom-2"},
 		{"uses short hostname", HealthInfo{Hostname: "hk-loom2.tail1234.ts.net"}, "hk-loom2"},
+		{"preserves IPv4 hostname instead of truncating to first octet", HealthInfo{Hostname: "10.0.0.1"}, "10-0-0-1"},
 		{"strips dots and punctuation", HealthInfo{InstanceName: "My.Box/1!"}, "my-box-1"},
 		{"strips leading/trailing dashes", HealthInfo{InstanceName: "--box--"}, "box"},
 		{"preserves underscores", HealthInfo{InstanceName: "dev_box"}, "dev_box"},

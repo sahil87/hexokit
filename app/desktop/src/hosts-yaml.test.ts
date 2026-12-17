@@ -13,6 +13,7 @@ import {
   sanitizeYamlHostName,
   saveHostsYaml,
   serializeHostsYaml,
+  shortHostLabel,
   validateStrictOrigin,
   validateYamlHostName,
 } from "./hosts-yaml";
@@ -119,6 +120,18 @@ test("validateYamlHostName enforces length and identifier characters", () => {
   ]) {
     assert.notEqual(validateYamlHostName(bad), "", bad);
   }
+});
+
+test("shortHostLabel strips FQDN suffixes while preserving IPv4, leading-dot, and plain labels", () => {
+  assert.equal(
+    shortHostLabel("dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"),
+    "dev-ws-sahil-04",
+  );
+  assert.equal(shortHostLabel("MacBook-Pro.local"), "MacBook-Pro");
+  assert.equal(shortHostLabel("  loom2  "), "loom2");
+  assert.equal(shortHostLabel("10.0.0.1"), "10.0.0.1");
+  assert.equal(shortHostLabel(".local"), ".local");
+  assert.equal(shortHostLabel("   "), "");
 });
 
 test("sanitizeYamlHostName slugifies, falls back to origin hostname, and resolves collisions", () => {

@@ -8,6 +8,7 @@ import { HOST_SWATCH_POPOVER_WIDTH } from "@/components/host-swatch-popover";
 import { useHostMetrics, useMetrics } from "@/contexts/session-context";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 
 export function HostPanel() {
   // Server-scoped metrics win when present; fall back to the host-global
@@ -61,7 +62,7 @@ export function HostPanel() {
   // predated the /ws/state socket.
   const hostnameHeader = metrics ? (
     <span className="truncate font-mono text-text-primary">
-      {instanceName ?? metrics.hostname}
+      {instanceName ?? shortHostLabel(metrics.hostname)}
     </span>
   ) : null;
 

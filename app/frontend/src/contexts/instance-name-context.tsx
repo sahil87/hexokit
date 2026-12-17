@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/components/toast";
 import { getHealth, setInstanceName as setInstanceNameApi } from "@/api/client";
+import { shortHostLabel } from "@/lib/host-label";
 
 /**
  * Instance display name (260723-o7q8) — root-mounted provider owning the
@@ -22,7 +23,7 @@ export type InstanceName = {
   /** The explicit display-name override, or null when unset. */
   instanceName: string | null;
   /** What display surfaces should render: the override when set, else the
-   *  real hostname. */
+   *  short label derived from the real hostname (substring before first dot). */
   displayName: string;
   /** Optional canonical HTTPS URL reported by GET /api/health (tsnet ready URL
    *  or active host tailscale serve URL), or null when unavailable. */
@@ -70,7 +71,7 @@ export function InstanceNameProvider({ children }: { children: React.ReactNode }
     () => ({
       hostname,
       instanceName,
-      displayName: instanceName ?? hostname,
+      displayName: instanceName ?? shortHostLabel(hostname),
       canonicalUrl,
       setInstanceName,
     }),

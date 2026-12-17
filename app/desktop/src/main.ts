@@ -157,7 +157,7 @@ import {
   setHostUrl,
   syncHostsWithYaml,
 } from "./hosts";
-import { normalizeStrictOrigin, resolveHostsYamlPath } from "./hosts-yaml";
+import { normalizeStrictOrigin, resolveHostsYamlPath, shortHostLabel } from "./hosts-yaml";
 import {
   activateView,
   activeHostForWindow,
@@ -2439,9 +2439,10 @@ async function startAndConnectLocal(
     let canonicalUrl: string | undefined;
     let accentColor: string | undefined;
     if (status.state === "running") {
-      hostname = status.hostname;
+      hostname = shortHostLabel(status.hostname);
       const health = await pingServer(status.origin);
       if (health.ok) {
+        hostname = health.instanceName || shortHostLabel(health.hostname) || hostname;
         canonicalUrl = health.canonicalUrl;
         accentColor = health.instanceColor;
       }
@@ -2454,7 +2455,7 @@ async function startAndConnectLocal(
         if (alreadyRunning) return showWedgedDaemonDialog(win, status.origin);
         return ping;
       }
-      hostname = ping.hostname;
+      hostname = ping.instanceName || shortHostLabel(ping.hostname);
       canonicalUrl = ping.canonicalUrl;
       accentColor = ping.instanceColor;
     }
@@ -2488,7 +2489,7 @@ async function restartAndConnectLocal(
     return connectLocalHost(
       win,
       probe.status.origin,
-      ping.hostname,
+      ping.instanceName || shortHostLabel(ping.hostname),
       ping.canonicalUrl,
       ping.instanceColor,
     );
@@ -3201,7 +3202,7 @@ function registerIpcHandlers(): void {
     if (postMatch) return { ok: false, error: duplicateIdentityError(postMatch) };
     const added = addHost(
       userDataDir(),
-      parsed.name.trim() || ping.instanceName || ping.hostname,
+      parsed.name.trim() || ping.instanceName || shortHostLabel(ping.hostname),
       normalized.origin,
       {
         canonicalUrl: ping.canonicalUrl,
@@ -3489,7 +3490,7 @@ function registerIpcHandlers(): void {
       if (postMatch) return { ok: false, error: duplicateIdentityError(postMatch) };
 
       const displayName =
-        parsed.name || ping.instanceName || ping.hostname || normalized.origin;
+        parsed.name || ping.instanceName || shortHostLabel(ping.hostname) || normalized.origin;
       const added = addHost(userDataDir(), displayName, normalized.origin, {
         canonicalUrl: ping.canonicalUrl,
         accentColor: ping.instanceColor,
@@ -3644,7 +3645,7 @@ function registerIpcHandlers(): void {
       }
       let currentName = host.name;
       const reportedName =
-        ping.instanceName ?? (host.name === host.url ? ping.hostname : undefined);
+        ping.instanceName ?? (host.name === host.url ? shortHostLabel(ping.hostname) : undefined);
       if (reportedName) {
         const refreshed = refreshCachedHostName(
           userDataDir(),

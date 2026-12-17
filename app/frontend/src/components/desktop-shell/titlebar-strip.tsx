@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Ref } from "react";
 import { useInstanceName } from "@/contexts/instance-name-context";
+import { shortHostLabel } from "@/lib/host-label";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
 import { deriveUIColors } from "@/themes";
@@ -65,7 +66,7 @@ export function BrowserHostStrip({
   const facts = useHostNameplate();
   const { displayName } = useInstanceName();
   const data: NameplateData = {
-    name: displayName || window.location.hostname,
+    name: displayName || shortHostLabel(window.location.hostname),
     userMachine: facts.machine,
     os: facts.os,
     agents: facts.agents,
