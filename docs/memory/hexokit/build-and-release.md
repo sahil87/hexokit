@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Tag-driven versioning, build-time main.version and the main.telemetryRelease stamp, GitHub Releases and desktop packaging, What's new publishing through the latest release tag and preview on GitHub Pages, release post reminders, and frozen Homebrew bridge compatibility."
+description: "Tag-driven versioning, build-time main.version and main.telemetryRelease, GitHub Releases and desktop packaging, pinned sahil87/tmux test manifest and CI lanes, What's new publishing on GitHub Pages, release post reminders, and frozen Homebrew bridge compatibility."
 ---
 # Build & Release
 
@@ -75,6 +75,12 @@ The **shared step shape** (identical across all three, same pinned action SHAs):
 None of the three carries an extra `if:` (skip propagates through `needs: release` when the release job's `main` guard skips it) or `continue-on-error` — a packaging failure turns the workflow red *after* the GitHub Release has published, by design.
 
 **Help-tree publish to shll.ai — pull, not push:** the release job does not publish the help tree. shll.ai's integration model is **pull**: shll.ai runs `xk help-dump` itself on a schedule and captures the output; there is no push step in CI (see § Design Decisions). CI carries no `SHLLAI_TOKEN` or `HOMEBREW_TAP_TOKEN` reference. (260603-iak3-teardown-shllai-publish-ci, 261217-tyy3-shll-ai-urls-drop-tap-ci) The hidden `xk help-dump` subcommand is the single contract surface shll.ai pulls from (see `## CLI Subcommands`). The `release` job's final step is **Create GitHub Release**; releases distribute directly from GitHub Release tarballs (`hexokit-{os}-{arch}.tar.gz`, single `hexokit` member) and `checksums.txt` consumed by `shll` via `https://shll.ai/versions.json`.
+
+## Pinned Test `tmux`
+
+Test, e2e, CLI-demo, and CI lanes run against the pinned `sahil87/tmux` release declared in `configs/tmux/pinned-version.env` (`TMUX_VERSION=3.8a-hk3` plus `SHA256_DARWIN_AMD64`, `SHA256_DARWIN_ARM64`, `SHA256_LINUX_AMD64`, and `SHA256_LINUX_ARM64`). `scripts/ensure-pinned-tmux.sh` reads that manifest, caches the verified binary under `${RK_TMUX_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/hexokit/tmux}/${TMUX_VERSION}/bin/tmux`, verifies SHA256 fail-closed (`sha256sum` or `shasum -a 256`) before atomic extraction, confirms `tmux -V` matches `tmux ${TMUX_VERSION}`, and prints the cached `bin` directory on stdout for `PATH` prepending. (261217-c5bx-pin-test-lanes-to-sahil87-tmux)
+
+To bump the pinned `tmux` version, update `TMUX_VERSION` and the four SHA256 digests in `configs/tmux/pinned-version.env` from `https://github.com/sahil87/tmux/releases/download/v<TMUX_VERSION>/checksums.txt`. CI jobs (`backend-test`, `backend-checks`, `e2e`, `desktop`) key `actions/cache` on `configs/tmux/pinned-version.env` and append `scripts/ensure-pinned-tmux.sh` output to `$GITHUB_PATH`. A separate `backend-stock-tmux` job installs Ubuntu's stock `apt-get tmux` with `RK_TEST_STOCK_TMUX=1` and runs `go test -race ./internal/tmux/... ./internal/tmuxctl/... ./internal/sessions/...` to cover compatibility with un-restarted stock servers; `ci-gate` requires both pinned and stock lanes. [Testing architecture](/hexokit/architecture/testing.md#pinned-sahil87tmux-test-harness)
 
 
 ## What's new publishing

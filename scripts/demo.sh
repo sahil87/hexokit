@@ -306,6 +306,11 @@ cli_runner=(env)
 
 configure_cli_rig() {
   local timeout_bin
+  if [[ "${RK_TEST_STOCK_TMUX:-}" != "1" ]]; then
+    local pinned_tmux_dir
+    pinned_tmux_dir="$("$SCRIPT_DIR/ensure-pinned-tmux.sh")" || return 1
+    export PATH="$pinned_tmux_dir:$PATH"
+  fi
   cli_tmux="$(type -P tmux)" && cli_git="$(type -P git)" || {
     echo "ERROR: CLI demos require tmux and git" >&2
     return 1
@@ -402,7 +407,7 @@ run_cli_pass() {
 }
 
 cli_rig_path() {
-  printf '%s\n' "$1/bin:$CLI_SYSTEM_PATH:${cli_tmux%/*}:${cli_git%/*}"
+  printf '%s\n' "$1/bin:${cli_tmux%/*}:$CLI_SYSTEM_PATH:${cli_git%/*}"
 }
 
 run_cli_command() (

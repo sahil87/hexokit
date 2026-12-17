@@ -18,6 +18,7 @@ _ensure-tmux-conf:
 
 # Copy default config files for local development
 setup: _ensure-tmux-conf
+    scripts/ensure-pinned-tmux.sh >/dev/null
     cd app/frontend && pnpm install
     cd app/code-bridge && pnpm install
     [ -f .env.local ] || cp .env .env.local
@@ -96,20 +97,21 @@ test:
 test-release:
     scripts/test-release-suite.sh
 
+# Run the pinned sahil87/tmux fetcher verification tests
+test-pinned-tmux:
+    scripts/test-ensure-pinned-tmux.sh
+
 # Test CLI evidence generation on a throwaway rig
 test-demo:
     scripts/test-demo.sh
 
 # Run Go tests
 test-backend: _ensure-tmux-conf
-    cd app/backend && env -u TMUX -u TMUX_PANE go test ./...
+    scripts/test-backend.sh
 
 # Run the whole Go suite under the race detector (CI's backend test step)
 test-backend-race: _ensure-tmux-conf
-    #!/usr/bin/env bash
-    set -eo pipefail
-    cd app/backend
-    env -u TMUX -u TMUX_PANE go test -race -json ./... | node ../../scripts/go-test-progress.mjs
+    scripts/test-backend-race.sh
 
 # Run Vitest unit tests
 test-frontend:

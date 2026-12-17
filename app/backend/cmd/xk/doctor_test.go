@@ -31,7 +31,14 @@ import (
 	"hexokit/internal/tmux"
 )
 
+func isolateDoctorHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+}
+
 func TestDoctorCommandOutput(t *testing.T) {
+	isolateDoctorHome(t)
 	// Execute doctorCmd and capture its output.
 	// The test result depends on whether tmux is installed,
 	// but we verify the command runs and produces expected output either way.
@@ -69,6 +76,7 @@ func contains(s, substr string) bool {
 // TestDoctorReportOKMatchesChecks pins the worst-check-wins aggregation
 // (Principle 4): the overall `ok` is true only when every check passed.
 func TestDoctorReportOKMatchesChecks(t *testing.T) {
+	isolateDoctorHome(t)
 	report := runDoctorChecks()
 	allOK := true
 	for _, c := range report.Checks {
@@ -89,6 +97,7 @@ func TestDoctorReportOKMatchesChecks(t *testing.T) {
 // stdout (it belongs on stderr); a failing report keeps exit 1 with the
 // verdict in error beside result.
 func TestDoctorJSONToStdoutErrEmpty(t *testing.T) {
+	isolateDoctorHome(t)
 	var stdout, stderr bytes.Buffer
 	doctorCmd := newDoctorCmd()
 	doctorCmd.SetOut(&stdout)
@@ -140,6 +149,7 @@ func TestDoctorJSONFlagRegistered(t *testing.T) {
 // [ OK ] rows, and success tail (chatter) are suppressed on stderr, while a
 // [FAIL] row (actionable error detail) and the non-zero exit survive.
 func TestDoctorQuietDropsChatterKeepsFailAndExit(t *testing.T) {
+	isolateDoctorHome(t)
 	var stdout, stderr bytes.Buffer
 	root := newRootCmd()
 	root.SetOut(&stdout)
@@ -177,6 +187,7 @@ func TestDoctorQuietDropsChatterKeepsFailAndExit(t *testing.T) {
 // emits exactly the envelope (report under result) to stdout with empty stderr
 // (the flag never gates the machine-data path).
 func TestDoctorQuietJSONEmitsExactlyJSON(t *testing.T) {
+	isolateDoctorHome(t)
 	var stdout, stderr bytes.Buffer
 	root := newRootCmd()
 	root.SetOut(&stdout)
@@ -204,6 +215,7 @@ func TestDoctorQuietJSONEmitsExactlyJSON(t *testing.T) {
 // Execute() with --quiet resolves the persistent flag on the command itself,
 // so newSink discards chatter.
 func TestDoctorQuietFlagWiredThroughRoot(t *testing.T) {
+	isolateDoctorHome(t)
 	var stdout, stderr bytes.Buffer
 	root := newRootCmd()
 	root.SetOut(&stdout)

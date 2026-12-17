@@ -1,0 +1,58 @@
+id: c5bx
+name: 261217-c5bx-pin-test-lanes-to-sahil87-tmux
+created: 2026-12-17T11:24:46Z
+created_by: sahil-noon
+change_type: ci
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 15
+    acceptance_completed: 15
+confidence:
+    certain: 7
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.3
+        reversibility: 93.6
+        competence: 93.6
+        disambiguation: 91.4
+stage_metrics:
+    intake: {started_at: "2026-12-17T11:24:46Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T11:27:02Z", first_started_at: "2026-12-17T11:24:46Z", active_s: 97}
+    apply: {started_at: "2026-12-17T11:27:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T11:40:28Z", first_started_at: "2026-12-17T11:27:02Z", active_s: 806}
+    review: {started_at: "2026-12-17T11:40:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T11:48:29Z", first_started_at: "2026-12-17T11:40:28Z", active_s: 481}
+    hydrate: {started_at: "2026-12-17T11:48:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T11:49:54Z", first_started_at: "2026-12-17T11:48:29Z", active_s: 85}
+    ship: {started_at: "2026-12-17T11:49:54Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T11:50:39Z", first_started_at: "2026-12-17T11:49:54Z", active_s: 45}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1469
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 926
+    deleted: 67
+    net: 859
+    excluding:
+        added: 484
+        deleted: 58
+        net: 426
+    tests:
+        added: 60
+        deleted: 10
+        net: 50
+    computed_at: "2026-12-17T11:50:39Z"
+    computed_at_stage: ship
+summary: Pin all test, e2e, CLI-demo, and CI lanes to sahil87/tmux 3.8a-hk3 with fail-closed SHA256 verification and stock-tmux CI compat lane
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-17T11:50:39Z
