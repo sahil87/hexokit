@@ -51,29 +51,33 @@ Production code in `app/backend/internal/tmux/cmdpipe.go` and `app/backend/inter
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `startIsolatedCmdPipeServer` in `app/backend/internal/tmux/cmdpipe_test.go` passes `"-f", "/dev/null"` and `"sleep", "60"` to `new-session`, and all callers (`cmdpipe_test.go` and `TestPaneOptionReadAndUnset` in `tmux_test.go`) pass.
-- [ ] A-002 R2: All pane-creating setup commands in `TestListAllWindowsAndPanes_Equivalence` pass `"sleep", "60"`, and a bounded poll verifies all 3 sessions, expected window/pane counts, and `"sleep"` commands before capturing the `ListWindows` baseline.
-- [ ] A-003 R3: No production files (`cmdpipe.go`, `tmux.go`, etc.) are modified, and `fab/backlog.md` `[c5bx]` remains unchecked.
+- [x] A-001 R1: `startIsolatedCmdPipeServer` in `app/backend/internal/tmux/cmdpipe_test.go` passes `"-f", "/dev/null"` and `"sleep", "60"` to `new-session`, and all callers (`cmdpipe_test.go` and `TestPaneOptionReadAndUnset` in `tmux_test.go`) pass. *(Verified: `cmdpipe_test.go:254`; all 7 callers pass under `-race` on `sahil87/tmux` `3.8a-hk1` and full `just test-backend-race`.)*
+- [x] A-002 R2: All pane-creating setup commands in `TestListAllWindowsAndPanes_Equivalence` pass `"sleep", "60"`, and a bounded poll verifies all 3 sessions, expected window/pane counts, and `"sleep"` commands before capturing the `ListWindows` baseline. *(Verified: `cmdpipe_test.go:320-338`, `waitForPanesCommand` / `panesCommandSettled` at `cmdpipe_test.go:266-308`.)*
+- [x] A-003 R3: No production files (`cmdpipe.go`, `tmux.go`, etc.) are modified, and `fab/backlog.md` `[c5bx]` remains unchecked. *(Verified: `git diff --name-only` touches only `cmdpipe_test.go` and change artifacts; `fab/backlog.md:61` has `- [ ] [c5bx]`.)*
 
 ### Scenario Coverage
 
-- [ ] A-004 R3: `env -u TMUX -u TMUX_PANE` 50 consecutive `-race` runs of `TestListAllWindowsAndPanes_Equivalence` pass 50/50 against `sahil87/tmux` `3.8a-hk1` (`PATH` with `3.8a-hk1` first), including under `SHELL=/bin/bash`.
-- [ ] A-005 R2: Both `subprocess` and `cmdpipe` subtests in `TestListAllWindowsAndPanes_Equivalence` continue to assert full `WindowInfo` equivalence (including `ActivityTimestamp`, `Color`, `Note`, `PaneCommand`, and `Panes`) and 2-pane deduplication on the linked window in `_rk-pin-test`.
+- [x] A-004 R3: `env -u TMUX -u TMUX_PANE` 50 consecutive `-race` runs of `TestListAllWindowsAndPanes_Equivalence` pass 50/50 against `sahil87/tmux` `3.8a-hk1` (`PATH` with `3.8a-hk1` first), including under `SHELL=/bin/bash`. *(Verified: 50/50 in 3.816s plus 8×10 parallel `-race` stress runs under `SHELL=/bin/bash` on `/home/sahil/.local/share/shll/bin/tmux` `3.8a-hk1`.)*
+- [x] A-005 R2: Both `subprocess` and `cmdpipe` subtests in `TestListAllWindowsAndPanes_Equivalence` continue to assert full `WindowInfo` equivalence (including `ActivityTimestamp`, `Color`, `Note`, `PaneCommand`, and `Panes`) and 2-pane deduplication on the linked window in `_rk-pin-test`. *(Verified: `cmdpipe_test.go:361-405`.)*
 
 ### Edge Cases & Error Handling
 
-- [ ] A-006 R2: The bounded settling poll fails the test cleanly via `t.Fatalf` with diagnostic details if panes do not reach `"sleep"` within the deadline (no infinite loop, no fixed `time.Sleep` reliance).
+- [x] A-006 R2: The bounded settling poll fails the test cleanly via `t.Fatalf` with diagnostic details if panes do not reach `"sleep"` within the deadline (no infinite loop, no fixed `time.Sleep` reliance). *(Verified: `cmdpipe_test.go:266-285`, 2 s deadline + `ctx.Done()` select + `t.Fatalf` with `cmd`, `lastErr`/`ctx.Err()`, and `last`.)*
 
 ### Code Quality
 
-- [ ] A-007 Pattern consistency: Changes in `app/backend/internal/tmux/cmdpipe_test.go` match sibling test conventions (`pane_status_wedge_test.go`, `pane_target_test.go`) with focused helper code and concise comments explaining the "why" without narration.
-- [ ] A-008 Go lint and race suite: `just lint` and `just test-backend-race` pass with zero warnings or failures.
+- [x] A-007 Pattern consistency: Changes in `app/backend/internal/tmux/cmdpipe_test.go` match sibling test conventions (`pane_status_wedge_test.go`, `pane_target_test.go`) with focused helper code and concise comments explaining the "why" without narration. *(Verified against `pane_status_wedge_test.go:154` and `pane_target_test.go:575`.)*
+- [x] A-008 Go lint and race suite: `just lint` and `just test-backend-race` pass with zero warnings or failures. *(Verified: `just lint` -> 0 issues; `just test-backend-race` -> 71/71 packages pass.)*
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change hardens existing test fixtures and adds a startup settling wait without making existing code redundant.
 
 ## Assumptions
 
