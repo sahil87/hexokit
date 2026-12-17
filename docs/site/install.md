@@ -65,7 +65,7 @@ xk daemon autostart off         # remove the registration; the running daemon an
 
 - **Started once, never supervised.** The OS starts the daemon once and never restarts it. A daemon that crashes stays down until `xk daemon start`, the same as without autostart.
 - **Off by default.** Nothing is registered until you run `autostart on`. Every verb is idempotent and takes `--json`.
-- **Linux** — a systemd user unit, `~/.config/systemd/user/hexokit-daemon.service`, plus lingering for your user. `autostart on` first runs your login shell with a clean, service-like environment and fails before installing anything if `tmux` does not resolve there. After installing and enabling the unit it tries `loginctl enable-linger <user>` unprivileged, then `sudo loginctl enable-linger <user>` with a password prompt on a TTY or `sudo -n` without one. It verifies `Linger=yes` after each attempt. If lingering cannot be enabled, it disables and removes the unit and exits non-zero with the reason and this manual fix:
+- **Linux** — a systemd user unit, `~/.config/systemd/user/hexokit-daemon.service`, plus lingering for your user. `autostart on` first checks that the daemon will find `tmux`: the one shll installs, or else one that resolves in your login shell under a clean, service-like environment. It fails before installing anything if there is neither. After installing and enabling the unit it tries `loginctl enable-linger <user>` unprivileged, then `sudo loginctl enable-linger <user>` with a password prompt on a TTY or `sudo -n` without one. It verifies `Linger=yes` after each attempt. If lingering cannot be enabled, it disables and removes the unit and exits non-zero with the reason and this manual fix:
 
   ```bash
   sudo loginctl enable-linger "$USER"

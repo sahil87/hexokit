@@ -105,7 +105,8 @@ in `internal/tmux/binary.go` (wrapping errors with the `"xk mux guard: "` prefix
 so `xk mux guard`, `xk doctor`, and `internal/tmux`'s own subprocess runner share
 one shim-skipping resolver (`tmux.Binary()` / `tmux.ResolveBinary(env)` let the
 daemon and CLI invoke the real `tmux` directly without hopping through the shim).
-`FindRealBinary` SHALL scan `PATH` and return the first executable regular file
+`FindRealBinary` SHALL return shll's own tmux when the running binary is a shll
+install that has one, and otherwise scan `PATH` and return the first executable regular file
 named `tmux` that is not the shim, erroring when none exists — it MUST never
 resolve the shim (an infinite shim → `xk mux guard` → shim loop). Two independent
 exclusions apply: PATH entries equal to the rk shims dir (`tmux.ShimsRelDir`)

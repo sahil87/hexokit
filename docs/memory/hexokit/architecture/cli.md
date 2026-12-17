@@ -239,7 +239,7 @@ paths; a `--relative` flag that adds surface for one caller.
 *Introduced by*: 260813-oid2-own-code-server-install
 
 ### Binary/server version drift is a doctor-only informational note, probed per live server
-**Decision**: doctor's tmux row compares the on-disk binary (`CurrentVersion`) against each running server (`ServerVersion` over the `ListServers` live derivation) and appends a per-server restart sentence — socket named, cost stated ("kills its sessions; pick a quiet moment") — when the binary is strictly newer (`OlderThan`, major.minor only); rk never restarts a server itself.
+**Decision**: doctor's tmux row compares the on-disk binary (`CurrentVersion`) against each running server (`ServerVersion` over the `ListServers` live derivation) and appends a per-server restart sentence — socket named, cost stated ("kills its sessions; pick a quiet moment") — when the binary is strictly newer (`OlderThan`: major.minor, then the `-hk<N>` fork stamp); rk never restarts a server itself.
 **Why**: an upgrade replaces the binary but never the running servers (by design — Constitution VI), and that latency is invisible: a user who just upgraded to clear the floor warning keeps old-server behavior with no explanation; naming the socket matters because multi-server (default, rk-daemon, rk-test-*) is routine, and probing only ListServers-confirmed-live sockets avoids the dead-socket server-resurrection trap.
 **Rejected**: surfacing drift at daemon start (warn fatigue — that channel is reserved for the floor warning); default-socket-only probing (simpler but misses the rk-daemon socket where drift matters most); any auto-restart affordance (Constitution VI is non-negotiable).
 *Introduced by*: 260819-a8bf-doctor-tmux-drift-note

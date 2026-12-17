@@ -30,13 +30,15 @@ const (
 // single grammar behind both entry shapes: `tmux -V` client output (prefix
 // stripped by ParseVersion) and the bare `#{version}` format variable
 // (parseVersionToken directly, via ServerVersion).
-var versionTokenPattern = regexp.MustCompile(`^(\d+)\.(\d+)[a-z]*(?:-hk\d+)?$`)
+var versionTokenPattern = regexp.MustCompile(`^(\d+)\.(\d+)[a-z]*(?:-hk(\d+))?$`)
 
 // Version is a parsed tmux release version.
 type Version struct {
 	// Major/Minor are the numeric release components (3, 2 for tmux 3.2a).
 	Major int
 	Minor int
+	// Fork is N in sahil87/tmux's `-hk<N>` stamp, 0 for stock tmux.
+	Fork int
 	// Raw is the version token as tmux reported it ("3.2a"), retained for
 	// user-facing messages.
 	Raw string
@@ -48,12 +50,20 @@ func (v Version) BelowFloor() bool {
 	return v.Major < FloorMajor || (v.Major == FloorMajor && v.Minor < FloorMinor)
 }
 
-// OlderThan reports whether v is strictly older than other by major.minor
-// ordering. Letter suffixes are ignored — a suffix-only difference (3.2 vs
-// 3.2a) is NOT older. This is the drift predicate: the doctor drift note
-// fires only when the on-disk binary is strictly newer than a running server.
+// OlderThan reports whether v is strictly older than other by major.minor,
+// then fork stamp: stock 3.8a is older than 3.8a-hk1, since it lacks the
+// fork's capabilities. Letter suffixes are ignored — a suffix-only difference
+// (3.2 vs 3.2a) is NOT older. This is the drift predicate: the doctor drift
+// note fires only when the on-disk binary is strictly newer than a running
+// server.
 func (v Version) OlderThan(other Version) bool {
-	return v.Major < other.Major || (v.Major == other.Major && v.Minor < other.Minor)
+	if v.Major != other.Major {
+		return v.Major < other.Major
+	}
+	if v.Minor != other.Minor {
+		return v.Minor < other.Minor
+	}
+	return v.Fork < other.Fork
 }
 
 // ParseVersion parses `tmux -V` output. The bool is false for anything that
@@ -81,7 +91,14 @@ func parseVersionToken(token string) (Version, bool) {
 	if err1 != nil || err2 != nil {
 		return Version{}, false
 	}
-	return Version{Major: major, Minor: minor, Raw: token}, true
+	fork := 0
+	if m[3] != "" {
+		var err error
+		if fork, err = strconv.Atoi(m[3]); err != nil {
+			return Version{}, false
+		}
+	}
+	return Version{Major: major, Minor: minor, Fork: fork, Raw: token}, true
 }
 
 // CurrentVersion probes the tmux on PATH (through the tmux-guard shim to the

@@ -4645,7 +4645,7 @@ func ListServersStrict(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if _, err := exec.LookPath("tmux"); err != nil {
+	if _, err := FindRealBinary(os.Getenv("PATH"), ""); err != nil {
 		return nil, fmt.Errorf("discover tmux servers: %w", err)
 	}
 	return listServers(ctx, true)
