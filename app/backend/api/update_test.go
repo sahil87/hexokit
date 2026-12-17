@@ -67,13 +67,15 @@ type jobRecord struct {
 // shll-present scoped path.
 func withSeams(t *testing.T, selfPath string, resolveErr error, shllPath string, shllErr error, runJob func(ctx context.Context, window string, argv []string) (daemon.JobTarget, bool, error)) {
 	t.Helper()
-	origResolve, origShll, origRunning, origRunJob := resolveSelfPathFn, lookShllFn, daemonRunningFn, runJobFn
+	origResolve, origRestartResolve, origShll, origRunning, origRunJob := resolveSelfPathFn, resolveRestartHexokitFn, lookShllFn, daemonRunningFn, runJobFn
 	resolveSelfPathFn = func() (string, error) { return selfPath, resolveErr }
+	resolveRestartHexokitFn = func(p string) (string, error) { return p, nil }
 	lookShllFn = func() (string, error) { return shllPath, shllErr }
 	daemonRunningFn = func() bool { return true }
 	runJobFn = runJob
 	t.Cleanup(func() {
 		resolveSelfPathFn = origResolve
+		resolveRestartHexokitFn = origRestartResolve
 		lookShllFn = origShll
 		daemonRunningFn = origRunning
 		runJobFn = origRunJob

@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-17T13:25:03Z"}
+{"args":"Execute step H1 (selfpath.ResolveShll() and selfpath.ResolveRestartHexokit() fallbacks; honest executable + liveness check in daemon.RunJob; auto-refresh stale active autostart in runUpdatePostSwap) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-17-seamless-v4-upgrade-experience.md","cmd":"fab-new","event":"command","ts":"2026-12-17T13:25:03Z"}
+{"delta":"+4.9","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-17T13:26:47Z"}
+{"action":"exit","duration_s":110,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-17T13:26:53Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-17T13:32:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-17T13:32:52Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-17T13:36:39Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-17T13:39:00Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-17T13:40:31Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-17T13:42:22Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-17T13:45:02Z"}
+{"action":"exit","driver":"fab-fff","duration_s":730,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T13:45:02Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T13:45:02Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"ecf03bb2","rung":"pane","stage":"review","ts":"2026-12-17T13:46:24Z"}
+{"action":"end","cli":"pi","duration_s":356,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"ecf03bb2","rung":"pane","stage":"review","state":"done","ts":"2026-12-17T13:52:20Z"}
+{"action":"exit","driver":"fab-fff","duration_s":456,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-17T13:52:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-17T13:52:38Z"}
+{"event":"review","result":"passed","ts":"2026-12-17T13:52:38Z"}
+{"action":"exit","driver":"fab-fff","duration_s":106,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-17T13:54:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-17T13:54:24Z"}
+{"action":"exit","driver":"git-pr","duration_s":118,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-17T13:56:22Z"}

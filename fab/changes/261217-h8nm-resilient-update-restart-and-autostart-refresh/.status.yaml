@@ -1,0 +1,58 @@
+id: h8nm
+name: 261217-h8nm-resilient-update-restart-and-autostart-refresh
+created: 2026-12-17T13:25:03Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 4
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 90.0
+        reversibility: 87.0
+        competence: 89.0
+        disambiguation: 86.0
+stage_metrics:
+    intake: {started_at: "2026-12-17T13:25:03Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T13:32:52Z", first_started_at: "2026-12-17T13:25:03Z", active_s: 110}
+    apply: {started_at: "2026-12-17T13:32:52Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:45:02Z", first_started_at: "2026-12-17T13:32:52Z", active_s: 730}
+    review: {started_at: "2026-12-17T13:45:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:52:38Z", first_started_at: "2026-12-17T13:45:02Z", active_s: 456}
+    hydrate: {started_at: "2026-12-17T13:52:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:54:24Z", first_started_at: "2026-12-17T13:52:38Z", active_s: 106}
+    ship: {started_at: "2026-12-17T13:54:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T13:56:22Z", first_started_at: "2026-12-17T13:54:24Z", active_s: 118}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1472
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1374
+    deleted: 25
+    net: 1349
+    excluding:
+        added: 902
+        deleted: 16
+        net: 886
+    tests:
+        added: 698
+        deleted: 4
+        net: 694
+    computed_at: "2026-12-17T13:56:22Z"
+    computed_at_stage: ship
+summary: Added selfpath.ResolveShll and selfpath.ResolveRestartHexokit fallbacks, fail-closed RunJob executable and vanished-window checks, and best-effort stale autostart refresh in update --post-swap
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-17T13:56:22Z

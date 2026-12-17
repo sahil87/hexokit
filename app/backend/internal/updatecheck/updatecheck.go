@@ -46,6 +46,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hexokit/internal/selfpath"
 )
 
 const (
@@ -508,9 +510,9 @@ func (c *Checker) SetRecheckHookForTest(fn func(time.Duration)) {
 // surfaces honestly), unparseable JSON, or an unsupported schema all fail the
 // pass.
 func defaultCheck(ctx context.Context, source string) (CheckReport, error) {
-	shllPath, err := exec.LookPath("shll")
+	shllPath, err := selfpath.ResolveShll()
 	if err != nil {
-		return CheckReport{}, fmt.Errorf("shll not found on PATH")
+		return CheckReport{}, fmt.Errorf("shll not found on PATH or in shll install directories")
 	}
 	cmd := exec.CommandContext(ctx, shllPath, checkUpdatesArgs(source)...)
 	out, err := cmd.Output()

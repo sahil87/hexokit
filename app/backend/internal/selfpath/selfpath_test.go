@@ -1,7 +1,9 @@
 package selfpath
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -262,4 +264,269 @@ func TestReplaceSymlinkSweepsStaleTemps(t *testing.T) {
 	if target != "/target/b" {
 		t.Errorf("link target = %q, want /target/b", target)
 	}
+}
+
+func writeFakeExe(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveShll(t *testing.T) {
+	t.Run("PATH hit wins over SHLL_HOME and XDG", func(t *testing.T) {
+		pathDir := t.TempDir()
+		shllHome := t.TempDir()
+		home := t.TempDir()
+		pathBin := filepath.Join(pathDir, "shll")
+		writeFakeExe(t, pathBin)
+		writeFakeExe(t, filepath.Join(shllHome, "bin", "shll"))
+		writeFakeExe(t, filepath.Join(home, ".local", "share", "shll", "bin", "shll"))
+
+		t.Setenv("PATH", pathDir)
+		t.Setenv("SHLL_HOME", shllHome)
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", home)
+
+		got, err := ResolveShll()
+		if err != nil {
+			t.Fatalf("ResolveShll() error = %v", err)
+		}
+		if got != pathBin {
+			t.Errorf("ResolveShll() = %q, want %q", got, pathBin)
+		}
+	})
+
+	t.Run("SHLL_HOME fallback when missing from PATH", func(t *testing.T) {
+		shllHome := t.TempDir()
+		home := t.TempDir()
+		want := filepath.Join(shllHome, "bin", "shll")
+		writeFakeExe(t, want)
+		writeFakeExe(t, filepath.Join(home, ".local", "share", "shll", "bin", "shll"))
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", shllHome)
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", home)
+
+		got, err := ResolveShll()
+		if err != nil {
+			t.Fatalf("ResolveShll() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveShll() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("XDG_DATA_HOME fallback", func(t *testing.T) {
+		xdg := t.TempDir()
+		want := filepath.Join(xdg, "shll", "bin", "shll")
+		writeFakeExe(t, want)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", xdg)
+		t.Setenv("HOME", t.TempDir())
+
+		got, err := ResolveShll()
+		if err != nil {
+			t.Fatalf("ResolveShll() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveShll() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("default HOME fallback when XDG_DATA_HOME unset", func(t *testing.T) {
+		home := t.TempDir()
+		want := filepath.Join(home, ".local", "share", "shll", "bin", "shll")
+		writeFakeExe(t, want)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", home)
+
+		got, err := ResolveShll()
+		if err != nil {
+			t.Fatalf("ResolveShll() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveShll() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("skips non-executable file and directory", func(t *testing.T) {
+		shllHome := t.TempDir()
+		home := t.TempDir()
+		// Non-executable file in SHLL_HOME should be skipped.
+		nonExec := filepath.Join(shllHome, "bin", "shll")
+		if err := os.MkdirAll(filepath.Dir(nonExec), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(nonExec, []byte("not exec"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Directory in default XDG path should also be skipped.
+		if err := os.MkdirAll(filepath.Join(home, ".local", "share", "shll", "bin", "shll"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", shllHome)
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", home)
+
+		if _, err := ResolveShll(); !errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("ResolveShll() err = %v, want errors.Is(exec.ErrNotFound)", err)
+		}
+	})
+}
+
+func TestResolveRestartHexokit(t *testing.T) {
+	t.Run("live non-managed binary returns itself", func(t *testing.T) {
+		exe := filepath.Join(t.TempDir(), "hexokit")
+		writeFakeExe(t, exe)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", t.TempDir())
+
+		got, err := ResolveRestartHexokit(exe)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != exe {
+			t.Errorf("ResolveRestartHexokit() = %q, want %q", got, exe)
+		}
+	})
+
+	t.Run("live shll libexec binary returns StableFor symlink when live", func(t *testing.T) {
+		root := t.TempDir()
+		libexec := filepath.Join(root, "libexec", "hexokit", "4.0.5", "hexokit")
+		stable := filepath.Join(root, "bin", "hexokit")
+		writeFakeExe(t, libexec)
+		if err := os.MkdirAll(filepath.Dir(stable), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(libexec, stable); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := ResolveRestartHexokit(libexec)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != stable {
+			t.Errorf("ResolveRestartHexokit() = %q, want %q", got, stable)
+		}
+	})
+
+	t.Run("deleted Cellar path falls back to default shll bin", func(t *testing.T) {
+		home := t.TempDir()
+		want := filepath.Join(home, ".local", "share", "shll", "bin", "hexokit")
+		writeFakeExe(t, want)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", home)
+
+		deletedCellar := filepath.Join(t.TempDir(), "Cellar", "hexokit", "3.43.4", "bin", "hexokit")
+		got, err := ResolveRestartHexokit(deletedCellar)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveRestartHexokit() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("linux deleted suffix falls back to SHLL_HOME", func(t *testing.T) {
+		shllHome := t.TempDir()
+		want := filepath.Join(shllHome, "bin", "hexokit")
+		writeFakeExe(t, want)
+		// Even if a file literally named "... (deleted)" existed, the suffix must be rejected.
+		literalDeleted := filepath.Join(t.TempDir(), "hexokit (deleted)")
+		writeFakeExe(t, literalDeleted)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", shllHome)
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", t.TempDir())
+
+		got, err := ResolveRestartHexokit(literalDeleted)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveRestartHexokit() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("falls back to PATH when shll candidates absent", func(t *testing.T) {
+		pathDir := t.TempDir()
+		want := filepath.Join(pathDir, "hexokit")
+		writeFakeExe(t, want)
+
+		t.Setenv("PATH", pathDir)
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", t.TempDir())
+
+		got, err := ResolveRestartHexokit("/gone/Cellar/hexokit/3.43.4/bin/hexokit")
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != want {
+			t.Errorf("ResolveRestartHexokit() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("live Cellar binary with missing stable symlink prefers shll else returns live current", func(t *testing.T) {
+		brewRoot := t.TempDir()
+		cellarBin := filepath.Join(brewRoot, "Cellar", "hexokit", "3.43.4", "bin", "hexokit")
+		writeFakeExe(t, cellarBin)
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+
+		// Without shll fallback, falls back to the still-live currentExe.
+		got, err := ResolveRestartHexokit(cellarBin)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != cellarBin {
+			t.Errorf("ResolveRestartHexokit() = %q, want live fallback %q", got, cellarBin)
+		}
+
+		// With shll fallback present, prefers the shll binary over the unlinked Cellar keg.
+		shllBin := filepath.Join(home, ".local", "share", "shll", "bin", "hexokit")
+		writeFakeExe(t, shllBin)
+		got, err = ResolveRestartHexokit(cellarBin)
+		if err != nil {
+			t.Fatalf("ResolveRestartHexokit() error = %v", err)
+		}
+		if got != shllBin {
+			t.Errorf("ResolveRestartHexokit() = %q, want shll %q", got, shllBin)
+		}
+	})
+
+	t.Run("returns ErrNotFound when nothing resolves", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", t.TempDir())
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+
+		if _, err := ResolveRestartHexokit("/gone/hexokit"); !errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("ResolveRestartHexokit() err = %v, want errors.Is(exec.ErrNotFound)", err)
+		}
+	})
 }

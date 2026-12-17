@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -960,4 +961,44 @@ func TestFindAndHasSelfMajorIncrease(t *testing.T) {
 	if HasSelfMajorIncrease(nil) {
 		t.Errorf("HasSelfMajorIncrease(nil) = true, want false")
 	}
+}
+
+func TestDefaultCheckResolvesShllFallbackOffPATH(t *testing.T) {
+	t.Run("finds shll in SHLL_HOME when absent from PATH", func(t *testing.T) {
+		shllHome := t.TempDir()
+		binDir := filepath.Join(shllHome, "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fakeShll := filepath.Join(binDir, "shll")
+		script := "#!/bin/sh\nprintf '{\"schema\":1,\"source\":\"released\",\"tools\":[{\"name\":\"tmux\",\"installed\":\"3.8a\",\"latest\":\"3.8a-hk3\",\"notify\":\"minor\",\"update_available\":true,\"notable\":true}]}'\n"
+		if err := os.WriteFile(fakeShll, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", shllHome)
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", t.TempDir())
+
+		rep, err := defaultCheck(context.Background(), SourceReleased)
+		if err != nil {
+			t.Fatalf("defaultCheck() error = %v", err)
+		}
+		if rep.Schema != 1 || len(rep.Tools) != 1 || rep.Tools[0].Name != "tmux" {
+			t.Errorf("defaultCheck() report = %+v, want 1 tmux tool", rep)
+		}
+	})
+
+	t.Run("error preserves shll not found on PATH text when all rungs miss", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("SHLL_HOME", t.TempDir())
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("HOME", t.TempDir())
+
+		_, err := defaultCheck(context.Background(), SourceReleased)
+		if err == nil || !strings.Contains(err.Error(), "shll not found on PATH") {
+			t.Errorf("defaultCheck() err = %v, want substring 'shll not found on PATH'", err)
+		}
+	})
 }

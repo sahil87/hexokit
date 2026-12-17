@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"hexokit/internal/daemon"
+	"hexokit/internal/selfpath"
 )
 
 func newRestartServer(version string) *Server {
@@ -125,5 +128,63 @@ func TestHandleRestartSpawnError502(t *testing.T) {
 	}
 	if !strings.Contains(res.Body.String(), "boom") {
 		t.Errorf("error body = %q, want the spawn failure reason", res.Body.String())
+	}
+}
+
+// TestHandleRestartDeletedCellarFallsBackToShll verifies that a daemon whose
+// original Homebrew Cellar binary was deleted during a Brew → shll migration
+// restarts using ~/.local/share/shll/bin/hexokit instead of spawning a dead path.
+func TestHandleRestartDeletedCellarFallsBackToShll(t *testing.T) {
+	home := t.TempDir()
+	shllBin := filepath.Join(home, ".local", "share", "shll", "bin", "hexokit")
+	if err := os.MkdirAll(filepath.Dir(shllBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shllBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("SHLL_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", home)
+
+	var rec jobRecord
+	deletedCellar := filepath.Join(t.TempDir(), "Cellar", "hexokit", "3.43.4", "bin", "hexokit")
+	withSeams(t, deletedCellar, nil, "", errNoShll, recordingJob(&rec))
+	resolveRestartHexokitFn = selfpath.ResolveRestartHexokit
+	s := newRestartServer("3.43.4")
+
+	res := postRestart(t, s)
+
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (body=%s)", res.Code, res.Body.String())
+	}
+	want := []string{shllBin, "daemon", "restart"}
+	if strings.Join(rec.argv, " ") != strings.Join(want, " ") {
+		t.Errorf("job argv = %v, want %v", rec.argv, want)
+	}
+}
+
+// TestHandleRestartUnresolvableBinaryReturns502 verifies that when neither the
+// running executable nor any fallback exists, POST /api/restart fails with 502
+// instead of spawning a doomed job window.
+func TestHandleRestartUnresolvableBinaryReturns502(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("SHLL_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	var rec jobRecord
+	withSeams(t, "/gone/Cellar/hexokit/3.43.4/bin/hexokit", nil, "", errNoShll, recordingJob(&rec))
+	resolveRestartHexokitFn = selfpath.ResolveRestartHexokit
+	s := newRestartServer("3.43.4")
+
+	res := postRestart(t, s)
+
+	if res.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (body=%s)", res.Code, res.Body.String())
+	}
+	if rec.called {
+		t.Error("must not call RunJob when restart binary cannot be resolved")
 	}
 }
