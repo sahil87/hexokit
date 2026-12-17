@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-17T04:47:30Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T05:49:28Z", first_started_at: "2026-12-17T04:47:30Z", active_s: 86}
     apply: {started_at: "2026-12-17T05:49:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T05:55:57Z", first_started_at: "2026-12-17T05:49:28Z", active_s: 389}
     review: {started_at: "2026-12-17T05:55:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:01:23Z", first_started_at: "2026-12-17T05:55:57Z", active_s: 326}
-    hydrate: {started_at: "2026-12-17T06:01:23Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T06:01:23Z"}
+    hydrate: {started_at: "2026-12-17T06:01:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:01:49Z", first_started_at: "2026-12-17T06:01:23Z", active_s: 26}
+    ship: {started_at: "2026-12-17T06:01:49Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T06:01:49Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 315
+    deleted: 8
+    net: 307
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 66
+        deleted: 8
+        net: 58
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-17T05:55:57Z"
-    computed_at_stage: apply
+        added: 66
+        deleted: 8
+        net: 58
+    computed_at: "2026-12-17T06:01:49Z"
+    computed_at_stage: hydrate
+summary: Deflake TestListAllWindowsAndPanes_Equivalence on sahil87/tmux 3.8a-hk1 using -f /dev/null, sleep 60 panes, and bounded startup settling
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T06:01:23Z
+last_updated: 2026-12-17T06:01:49Z
