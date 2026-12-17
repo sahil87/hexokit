@@ -16,6 +16,7 @@ description: "Daemon autostart: `xk daemon autostart on|off|status` starts once 
 - **Start command**: every registration runs `<login shell> -lc "$(StartScript(rkPath, unsetEnv))"` → `exec [env -u V …] '<rk>' daemon start --if-not-running`. The login shell gives the daemon's tmux server (and every later agent) the environment a manual start from the user's profile would; `--if-not-running` (backed by `daemon.ErrAlreadyRunning`) makes a start against a live daemon a success while real failures stay the job's non-zero exit. `rkPath` is `selfpath.Stable()` — the brew-prefix symlink, never a Cellar keg.
 - **Managed marker**: each generated file carries `autostart.ManagedMarker` ("Managed by xk daemon autostart") as a comment; `off` refuses to delete a file at the registration path that lacks it.
 - **Invariants**: every verb is idempotent (`changed:false` is "already on/off"); `on` registers only (plus lingering on Linux), `--now` also starts through the service manager; `off` never stops a running daemon and never touches lingering; `on` is on only when it will start at boot, never reporting success for a login-only Linux registration; every subprocess is `exec.CommandContext` with an argv slice and a timeout.
+- **Post-swap refresh (`hexokit update --post-swap`)**: after re-pointing the hook launcher, `runUpdatePostSwap` (`cmd/xk/upgrade.go`) queries `autostartBackendFn().Status(ctx)` under a 15 s timeout (`autostartRefreshTimeout`). When `st.IsActive() && st.Stale` (covering both Linux `on (boot)` and macOS `login only (not boot)`), it calls `b.On(ctx, OnOptions{Now: false, NonInteractive: true})`, printing `Refreshed daemon autostart registration.` to stderr chatter on success. Inactive or non-stale registrations are left untouched, unsupported platforms skip silently, and `Status`/`On` errors warn without failing `--post-swap`. (`261217-h8nm`)
 
 ## Status summary and visibility
 
@@ -146,6 +147,12 @@ The desktop shell's stopped local recover page on Linux shows the unchecked **St
 Starting from both the app and launchd ends with one daemon: `xk daemon start` refuses a second one and the agent's `--if-not-running` reads that as success. A start race between the two can still record a non-zero `last exit code` while the daemon ends up running.
 
 ## Design Decisions
+
+#### Non-interactive autostart refresh during `--post-swap`
+**Decision**: `runUpdatePostSwap` queries `autostartBackendFn().Status` under a 15 s timeout and calls `On(ctx, OnOptions{Now: false, NonInteractive: true})` only when `st.IsActive() && st.Stale`, treating any failure as a non-fatal warning.
+**Why**: `hexokit update --post-swap` runs unattended inside `shll update` or a daemon `rk-jobs:update` pane where a `sudo` prompt would hang; `st.IsActive()` already implies lingering is enabled on Linux, so `NonInteractive: true` prevents any interactive stall while automatically healing units whose binary path moved (e.g. Brew → `shll` migration), and reusing `autostartBackendFn` avoids duplicate seams.
+**Rejected**: Introducing a second autostart backend seam in `upgrade.go`; omitting `NonInteractive: true` (risks hanging on strict polkit if lingering state races); failing `--post-swap` on an autostart refresh error after the binary swap already succeeded.
+*Introduced by*: 261217-h8nm-resilient-update-restart-and-autostart-refresh
 
 #### Support both Linux boot and macOS login autostart for autorestore
 **Decision**: Both `autostart.Status.IsActive()` (backend) and `isAutostartEnabled()` (frontend) treat Linux `on (boot)` and macOS `login only (not boot)` as active autostart registrations (`summary != "" && !strings.HasPrefix(summary, "off")`).
