@@ -1,0 +1,7 @@
+# A stand-in tmux reports the installed build as 3.8a-hk1 and the running server as stock 3.8a; everything else is the real tmux.
+mkdir -p "$HOME/t" && printf '%s\n' '#!/bin/sh' 'case "$*" in' '  -V) echo "tmux 3.8a-hk1" ;;' '  *"#{version}"*) echo "3.8a" ;;' '  *) exec /usr/bin/tmux "$@" ;;' 'esac' > "$HOME/t/tmux" && chmod +x "$HOME/t/tmux"
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo
+# Doctor names the server that still runs stock tmux although the version numbers match.
+PATH="$HOME/t:$PATH" hexokit doctor 2>&1 | grep '\] tmux —'
+# Autostart help describes the tmux check.
+hexokit daemon autostart on --help | head -8

@@ -88,8 +88,17 @@ func TestParseVersionToken(t *testing.T) {
 	}
 }
 
+// TestParseVersion_Fork pins the `-hk<N>` stamp, 0 on stock tmux.
+func TestParseVersion_Fork(t *testing.T) {
+	for output, want := range map[string]int{"tmux 3.8a": 0, "tmux 3.8a-hk1": 1, "tmux 3.8-hk12": 12} {
+		if v, ok := ParseVersion(output); !ok || v.Fork != want {
+			t.Errorf("ParseVersion(%q) = %+v, %v, want fork %d", output, v, ok, want)
+		}
+	}
+}
+
 // TestVersionOlderThan pins the drift predicate: strict major.minor ordering,
-// suffixes ignored, one-directional (a newer server never reads as drift).
+// then the fork stamp, letter suffixes ignored, one-directional (a newer server never reads as drift).
 func TestVersionOlderThan(t *testing.T) {
 	v := func(major, minor int) Version { return Version{Major: major, Minor: minor} }
 	cases := []struct {
@@ -102,6 +111,10 @@ func TestVersionOlderThan(t *testing.T) {
 		{"equal", v(3, 4), v(3, 4), false},
 		{"suffix-only difference is not older", Version{Major: 3, Minor: 2, Raw: "3.2"}, Version{Major: 3, Minor: 2, Raw: "3.2a"}, false},
 		{"server ahead is not older", v(3, 5), v(3, 4), false},
+		{"stock is older than the fork", v(3, 8), Version{Major: 3, Minor: 8, Fork: 1}, true},
+		{"earlier fork stamp is older", Version{Major: 3, Minor: 8, Fork: 1}, Version{Major: 3, Minor: 8, Fork: 2}, true},
+		{"fork is not older than stock", Version{Major: 3, Minor: 8, Fork: 1}, v(3, 8), false},
+		{"minor outranks the fork stamp", v(3, 9), Version{Major: 3, Minor: 8, Fork: 1}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

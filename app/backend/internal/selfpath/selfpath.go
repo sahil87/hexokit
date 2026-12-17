@@ -81,6 +81,25 @@ func ShllRootFor(resolvedPath string) (string, bool) {
 	return "", false
 }
 
+// ShllBinDir returns the running binary's shll bin directory (<root>/bin, where
+// shll links every tool it manages, its own tmux included), or "" when this
+// binary is not a shll install.
+func ShllBinDir() string {
+	resolved, err := Resolve()
+	if err != nil {
+		return ""
+	}
+	return shllBinDirFor(resolved)
+}
+
+func shllBinDirFor(resolved string) string {
+	root, ok := ShllRootFor(resolved)
+	if !ok {
+		return ""
+	}
+	return filepath.Join(root, "bin")
+}
+
 // Resolve returns this binary's on-disk executable path, following symlinks. It
 // is the default behind both upgrade.go's resolveExeFn and update.go's
 // resolveSelfPathFn seams. When the symlink cannot be resolved it falls back to

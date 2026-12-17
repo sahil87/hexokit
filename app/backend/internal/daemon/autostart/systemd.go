@@ -17,6 +17,7 @@ import (
 
 	"hexokit/internal/fsatomic"
 	"hexokit/internal/loginshell"
+	"hexokit/internal/tmux"
 )
 
 // systemdUnitName is the user unit `on` writes and `off` removes. It names
@@ -86,17 +87,18 @@ type systemdRunEnvFunc func(ctx context.Context, timeout time.Duration, env []st
 // is a field so tests run no real systemctl/loginctl/getent and write only
 // under a temp dir.
 type systemd struct {
-	run        systemdRunFunc
-	runEnv     systemdRunEnvFunc
-	runTTY     systemdRunFunc
-	configDir  func() (string, error)
-	username   func() (string, error)
-	lookPath   func(string) (string, error)
-	booted     func() bool
-	rkPath     func() (string, error)
-	getenv     func(string) string
-	executable func(string) bool
-	hasTTY     func() bool
+	run         systemdRunFunc
+	runEnv      systemdRunEnvFunc
+	managedTmux func() string
+	runTTY      systemdRunFunc
+	configDir   func() (string, error)
+	username    func() (string, error)
+	lookPath    func(string) (string, error)
+	booted      func() bool
+	rkPath      func() (string, error)
+	getenv      func(string) string
+	executable  func(string) bool
+	hasTTY      func() bool
 }
 
 func init() {
@@ -105,17 +107,18 @@ func init() {
 
 func newSystemd() *systemd {
 	return &systemd{
-		run:        systemdExecRun,
-		runEnv:     systemdExecRunEnv,
-		runTTY:     systemdExecRunTTY,
-		configDir:  os.UserConfigDir,
-		username:   systemdCurrentUsername,
-		lookPath:   exec.LookPath,
-		booted:     func() bool { return systemdIsDir(systemdBootedPath) },
-		rkPath:     RKPath,
-		getenv:     os.Getenv,
-		executable: systemdIsExecutable,
-		hasTTY:     systemdHasTTY,
+		run:         systemdExecRun,
+		runEnv:      systemdExecRunEnv,
+		managedTmux: tmux.ManagedBinary,
+		runTTY:      systemdExecRunTTY,
+		configDir:   os.UserConfigDir,
+		username:    systemdCurrentUsername,
+		lookPath:    exec.LookPath,
+		booted:      func() bool { return systemdIsDir(systemdBootedPath) },
+		rkPath:      RKPath,
+		getenv:      os.Getenv,
+		executable:  systemdIsExecutable,
+		hasTTY:      systemdHasTTY,
 	}
 }
 
@@ -433,7 +436,12 @@ func (s *systemd) linger(ctx context.Context, username string) *bool {
 	return nil
 }
 
+// probeTmux fails unless the daemon will find tmux at boot: shll's own, which
+// HexoKit runs directly, or one on the PATH the login shell builds.
 func (s *systemd) probeTmux(ctx context.Context, username, shell string) error {
+	if s.managedTmux() != "" {
+		return nil
+	}
 	env := []string{
 		"HOME=" + s.getenv("HOME"),
 		"USER=" + username,

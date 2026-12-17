@@ -98,14 +98,15 @@ func newSystemdTestBackend(t *testing.T, f *systemdFakeRun) (*systemd, string) {
 	t.Helper()
 	dir := t.TempDir()
 	s := &systemd{
-		run:       f.run,
-		runEnv:    f.runEnv,
-		runTTY:    f.run,
-		configDir: func() (string, error) { return dir, nil },
-		username:  func() (string, error) { return systemdTestUser, nil },
-		lookPath:  func(string) (string, error) { return "/usr/bin/systemctl", nil },
-		booted:    func() bool { return true },
-		rkPath:    func() (string, error) { return systemdTestRK, nil },
+		run:         f.run,
+		runEnv:      f.runEnv,
+		managedTmux: func() string { return "" },
+		runTTY:      f.run,
+		configDir:   func() (string, error) { return dir, nil },
+		username:    func() (string, error) { return systemdTestUser, nil },
+		lookPath:    func(string) (string, error) { return "/usr/bin/systemctl", nil },
+		booted:      func() bool { return true },
+		rkPath:      func() (string, error) { return systemdTestRK, nil },
 		getenv: func(key string) string {
 			if key == "HOME" {
 				return "/home/sahil"
@@ -421,6 +422,18 @@ func TestSystemdOnProbesTmuxWithServiceEnvironment(t *testing.T) {
 	}
 	if got := f.timeouts[probe]; got != systemdProbeTimeout {
 		t.Errorf("probe timeout = %v, want %v", got, systemdProbeTimeout)
+	}
+}
+
+// shll's own tmux satisfies the check without asking the login shell, which
+// may find none.
+func TestSystemdOnAcceptsManagedTmux(t *testing.T) {
+	f := newSystemdFakeRun()
+	f.failWith[systemdTestShell+" -lc command -v tmux"] = errors.New("exit status 1")
+	s, _ := newSystemdTestBackend(t, f)
+	s.managedTmux = func() string { return "/h/.local/share/shll/bin/tmux" }
+	if _, err := s.On(context.Background(), OnOptions{}); err != nil {
+		t.Errorf("on = %v, want shll's tmux accepted", err)
 	}
 }
 

@@ -117,6 +117,30 @@ func TestFindRealBinary(t *testing.T) {
 	})
 }
 
+// The tmux shll ships wins over any PATH order; without it PATH decides.
+func TestFindRealBinary_ManagedWins(t *testing.T) {
+	orig := managedBinaryFn
+	t.Cleanup(func() { managedBinaryFn = orig })
+	dir := t.TempDir()
+	onPath := filepath.Join(dir, "tmux")
+	if err := os.WriteFile(onPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, managed, path, want string }{
+		{"over a PATH tmux", "/shll/bin/tmux", dir, "/shll/bin/tmux"},
+		{"with no tmux on PATH", "/shll/bin/tmux", "", "/shll/bin/tmux"},
+		{"absent, PATH decides", "", dir, onPath},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			managedBinaryFn = func() string { return c.managed }
+			got, err := FindRealBinary(c.path, "")
+			if err != nil || got != c.want {
+				t.Errorf("FindRealBinary = %q, %v, want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
 func TestResolveBinary(t *testing.T) {
 	sep := string(os.PathListSeparator)
 

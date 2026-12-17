@@ -83,7 +83,7 @@ type doctorReport struct {
 func runDoctorChecks() doctorReport {
 	report := doctorReport{OK: true}
 
-	if _, err := exec.LookPath("tmux"); err != nil {
+	if _, err := findRealTmux(os.Getenv("PATH"), ""); err != nil {
 		report.Checks = append(report.Checks, doctorCheck{Name: "tmux", OK: false, Hint: tmux.InstallHint(runtime.GOOS, exec.LookPath)})
 		report.OK = false
 	} else {

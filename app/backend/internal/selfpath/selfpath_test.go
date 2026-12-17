@@ -59,6 +59,20 @@ func TestIsShllInstalledAndRoot(t *testing.T) {
 	}
 }
 
+func TestShllBinDirFor(t *testing.T) {
+	for resolved, want := range map[string]string{
+		"/h/.local/share/shll/libexec/hexokit/4.0.1/hexokit":    "/h/.local/share/shll/bin",
+		"/opt/tools/libexec/hexokit/4.0.1/hexokit":              "/opt/tools/bin",
+		"/h/.local/share/shll/bin/hexokit":                      "/h/.local/share/shll/bin",
+		"/home/linuxbrew/.linuxbrew/Cellar/hexokit/4.0.1/bin/x": "",
+		"/src/hexokit/bin/hexokit":                              "",
+	} {
+		if got := shllBinDirFor(resolved); got != want {
+			t.Errorf("shllBinDirFor(%q) = %q, want %q", resolved, got, want)
+		}
+	}
+}
+
 func TestIsManagedInstalled(t *testing.T) {
 	cases := []struct {
 		name string

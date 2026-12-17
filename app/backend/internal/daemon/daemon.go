@@ -390,6 +390,7 @@ func warnTmuxBelowFloor() {
 // Returns an error if a daemon is already running, or if the configured port is
 // already held by another process (e.g. a foreground `rk serve`).
 func Start() error {
+	adoptManagedPath()
 	if err := checkTmuxPresent(); err != nil {
 		return err
 	}
@@ -423,6 +424,7 @@ func Start() error {
 // (e.g. after brew upgrade deletes the old Cellar directory).
 // Inherits the same port-availability + stale-socket-reap guards as Start.
 func StartWithBinary(binPath string) error {
+	adoptManagedPath()
 	if err := checkTmuxPresent(); err != nil {
 		return err
 	}

@@ -99,6 +99,8 @@ var (
 // directory service, run as a non-interactive login shell (`-lc`, matching how
 // autostart starts the daemon) from a near-empty allowlisted base env so a
 // caller's session-local variables (CLAUDECODE, TMUX, ...) cannot ride along.
+// On a shll install the captured PATH gains shll's bin directory (see
+// withManagedBin).
 //
 // A capture that cannot complete (timeout, non-zero exit, missing marker, no
 // HOME/PATH, no tmux on the captured PATH) returns the current process
@@ -144,6 +146,7 @@ func captureLoginEnv(ctx context.Context) ([]string, error) {
 	if !envHas(env, "HOME") || !envHas(env, "PATH") {
 		return nil, errors.New("the login shell reported no HOME or PATH")
 	}
+	env = withManagedBinEnv(env, shllBinDirFn())
 	if !onPath(envValueOf(env, "PATH"), "tmux") {
 		return nil, errors.New("tmux is not on the PATH the login shell built")
 	}

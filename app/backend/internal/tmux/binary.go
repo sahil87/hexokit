@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"hexokit/internal/selfpath"
 )
 
 // ShimMarker is the frozen ownership marker embedded in the PATH shim written
@@ -35,8 +37,34 @@ var (
 	realBinaryCache = map[binaryCacheKey]string{}
 )
 
-// FindRealBinary resolves the real tmux binary from pathEnv (a PATH-style
-// list), skipping the rk tmux-guard shim:
+// managedBinaryFn is the seam over ManagedBinary.
+var managedBinaryFn = ManagedBinary
+
+// ManagedBinary returns the tmux shll installed beside this binary
+// (<shll root>/bin/tmux, a link shll re-points on every update), or "" when
+// this binary is not a shll install or the link is missing.
+func ManagedBinary() string {
+	dir := selfpath.ShllBinDir()
+	if dir == "" {
+		return ""
+	}
+	candidate := filepath.Join(dir, "tmux")
+	if !isExecutableFile(candidate) {
+		return ""
+	}
+	return candidate
+}
+
+func isExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// FindRealBinary resolves the real tmux binary. The tmux shll ships with
+// HexoKit (ManagedBinary) always wins: HexoKit depends on that build's
+// capabilities, so PATH order must not be able to swap in another tmux.
+// Without it (dev builds, test rigs) pathEnv (a PATH-style list) is searched,
+// skipping the rk tmux-guard shim:
 //
 //   - directory entries equal to shimDir are skipped (the installed layout);
 //   - any candidate whose head sniffs as the rk shim is skipped regardless of
@@ -45,6 +73,9 @@ var (
 //
 // The first surviving executable regular file named "tmux" wins.
 func FindRealBinary(pathEnv, shimDir string) (string, error) {
+	if managed := managedBinaryFn(); managed != "" {
+		return managed, nil
+	}
 	cleanShimDir := ""
 	if shimDir != "" {
 		cleanShimDir = filepath.Clean(shimDir)
@@ -57,8 +88,7 @@ func FindRealBinary(pathEnv, shimDir string) (string, error) {
 			continue
 		}
 		candidate := filepath.Join(dir, "tmux")
-		info, err := os.Stat(candidate)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		if !isExecutableFile(candidate) {
 			continue
 		}
 		if SniffsAsShim(candidate) {
@@ -95,7 +125,7 @@ func Binary() string {
 	return ResolveBinary(nil)
 }
 
-// ResolveBinary resolves the real tmux binary for env (or the current process
+// ResolveBinary resolves the real tmux binary (see FindRealBinary) for env (or the current process
 // environment when env is nil), skipping the rk tmux-guard shim. Positive
 // resolutions are cached by (PATH, shimDir); failures are never cached.
 func ResolveBinary(env []string) string {

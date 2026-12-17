@@ -26,8 +26,9 @@ func newDaemonAutostartCmd() *cobra.Command {
 		Use:   "autostart",
 		Short: "Start the daemon once at boot on Linux (login only on macOS)",
 		Long: `Register the HexoKit daemon with the OS's per-user service manager.
-On Linux, 'on' verifies that your login shell can find tmux, enables a
-systemd user unit, and enables lingering so the daemon starts once at boot.
+On Linux, 'on' verifies that shll's tmux is installed or that your
+login shell can find tmux, enables a systemd user unit, and
+enables lingering so the daemon starts once at boot.
 It may prompt for sudo when polkit refuses unprivileged lingering. If tmux
 or lingering cannot be enabled, nothing is left installed.
 
@@ -52,11 +53,11 @@ Off by default.`,
 		Short: "Register boot startup on Linux (login-only startup on macOS)",
 		Long: `Write and enable the per-user service registration. Idempotent.
 
-On Linux, first verify that the login shell can find tmux with a clean,
-service-like PATH, then enable the systemd user unit and lingering. The
-command tries unprivileged lingering first, then sudo (with a password
-prompt only on a TTY). Failure rolls back the unit and names the manual fix.
-With --now, the daemon starts only after lingering succeeds.
+On Linux, first verify that shll's tmux is installed or that the login shell
+can find tmux with a clean, service-like PATH, then enable the systemd user
+unit and lingering. The command tries unprivileged lingering first, then sudo
+(with a password prompt only on a TTY). Failure rolls back the unit and names
+the manual fix. With --now, the daemon starts only after lingering succeeds.
 
 On macOS, register a LaunchAgent that starts at login only (not boot).
 Without --now the daemon starts at the next boot on Linux or login on macOS;
