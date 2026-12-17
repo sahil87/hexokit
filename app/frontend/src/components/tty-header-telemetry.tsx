@@ -15,6 +15,8 @@ export const TTY_TELEMETRY_FOLD_WIDTHS = {
   model: 360,
   effort: 480,
   tps: 540,
+  ctxBar: 640,
+  tokens: 720,
   note: 840,
 } as const;
 

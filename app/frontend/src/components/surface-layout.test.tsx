@@ -1718,7 +1718,10 @@ describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () 
     // Context usage sits on the right after the flex-1 spacer and before PaneSegment
     // (mirroring Unified Row 2), and no folder path (tty-hdr-cwd) renders in split headers.
     const ctx = within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx");
+    expect(within(ctx).getByTestId("tty-hdr-ctx-bar")).toBeTruthy();
     expect(ctx.textContent).toContain("43%");
+    expect(within(ctx).getByTestId("tty-hdr-ctx-tokens").textContent).toBe("86k/200k");
+    expect(within(ctx).getByTestId("tty-hdr-ctx-tps").textContent).toBe("68t/s");
     expect(within(ttyHeader as HTMLElement).queryByTestId("tty-hdr-cwd")).toBeNull();
     const spacer = ttyHeader.querySelector("span.flex-1");
     expect(spacer).not.toBeNull();

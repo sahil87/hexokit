@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
 import {
   autoUpdate,
   flip,
@@ -12,7 +12,12 @@ import {
   useRole,
 } from "@floating-ui/react";
 import { DetailsPopover } from "./details-popover";
-import { getContextParts, getModelParts } from "./sidebar/registers";
+import {
+  CONTEXT_HIGH_PERCENT,
+  CONTEXT_WARN_PERCENT,
+  getContextParts,
+  getModelParts,
+} from "./sidebar/registers";
 import { useActionChord } from "@/hooks/use-action-chord";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useOccludes } from "@/hooks/use-occludes";
@@ -31,6 +36,10 @@ import { VERB_BUTTON_BASE } from "./pane-segment";
 
 const fieldClass = "inline-flex h-[30px] min-w-0 items-center gap-[7px]";
 const copyFieldClass = `${fieldClass} rounded px-1 hover:bg-bg-card hover:text-accent`;
+// Sibling `paneActions` (PaneSegment + CopyLink + PopOut + ▾) sit outside
+// `TerminalHeading` whereas split `tileWidth` includes right-side tile verbs.
+// Adding this offset aligns solo Row 2 with `TTY_TELEMETRY_FOLD_WIDTHS`.
+const ROW2_RIGHT_ACTIONS_OFFSET_PX = 148;
 
 export interface TerminalHeadingRename {
   editing: boolean;
@@ -64,9 +73,10 @@ function AgentDetailsContent({ win }: { win: WindowInfo }) {
 }
 
 /**
- * Right-aligned context usage pill (`pct · t/s`) + Agent details popover,
- * shared by Unified Row 2 (`TerminalHeading`) and Split TTY tile headers
- * (`SurfaceLayout`) so both TTY bars keep identical right-side anatomy.
+ * Right-aligned context usage pill (`[bar] pct · tokens · t/s`) + Agent details
+ * popover, shared by Unified Row 2 (`TerminalHeading`) and Split TTY tile
+ * headers (`SurfaceLayout`) so both TTY bars keep identical right-side anatomy
+ * and responsive folding.
  */
 export function TtyUsagePopover({
   win,
@@ -78,7 +88,7 @@ export function TtyUsagePopover({
   tileWidth?: number;
   /** Render a trailing hairline divider before adjacent right-side action controls. */
   hasRightActions?: boolean;
-  /** Compact split-tile styling (folds t/s on narrow tiles, adds data-no-tile-drag). */
+  /** Compact split-tile styling (adds data-no-tile-drag and compact padding/type). */
   compact?: boolean;
 }) {
   const pane = win.panes?.find((p) => p.isActive) ?? win.panes?.[0];
@@ -87,12 +97,34 @@ export function TtyUsagePopover({
   if (!usage) return null;
 
   const width = tileWidth !== undefined && tileWidth > 0 ? tileWidth : Number.POSITIVE_INFINITY;
-  const showTps = Boolean(usage.tpsText) && (!compact || width >= TTY_TELEMETRY_FOLD_WIDTHS.tps);
-  const speed = showTps ? usage.tpsText?.replace("t/s", " t/s") : undefined;
-  // When capacity is unknown (`percentText` absent), fall back to `tokensText`
-  // in compact split mode so context usage never renders blank.
-  const primaryText = usage.percentText ?? (compact ? usage.tokensText : undefined);
-  if (!primaryText && !speed) return null;
+  const ctxPct =
+    usage.percent !== undefined ? Math.max(0, Math.min(100, usage.percent)) : undefined;
+  const ctxTier =
+    ctxPct !== undefined && ctxPct >= CONTEXT_HIGH_PERCENT
+      ? "high"
+      : ctxPct !== undefined && ctxPct >= CONTEXT_WARN_PERCENT
+        ? "warn"
+        : "ok";
+  const ctxPctColor =
+    ctxTier === "high"
+      ? "text-signal-red"
+      : ctxTier === "warn"
+        ? "text-signal-yellow"
+        : "text-text-secondary";
+  const ctxBarFill =
+    ctxTier === "high"
+      ? "bg-signal-red"
+      : ctxTier === "warn"
+        ? "bg-signal-yellow"
+        : "bg-text-secondary";
+
+  const showCtxBar = ctxPct !== undefined && width >= TTY_TELEMETRY_FOLD_WIDTHS.ctxBar;
+  // When capacity is unknown (`percentText` absent), keep `tokensText` at every
+  // width so the context trigger never renders blank.
+  const showTokens = !usage.percentText || width >= TTY_TELEMETRY_FOLD_WIDTHS.tokens;
+  const showTps = Boolean(usage.tpsText) && width >= TTY_TELEMETRY_FOLD_WIDTHS.tps;
+  const hasPrimary = Boolean(usage.percentText || showTokens);
+  if (!hasPrimary && !showTps) return null;
 
   const popoverKey = `${pane?.paneId ?? win.windowId}-usage`;
   return (
@@ -107,29 +139,60 @@ export function TtyUsagePopover({
         key={popoverKey}
         label="Agent details"
         name={name}
-        triggerTestId={compact ? "tty-hdr-ctx" : undefined}
+        triggerTestId="tty-hdr-ctx"
         noTileDrag={compact}
         triggerAriaLabel={`Agent usage details: ${name}`}
         triggerClassName={
           compact
-            ? "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
-            : "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-[7px] whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+            ? "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-1.5 whitespace-nowrap rounded px-1 py-0.5 text-[11px] tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+            : "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
         }
         trigger={
           <>
-            {primaryText && (
+            {showCtxBar && ctxPct !== undefined && (
               <span
-                className={usage.percentText ? usage.percentColor : "text-text-secondary"}
-                title={usage.percentText ? "Context used" : usage.titleText}
+                aria-hidden="true"
+                data-testid="tty-hdr-ctx-bar"
+                className="inline-flex h-[5px] w-[28px] shrink-0 overflow-hidden rounded-[3px] border border-border bg-bg-inset"
               >
-                {primaryText}
+                <span
+                  className={`h-full rounded-[2px] ${ctxBarFill}`}
+                  style={{ width: `${ctxPct}%` }}
+                />
               </span>
             )}
-            {primaryText && speed && <span aria-hidden="true">·</span>}
-            {speed && (
-              <span data-testid={compact ? "tty-hdr-ctx-tps" : undefined} title="Tokens per second">
-                {speed}
+            {usage.percentText && (
+              <span className={ctxPctColor} title="Context used">
+                {usage.percentText}
               </span>
+            )}
+            {showTokens && (
+              <>
+                {usage.percentText && (
+                  <span aria-hidden="true" className="text-text-secondary/50">
+                    ·
+                  </span>
+                )}
+                <span
+                  data-testid="tty-hdr-ctx-tokens"
+                  className="text-text-secondary"
+                  title={usage.titleText}
+                >
+                  {usage.tokensText}
+                </span>
+              </>
+            )}
+            {showTps && usage.tpsText && (
+              <>
+                {hasPrimary && (
+                  <span aria-hidden="true" className="text-text-secondary/50">
+                    ·
+                  </span>
+                )}
+                <span data-testid="tty-hdr-ctx-tps" title="Tokens per second">
+                  {usage.tpsText}
+                </span>
+              </>
             )}
           </>
         }
@@ -156,6 +219,19 @@ export function TerminalHeading({
   hasRightActions?: boolean;
 }) {
   const { copiedKey, copy } = useCopyFeedback<"branch" | "folder">();
+  const headingRef = useRef<HTMLDivElement>(null);
+  const [headingWidth, setHeadingWidth] = useState(0);
+  useEffect(() => {
+    const el = headingRef.current;
+    if (!el) return;
+    const measure = () => setHeadingWidth(Math.round(el.clientWidth));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const pane = win.panes?.find((p) => p.isActive) ?? win.panes?.[0];
   const branch = pane?.gitBranch;
   const cwd = activePaneCwd(win);
@@ -166,10 +242,12 @@ export function TerminalHeading({
   const model = getModelParts(win);
   const usage = getContextParts(win);
   const hasDetails = Boolean(model || usage);
+  const usageWidth =
+    headingWidth > 0 ? headingWidth + (hasRightActions ? ROW2_RIGHT_ACTIONS_OFFSET_PX : 0) : undefined;
 
-  const chipLabel = model ? `${name} · ${model.modelText}` : name;
+  const chipLabel = model ? `${name} · ${model.displayText}` : name;
   const chipClass =
-    "rk-terminal-model rk-shell-no-drag inline-flex h-[22px] max-w-[26ch] shrink-0 items-center gap-1.5 rounded border border-border bg-bg-primary/40 px-1.5 text-[11px] leading-none text-text-secondary";
+    "rk-terminal-model rk-shell-no-drag inline-flex h-[22px] max-w-[34ch] shrink-0 items-center gap-1.5 rounded border border-border bg-bg-primary/40 px-1.5 text-[11px] leading-none text-text-secondary";
 
   const handleStartRename = () => {
     if (rename) rename.startEdit();
@@ -181,6 +259,7 @@ export function TerminalHeading({
 
   return (
     <div
+      ref={headingRef}
       role="group"
       aria-label={`Tab: ${win.name}`}
       data-testid="minimal-terminal-heading"
@@ -260,7 +339,7 @@ export function TerminalHeading({
         </Tip>
       )}
 
-      {showTelemetry && <TtyUsagePopover win={win} hasRightActions={hasRightActions} />}
+      {showTelemetry && <TtyUsagePopover win={win} tileWidth={usageWidth} hasRightActions={hasRightActions} />}
     </div>
   );
 }

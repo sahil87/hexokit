@@ -52,7 +52,13 @@ it("uses active pane usage, keeps warnings, and omits unavailable speed", async 
     panes: [{ paneId: "%1", paneIndex: 0, cwd: "/work", command: "claude", isActive: true, contextUsage }],
   });
   render(<TerminalHeading win={win} server="local" />);
+  expect(screen.getByRole("button", { name: "Agent details: Claude" })).toHaveTextContent("Claude · opus-4-6 · high");
   expect(screen.getByText("90%")).toHaveClass("text-signal-red");
+  const barFill = screen.getByTestId("tty-hdr-ctx-bar").firstElementChild as HTMLElement;
+  expect(barFill.className).toContain("bg-signal-red");
+  expect(barFill.style.width).toBe("90%");
+  expect(screen.getByTestId("tty-hdr-ctx-tokens")).toHaveTextContent("180k/200k");
+  expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
   expect(screen.queryByText(/t\/s/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Agent details/ }));
   const details = await screen.findByRole("dialog", { name: "Agent details" });
@@ -141,11 +147,14 @@ it("delegates agent telemetry to tiles when showTelemetry is false and never ren
   expect(screen.getByRole("button", { name: "Copy git branch" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Copy working directory path" })).toBeVisible();
   expect(screen.queryByRole("button", { name: /Agent details/ })).toBeNull();
-  expect(screen.queryByText(/95 t\/s/)).toBeNull();
+  expect(screen.queryByText(/95t\/s/)).toBeNull();
 
   // With telemetry enabled and no right-side actions, no orphaned border-r renders.
   rerender(<TerminalHeading win={win} server="local" showTelemetry hasRightActions={false} />);
   const usageTrigger = screen.getByRole("button", { name: /Agent usage details/ });
+  expect(usageTrigger).toHaveTextContent("4%");
+  expect(usageTrigger).toHaveTextContent("40k/1M");
+  expect(usageTrigger).toHaveTextContent("95t/s");
   expect(usageTrigger.parentElement?.className).not.toContain("border-r");
 
   // With right-side actions present, the divider renders between usage and paneActions.
@@ -172,27 +181,78 @@ it("TtyOverflowMenu opens Find, omits Copy pane ID / legacy exports, and hides w
   expect(screen.queryByRole("button", { name: "More terminal actions" })).toBeNull();
 });
 
-it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensText when capacity is absent", () => {
+it("TtyUsagePopover renders [bar] pct · tokens · t/s, applies warn/high tiers, folds progressively by width, and keeps tokensText when capacity is absent", () => {
   const win = makeWindowWithPanes({
     agentProvider: "pi",
     contextUsage: {
-      usedTokens: 86_000,
-      capacityTokens: 200_000,
-      percent: 43,
-      tps: 68,
+      usedTokens: 253_000,
+      capacityTokens: 1_000_000,
+      percent: 25,
+      tps: 29,
       model: "google/gemini-2.5-pro",
       observedAt: "2026-12-12T12:00:00Z",
       agentSession: "pi:abc",
     },
   });
-  const { rerender } = render(<TtyUsagePopover win={win} tileWidth={600} compact hasRightActions />);
-  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("43%");
-  expect(screen.getByTestId("tty-hdr-ctx-tps")).toHaveTextContent("68 t/s");
+  // Wide (>= 720): bar + pct + tokens + t/s
+  const { rerender } = render(<TtyUsagePopover win={win} tileWidth={800} compact hasRightActions />);
+  const bar = screen.getByTestId("tty-hdr-ctx-bar");
+  const fill = bar.firstElementChild as HTMLElement;
+  expect(fill.className).toContain("bg-text-secondary");
+  expect(fill.style.width).toBe("25%");
+  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("25%");
+  expect(screen.getByTestId("tty-hdr-ctx-tokens")).toHaveTextContent("253k/1M");
+  expect(screen.getByTestId("tty-hdr-ctx-tps")).toHaveTextContent("29t/s");
 
-  rerender(<TtyUsagePopover win={win} tileWidth={500} compact hasRightActions />);
-  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("43%");
+  // 680px (< 720, >= 640): drops tokens, keeps bar + pct + t/s
+  rerender(<TtyUsagePopover win={win} tileWidth={680} compact hasRightActions />);
+  expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeVisible();
+  expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
+  expect(screen.getByTestId("tty-hdr-ctx-tps")).toHaveTextContent("29t/s");
+
+  // 580px (< 640, >= 540): drops bar, keeps pct + t/s
+  rerender(<TtyUsagePopover win={win} tileWidth={580} compact hasRightActions />);
+  expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+  expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
+  expect(screen.getByTestId("tty-hdr-ctx-tps")).toHaveTextContent("29t/s");
+
+  // 480px (< 540): drops t/s, keeps pct (works identically without compact too)
+  rerender(<TtyUsagePopover win={win} tileWidth={480} hasRightActions />);
+  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("25%");
+  expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+  expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
   expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
 
+  // Warn tier (>= 70%) + clamping > 100%
+  const warnWin = makeWindowWithPanes({
+    agentProvider: "pi",
+    contextUsage: {
+      usedTokens: 148_000,
+      capacityTokens: 200_000,
+      percent: 74,
+      observedAt: "2026-12-12T12:00:00Z",
+      agentSession: "pi:warn",
+    },
+  });
+  rerender(<TtyUsagePopover win={warnWin} tileWidth={800} />);
+  expect(screen.getByText("74%")).toHaveClass("text-signal-yellow");
+  expect((screen.getByTestId("tty-hdr-ctx-bar").firstElementChild as HTMLElement).className).toContain("bg-signal-yellow");
+
+  const overWin = makeWindowWithPanes({
+    agentProvider: "pi",
+    contextUsage: {
+      usedTokens: 220_000,
+      capacityTokens: 200_000,
+      percent: 110,
+      observedAt: "2026-12-12T12:00:00Z",
+      agentSession: "pi:over",
+    },
+  });
+  rerender(<TtyUsagePopover win={overWin} tileWidth={800} />);
+  expect((screen.getByTestId("tty-hdr-ctx-bar").firstElementChild as HTMLElement).style.width).toBe("100%");
+  expect((screen.getByTestId("tty-hdr-ctx-bar").firstElementChild as HTMLElement).className).toContain("bg-signal-red");
+
+  // Unknown capacity: omits bar, keeps tokensText even at narrow widths
   const noCap = makeWindowWithPanes({
     agentProvider: "pi",
     contextUsage: {
@@ -202,7 +262,8 @@ it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensT
     },
   });
   rerender(<TtyUsagePopover win={noCap} tileWidth={340} compact />);
-  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("45k tok");
+  expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+  expect(screen.getByTestId("tty-hdr-ctx-tokens")).toHaveTextContent("45k tok");
 });
 
 it("TtyOverflowMenu shows flat agent chat export rows only when canExportChat is true", async () => {
