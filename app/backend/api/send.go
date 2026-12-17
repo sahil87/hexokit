@@ -273,10 +273,11 @@ func (s *Server) resolveWindowActivePane(ctx context.Context, server, windowID s
 }
 
 // resolveWindowAgentPane returns the window's agent pane from one
-// request-scoped session snapshot, via the shared `sessions.ResolveAgentPane`
-// rollup (active-pane-first among @rk_pane_agent_session carriers, else the
-// first carrier). found=false means the window is absent OR no pane carries an
-// agent session — both fail closed as a 404 for an agent-targeted send.
+// request-scoped session snapshot, via `sessions.ResolveAgentContextPane`
+// (active-pane-first among @rk_pane_agent_session carriers, then known
+// lifecycle state, then recognized agent commands). found=false means the
+// window is absent OR no pane runs a recognized agent — both fail closed as a
+// 404 for an agent-targeted send.
 func (s *Server) resolveWindowAgentPane(ctx context.Context, server, windowID string) (paneID string, found bool, err error) {
 	sess, err := s.sessions.FetchSessions(ctx, server)
 	if err != nil {
@@ -288,7 +289,7 @@ func (s *Server) resolveWindowAgentPane(ctx context.Context, server, windowID st
 			if window.WindowID != windowID {
 				continue
 			}
-			_, _, id := sessions.ResolveAgentPane(window.Panes)
+			id := sessions.ResolveAgentContextPane(window.Panes)
 			return id, id != "", nil
 		}
 	}
