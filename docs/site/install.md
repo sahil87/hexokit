@@ -7,10 +7,10 @@ How to install HexoKit, keep it up to date, check your runtime, set up a develop
 Install via the [shll toolkit](https://shll.ai) bootstrap:
 
 ```bash
-curl -fsSL https://hexokit.com/install | sh
+curl -fsSL https://shll.ai/install | sh
 ```
 
-This installs the whole toolkit — HexoKit, its sibling tools (`wt` for the riff worktree flow, fab-kit, and the rest), and the shll meta-CLI — via Homebrew, handling tap trust automatically, then wires shell completion and agent hooks. It puts the `hexokit` binary on your `PATH`; the formula also installs `xk` as a fully interchangeable short alias (`rk` and `run-kit` are aliases too), so every command below works the same whether you type `hexokit`, `xk`, or `rk`. To install only HexoKit and shll, run `curl -fsSL https://hexokit.com/install | sh -s -- hexokit` instead (add siblings later with `shll install <tool>`).
+This installs the whole toolkit — HexoKit, its sibling tools (`wt` for the riff worktree flow, fab-kit, and the rest), and the shll meta-CLI — via Homebrew, handling tap trust automatically, then wires shell completion and agent hooks. It puts the `hexokit` binary on your `PATH`; the formula also installs `xk` as a fully interchangeable short alias (`rk` and `run-kit` are aliases too), so every command below works the same whether you type `hexokit`, `xk`, or `rk`. To install only HexoKit and shll, run `curl -fsSL https://shll.ai/install | sh -s -- hexokit` instead (add siblings later with `shll install <tool>`).
 
 Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `xk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
 
@@ -103,7 +103,7 @@ The CLI path is the primary one for a reason. On macOS the DMGs are ad-hoc signe
 On Linux the recommended path is the toolkit installer followed by the CLI:
 
 ```bash
-curl -fsSL https://hexokit.com/install | sh   # installs the toolkit, including the CLI
+curl -fsSL https://shll.ai/install | sh   # installs the toolkit, including the CLI
 xk desktop install                            # installs the app
 ```
 

@@ -82,19 +82,8 @@ jobs:
             tag="${GITHUB_REF#refs/tags/}"
           fi
           version="${tag#v}"
-          major="${version%%.*}"
-          update_homebrew_tap="false"
-          case "$major" in
-            ''|*[!0-9]*) ;;
-            *)
-              if [ "$major" -lt 4 ]; then
-                update_homebrew_tap="true"
-              fi
-              ;;
-          esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "update_homebrew_tap=$update_homebrew_tap" >> "$GITHUB_OUTPUT"
 
       - name: Build and package code bridge extension
         run: |
@@ -162,39 +151,6 @@ jobs:
             dist/checksums.txt
           generate_release_notes: true
           previous_tag: ${{ steps.release-base.outputs.base_tag }}
-
-      # Freeze Formula/hexokit.rb at v3.x (v3.44.x): v4.0.0+ distributes via
-      # direct shll downloads and requires cycling tmux >= 3.8 sessions. Capping
-      # Homebrew at v3.x forces older Homebrew installs through v3.44.x (which
-      # shows MajorUpdateConfirmDialog) instead of silently jumping to v4.0.0.
-      - name: Update Homebrew tap
-        if: steps.version.outputs.update_homebrew_tap == 'true'
-        env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          version="${{ steps.version.outputs.version }}"
-
-          sha_darwin_arm64=$(sha256sum dist/hexokit-darwin-arm64.tar.gz | cut -d' ' -f1)
-          sha_darwin_amd64=$(sha256sum dist/hexokit-darwin-amd64.tar.gz | cut -d' ' -f1)
-          sha_linux_arm64=$(sha256sum dist/hexokit-linux-arm64.tar.gz | cut -d' ' -f1)
-          sha_linux_amd64=$(sha256sum dist/hexokit-linux-amd64.tar.gz | cut -d' ' -f1)
-
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/sahil87/homebrew-tap.git" /tmp/homebrew-tap
-
-          sed \
-            -e "s/VERSION_PLACEHOLDER/${version}/" \
-            -e "s/SHA_DARWIN_ARM64/${sha_darwin_arm64}/" \
-            -e "s/SHA_DARWIN_AMD64/${sha_darwin_amd64}/" \
-            -e "s/SHA_LINUX_ARM64/${sha_linux_arm64}/" \
-            -e "s/SHA_LINUX_AMD64/${sha_linux_amd64}/" \
-            .github/formula-template.rb > /tmp/homebrew-tap/Formula/hexokit.rb
-
-          cd /tmp/homebrew-tap
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/hexokit.rb
-          git commit -m "hexokit ${version}"
-          git push
 
   desktop-macos:
     needs: release

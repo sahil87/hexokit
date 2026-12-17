@@ -28,10 +28,10 @@ func TestInstallHint_DarwinAndLinux(t *testing.T) {
 		want     string
 	}{
 		{"darwin with shll", "darwin", lookPathWith("shll", "brew"), "install with: shll install"},
-		{"darwin without shll", "darwin", lookPathWith("brew"), "install with: curl -fsSL https://hexokit.com/install | sh"},
+		{"darwin without shll", "darwin", lookPathWith("brew"), "install with: curl -fsSL https://shll.ai/install | sh"},
 		{"linux with shll", "linux", lookPathWith("shll", "apt-get"), "install with: shll install"},
-		{"linux without shll", "linux", lookPathWith("apt-get", "dnf"), "install with: curl -fsSL https://hexokit.com/install | sh"},
-		{"linux empty PATH", "linux", lookPathWith(), "install with: curl -fsSL https://hexokit.com/install | sh"},
+		{"linux without shll", "linux", lookPathWith("apt-get", "dnf"), "install with: curl -fsSL https://shll.ai/install | sh"},
+		{"linux empty PATH", "linux", lookPathWith(), "install with: curl -fsSL https://shll.ai/install | sh"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestUpgradeHint(t *testing.T) {
 		},
 		{
 			"darwin without shll", "darwin", lookPathWith("brew"),
-			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://hexokit.com/install | sh) then run: shll install",
+			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://shll.ai/install | sh) then run: shll install",
 		},
 		{
 			"linux with shll", "linux", lookPathWith("shll", "apt-get"),
@@ -71,7 +71,7 @@ func TestUpgradeHint(t *testing.T) {
 		},
 		{
 			"linux without shll", "linux", lookPathWith("apt-get"),
-			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://hexokit.com/install | sh) then run: shll install",
+			"tmux 3.6a is below the supported 3.8 — install shll (curl -fsSL https://shll.ai/install | sh) then run: shll install",
 		},
 		{
 			"other GOOS falls back", "freebsd", lookPathWith("shll", "brew"),

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # scripts/release.sh — Compute the next tag, create it, and push it.
 #
-# CI takes over from the tag push to cross-compile, package, create
-# the GitHub Release, and update the Homebrew tap formula.
+# CI takes over from the tag push to cross-compile, package, and create
+# the GitHub Release.
 # (see .github/workflows/release.yml)
 #
 # This script is tag-driven: it does NOT modify any tracked files
@@ -124,4 +124,4 @@ git -C "$repo_root" tag "$new_tag"
 git -C "$repo_root" push origin "$new_tag"
 
 echo ""
-echo "Done — $new_tag pushed. CI will cross-compile, create the GitHub Release, and update the Homebrew tap."
+echo "Done — $new_tag pushed. CI will cross-compile and create the GitHub Release."

@@ -411,12 +411,12 @@ func runUpdateCLILeg(ctx context.Context, sink outputSink, resolved string, skip
 		if selfpath.IsShllInstalled(resolved) {
 			sink.Dataf("hexokit v%s is managed by shll, but 'shll' was not found on PATH.\n", version)
 			sink.Dataf("Ensure ~/.local/share/shll/bin is on PATH, or reinstall with:\n")
-			sink.Dataf("  curl -fsSL https://hexokit.com/install | sh\n")
+			sink.Dataf("  curl -fsSL https://shll.ai/install | sh\n")
 			return nil
 		}
 		sink.Dataf("hexokit v%s was not installed via shll or Homebrew.\n", version)
 		sink.Dataf("Update manually (git pull && just build), or install with:\n")
-		sink.Dataf("  curl -fsSL https://hexokit.com/install | sh\n")
+		sink.Dataf("  curl -fsSL https://shll.ai/install | sh\n")
 		return nil
 	}
 

@@ -394,7 +394,7 @@ func TestUpdate_Quiet_NotBrewGuidanceSurvives(t *testing.T) {
 	if !strings.Contains(stdout.String(), "was not installed via shll or Homebrew") {
 		t.Errorf("--quiet must keep the unmanaged guidance on stdout, got: %q", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "https://hexokit.com/install") {
+	if !strings.Contains(stdout.String(), "https://shll.ai/install") {
 		t.Errorf("--quiet must keep the install hint, got: %q", stdout.String())
 	}
 }
@@ -1598,7 +1598,7 @@ func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {
 	if !strings.Contains(stdout.String(), "managed by shll, but 'shll' was not found") {
 		t.Errorf("stdout = %q, want missing-shll guidance", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "https://hexokit.com/install") {
+	if !strings.Contains(stdout.String(), "https://shll.ai/install") {
 		t.Errorf("stdout = %q, want install guidance", stdout.String())
 	}
 }
