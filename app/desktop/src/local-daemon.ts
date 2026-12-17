@@ -18,6 +18,8 @@
  * (Constitution VI — viewer shell).
  */
 
+import { posix } from "node:path";
+
 /** Detection result shape returned over the `daemon:status` channel. */
 export type DaemonStatus =
   | { installed: false }
@@ -96,9 +98,29 @@ export function daemonMenuModel(info: DaemonMenuInfo): DaemonMenuModel {
   return { statusLabel: `${status}${versionSuffix}`, start, restart, restartFull, stop };
 }
 
+/** The environment variables that relocate shll's managed root. */
+export interface ShllEnv {
+  SHLL_HOME?: string | undefined;
+  XDG_DATA_HOME?: string | undefined;
+}
+
 /**
- * Per-platform brew bin directories — the single source behind both the rk
- * binary candidates and the PATH augmentation. Windows has no rk daemon/tmux
+ * The bin directory of shll's managed installs. Must match shll's own
+ * resolution order (`ManagedHomeWithEnv` in sahil87/shll): `$SHLL_HOME`, then
+ * `$XDG_DATA_HOME/shll`, then `~/.local/share/shll`. Null where shll has no
+ * installs.
+ */
+export function shllBinDir(platform: string, env: ShllEnv, homeDir: string): string | null {
+  if (platform !== "darwin" && platform !== "linux") return null;
+  const shllHome = env.SHLL_HOME?.trim();
+  if (shllHome) return posix.join(shllHome, "bin");
+  const dataHome = env.XDG_DATA_HOME?.trim();
+  if (dataHome) return posix.join(dataHome, "shll", "bin");
+  return posix.join(homeDir, ".local", "share", "shll", "bin");
+}
+
+/**
+ * Per-platform brew bin directories. Windows has no rk daemon/tmux
  * concept — no dirs, local section suppressed.
  */
 function brewBinDirs(platform: string): string[] {
@@ -115,34 +137,42 @@ function brewBinDirs(platform: string): string[] {
 /**
  * Fixed rk binary candidates per platform, checked BEFORE any PATH lookup:
  * GUI-launched Electron does not inherit the login-shell PATH on macOS (it
- * gets `/usr/bin:/bin:…`), so a Homebrew-installed `rk` never resolves via
- * PATH there. Linux GUI sessions have the same trap for linuxbrew's prefix.
+ * gets `/usr/bin:/bin:…`), so neither a shll-managed nor a Homebrew-installed
+ * `rk` resolves via PATH there. Linux GUI sessions have the same trap. shll
+ * comes first: a Homebrew copy beside it is a leftover of the older install.
  */
-export function rkCandidatePaths(platform: string): string[] {
-  return brewBinDirs(platform).map((dir) => `${dir}/rk`);
+export function rkCandidatePaths(platform: string, shllBin: string | null): string[] {
+  const dirs = brewBinDirs(platform);
+  return (shllBin === null ? dirs : [shllBin, ...dirs]).map((dir) => `${dir}/rk`);
 }
 
 /**
- * Append the platform's brew bin dirs to a PATH when missing — the spawn-site
+ * Add shll's and the platform's brew bin dirs to a PATH when missing — the spawn-site
  * half of the GUI PATH trap: resolving the rk BINARY via `rkCandidatePaths`
  * is not enough, because the spawned rk inherits Electron's GUI PATH
  * (`/usr/bin:/bin:…` on macOS) and its own `exec.LookPath("tmux")` then
  * fails. `main.ts` `runRk` passes the augmented PATH as an env override, and
  * the tmux server tree started by `rk daemon start` inherits it wholesale.
+ * The brew dirs are appended so they never shadow system binaries. shll's dir
+ * is prepended: it holds only the toolkit's own commands, and its managed
+ * tmux must win over a system or Homebrew one.
  * Dirs already present are not duplicated; win32/unknown platforms (and a
  * PATH that already carries every dir) pass through unchanged.
  */
-export function augmentPath(platform: string, currentPath: string | undefined): string {
-  const dirs = brewBinDirs(platform);
-  if (dirs.length === 0) return currentPath ?? "";
-  const present = new Set((currentPath ?? "").split(":").filter((p) => p !== ""));
-  const missing = dirs.filter((dir) => !present.has(dir));
-  if (currentPath === undefined || currentPath === "") return missing.join(":");
-  if (missing.length === 0) return currentPath;
+export function augmentPath(
+  platform: string,
+  currentPath: string | undefined,
+  shllBin: string | null,
+): string {
+  const path = currentPath ?? "";
+  const present = new Set(path.split(":").filter((p) => p !== ""));
+  const before = shllBin !== null && !present.has(shllBin) ? [shllBin] : [];
+  const after = brewBinDirs(platform).filter((dir) => !present.has(dir));
+  if (path === "") return [...before, ...after].join(":");
   // Reuse an existing trailing separator rather than doubling it — "::" is an
   // empty PATH segment, which POSIX resolves as the current directory.
-  const separator = currentPath.endsWith(":") ? "" : ":";
-  return `${currentPath}${separator}${missing.join(":")}`;
+  const base = after.length > 0 && path.endsWith(":") ? path.slice(0, -1) : path;
+  return [...before, base, ...after].join(":");
 }
 
 /**

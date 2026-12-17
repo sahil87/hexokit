@@ -30,7 +30,7 @@ function startDaemon(origin) {
 }
 
 fs.existsSync = (path) => {
-  if (typeof path === "string" && /^\/(opt\/homebrew|home\/linuxbrew\/\.linuxbrew|usr\/local)\/bin\/rk$/.test(path)) {
+  if (typeof path === "string" && /\/bin\/rk$/.test(path)) {
     return false;
   }
   return originalExistsSync(path);

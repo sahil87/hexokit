@@ -18,23 +18,55 @@ import {
   rkCandidatePaths,
   rkInvocationErrorMessage,
   rkTimeoutMessage,
+  shllBinDir,
 } from "./local-daemon";
+
+const SHLL_BIN = "/Users/me/.local/share/shll/bin";
+
+// ─── shllBinDir ─────────────────────────────────────────────────────────────
+
+test("shllBinDir defaults to ~/.local/share/shll/bin on darwin and linux", () => {
+  assert.equal(shllBinDir("darwin", {}, "/Users/me"), SHLL_BIN);
+  assert.equal(shllBinDir("linux", {}, "/home/me"), "/home/me/.local/share/shll/bin");
+});
+
+test("shllBinDir follows shll's override order: SHLL_HOME, then XDG_DATA_HOME", () => {
+  assert.equal(shllBinDir("linux", { XDG_DATA_HOME: "/data" }, "/home/me"), "/data/shll/bin");
+  assert.equal(
+    shllBinDir("linux", { SHLL_HOME: "/opt/shll/", XDG_DATA_HOME: "/data" }, "/home/me"),
+    "/opt/shll/bin",
+  );
+});
+
+test("shllBinDir ignores blank overrides", () => {
+  assert.equal(shllBinDir("darwin", { SHLL_HOME: " ", XDG_DATA_HOME: "" }, "/Users/me"), SHLL_BIN);
+});
+
+test("shllBinDir is null where shll has no installs", () => {
+  assert.equal(shllBinDir("win32", { SHLL_HOME: "C:\\shll" }, "C:\\Users\\me"), null);
+  assert.equal(shllBinDir("sunos", {}, "/home/me"), null);
+});
 
 // ─── rkCandidatePaths ───────────────────────────────────────────────────────
 
-test("darwin candidates are homebrew-first then /usr/local", () => {
-  assert.deepEqual(rkCandidatePaths("darwin"), ["/opt/homebrew/bin/rk", "/usr/local/bin/rk"]);
+test("darwin candidates are shll, then homebrew, then /usr/local", () => {
+  assert.deepEqual(rkCandidatePaths("darwin", SHLL_BIN), [
+    `${SHLL_BIN}/rk`,
+    "/opt/homebrew/bin/rk",
+    "/usr/local/bin/rk",
+  ]);
 });
 
-test("linux candidates are linuxbrew-first then /usr/local", () => {
-  assert.deepEqual(rkCandidatePaths("linux"), [
+test("linux candidates are shll, then linuxbrew, then /usr/local", () => {
+  assert.deepEqual(rkCandidatePaths("linux", "/home/me/.local/share/shll/bin"), [
+    "/home/me/.local/share/shll/bin/rk",
     "/home/linuxbrew/.linuxbrew/bin/rk",
     "/usr/local/bin/rk",
   ]);
 });
 
-test("win32 has no candidates — the local section is suppressed there", () => {
-  assert.deepEqual(rkCandidatePaths("win32"), []);
+test("win32 has no candidates (no rk daemon concept)", () => {
+  assert.deepEqual(rkCandidatePaths("win32", null), []);
 });
 
 // ─── resolveRkBinary ────────────────────────────────────────────────────────
@@ -65,46 +97,69 @@ test("resolveRkBinary with no candidates (win32) is the bare PATH lookup", () =>
 
 test("augmentPath appends both brew dirs to the darwin GUI PATH", () => {
   assert.equal(
-    augmentPath("darwin", "/usr/bin:/bin:/usr/sbin:/sbin"),
+    augmentPath("darwin", "/usr/bin:/bin:/usr/sbin:/sbin", null),
     "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
   );
 });
 
 test("augmentPath appends only the missing dir (no duplicates)", () => {
   assert.equal(
-    augmentPath("darwin", "/opt/homebrew/bin:/usr/bin:/bin"),
+    augmentPath("darwin", "/opt/homebrew/bin:/usr/bin:/bin", null),
     "/opt/homebrew/bin:/usr/bin:/bin:/usr/local/bin",
   );
 });
 
 test("augmentPath leaves a PATH that already has every brew dir unchanged", () => {
   const path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
-  assert.equal(augmentPath("darwin", path), path);
+  assert.equal(augmentPath("darwin", path, null), path);
 });
 
 test("augmentPath with an undefined or empty PATH yields just the brew dirs", () => {
-  assert.equal(augmentPath("darwin", undefined), "/opt/homebrew/bin:/usr/local/bin");
-  assert.equal(augmentPath("darwin", ""), "/opt/homebrew/bin:/usr/local/bin");
+  assert.equal(augmentPath("darwin", undefined, null), "/opt/homebrew/bin:/usr/local/bin");
+  assert.equal(augmentPath("darwin", "", null), "/opt/homebrew/bin:/usr/local/bin");
 });
 
 test("augmentPath does not double the separator when PATH ends with a colon", () => {
   assert.equal(
-    augmentPath("darwin", "/usr/bin:"),
+    augmentPath("darwin", "/usr/bin:", null),
     "/usr/bin:/opt/homebrew/bin:/usr/local/bin",
   );
 });
 
 test("augmentPath appends the linuxbrew prefix on linux", () => {
   assert.equal(
-    augmentPath("linux", "/usr/bin:/bin"),
+    augmentPath("linux", "/usr/bin:/bin", null),
     "/usr/bin:/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin",
   );
 });
 
 test("augmentPath passes win32 and unknown platforms through unchanged", () => {
-  assert.equal(augmentPath("win32", "C:\\Windows\\system32"), "C:\\Windows\\system32");
-  assert.equal(augmentPath("sunos", "/usr/bin"), "/usr/bin");
-  assert.equal(augmentPath("win32", undefined), "");
+  assert.equal(augmentPath("win32", "C:\\Windows\\system32", null), "C:\\Windows\\system32");
+  assert.equal(augmentPath("sunos", "/usr/bin", null), "/usr/bin");
+  assert.equal(augmentPath("win32", undefined, null), "");
+});
+
+test("augmentPath puts shll's bin dir first so its managed tmux wins", () => {
+  assert.equal(
+    augmentPath("darwin", "/usr/bin:/bin", SHLL_BIN),
+    `${SHLL_BIN}:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin`,
+  );
+  assert.equal(
+    augmentPath("darwin", "/opt/homebrew/bin:/usr/local/bin:/usr/bin", SHLL_BIN),
+    `${SHLL_BIN}:/opt/homebrew/bin:/usr/local/bin:/usr/bin`,
+  );
+});
+
+test("augmentPath keeps the user's position for a shll dir already on PATH", () => {
+  const path = `/opt/homebrew/bin:/usr/local/bin:${SHLL_BIN}:/usr/bin`;
+  assert.equal(augmentPath("darwin", path, SHLL_BIN), path);
+});
+
+test("augmentPath with an empty PATH yields shll's dir then the brew dirs", () => {
+  assert.equal(
+    augmentPath("darwin", "", SHLL_BIN),
+    `${SHLL_BIN}:/opt/homebrew/bin:/usr/local/bin`,
+  );
 });
 
 // ─── parseRkVersion ─────────────────────────────────────────────────────────
