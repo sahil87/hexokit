@@ -815,3 +815,23 @@ func TestIsSelfMuxTTYAndTabWebFragmentLocal(t *testing.T) {
 		t.Fatalf("got=(self=%v,%q,%q,%d) hits=%d, want (true,@12,hexokit,2) hits=0", res.IsSelf, gotWin, gotSrv, gotN, hits.Load())
 	}
 }
+
+func TestShortHostLabel(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal", "dev-ws-sahil-04"},
+		{"MacBook-Pro.local", "MacBook-Pro"},
+		{"loom2", "loom2"},
+		{"  studio  ", "studio"},
+		{"10.0.0.1", "10.0.0.1"},
+		{".local", ".local"},
+		{"   ", ""},
+	}
+	for _, tc := range cases {
+		if got := shortHostLabel(tc.in); got != tc.want {
+			t.Errorf("shortHostLabel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

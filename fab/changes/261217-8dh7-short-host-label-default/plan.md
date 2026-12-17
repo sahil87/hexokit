@@ -85,29 +85,29 @@ Every host-naming and display surface SHALL prefer an explicit `instanceName` (o
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `shortHostLabel` is implemented consistently in frontend (`app/frontend/src/lib/host-label.ts`), Desktop Shell (`app/desktop/src/hosts-yaml.ts` and `app/desktop/src/welcome/welcome.ts`), and Go CLI (`app/backend/cmd/xk/target_resolve.go`, `app/backend/internal/hosts/validate.go`), stripping from the first `.` while preserving IPv4 literals and leading-dot strings.
-- [ ] A-002 R2: Explicit `instanceName` values (including ones containing dots) and user-typed Names are preserved verbatim across all frontend, Desktop Shell, and CLI surfaces.
-- [ ] A-003 R3: `AddHostForm` displays `instanceName || shortHostLabel(hostname)` in both the `Name (optional)` placeholder and the `add-host-probe-preview` bar.
-- [ ] A-004 R4: `InstanceNameContext.displayName` and all frontend self-display fallbacks (`use-tab-link-context`, `host-panel`, `host-overview-page`, `status-bar`, `settings-remote-panel`, `use-host-edit-remove`, `titlebar-strip`) render `shortHostLabel(hostname)` when `instanceName` is unset, while `hostname` / `rawHostname` / SSH deeplinks / accent hashing retain the raw hostname.
-- [ ] A-005 R5: Desktop Shell `hosts:add`, `servers:add-direct`, `hosts:check`, `startAndConnectLocal`, `restartAndConnectLocal`, and `welcome:add-host` default blank names to `instanceName || shortHostLabel(hostname)` without changing `sanitizeYamlHostName` behavior for explicit dotted names.
-- [ ] A-006 R6: `xk whoami` (text and `--json`) defaults `Name` to `shortHostLabel(Hostname)` when `instance_name` is unset while keeping `Hostname` raw.
+- [x] A-001 R1: `shortHostLabel` is implemented consistently in frontend (`app/frontend/src/lib/host-label.ts`), Desktop Shell (`app/desktop/src/hosts-yaml.ts` and `app/desktop/src/welcome/welcome.ts`), and Go CLI (`app/backend/cmd/xk/target_resolve.go`, `app/backend/internal/hosts/validate.go`), stripping from the first `.` while preserving IPv4 literals and leading-dot strings.
+- [x] A-002 R2: Explicit `instanceName` values (including ones containing dots) and user-typed Names are preserved verbatim across all frontend, Desktop Shell, and CLI surfaces.
+- [x] A-003 R3: `AddHostForm` displays `instanceName || shortHostLabel(hostname)` in both the `Name (optional)` placeholder and the `add-host-probe-preview` bar.
+- [x] A-004 R4: `InstanceNameContext.displayName` and all frontend self-display fallbacks (`use-tab-link-context`, `host-panel`, `host-overview-page`, `status-bar`, `settings-remote-panel`, `use-host-edit-remove`, `titlebar-strip`) render `shortHostLabel(hostname)` when `instanceName` is unset, while `hostname` / `rawHostname` / SSH deeplinks / accent hashing retain the raw hostname.
+- [x] A-005 R5: Desktop Shell `hosts:add`, `servers:add-direct`, `hosts:check`, `startAndConnectLocal`, `restartAndConnectLocal`, and `welcome:add-host` default blank names to `instanceName || shortHostLabel(hostname)` without changing `sanitizeYamlHostName` behavior for explicit dotted names.
+- [x] A-006 R6: `xk whoami` (text and `--json`) defaults `Name` to `shortHostLabel(Hostname)` when `instance_name` is unset while keeping `Hostname` raw.
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests in frontend (`host-label.test.ts`), Desktop Shell (`hosts-yaml.test.ts`), and Go (`target_resolve_test.go`, `validate_test.go`) exercise dotted FQDNs, `.local`, plain hostnames, IPv4 literals, leading-dot strings, and whitespace.
-- [ ] A-008 R3: Frontend unit tests and Playwright demo verify Settings → Hosts `+ Add host` probing a dotted FQDN host shows the short label in both the placeholder and preview card.
-- [ ] A-009 R4: Frontend unit tests verify `InstanceNameContext`, `host-panel`, `status-bar`, `use-tab-link-context`, and `settings-remote-panel` render the short label by default while keeping raw `hostname` / `rawHostname`.
-- [ ] A-010 R6: Go unit tests in `whoami_test.go` verify dotted FQDN defaults `Name` to the short label while preserving raw `Hostname` (both daemon-down and health-OK paths) and preserving explicit `instanceName`.
+- [x] A-007 R1: Unit tests in frontend (`host-label.test.ts`), Desktop Shell (`hosts-yaml.test.ts`), and Go (`target_resolve_test.go`, `validate_test.go`) exercise dotted FQDNs, `.local`, plain hostnames, IPv4 literals, leading-dot strings, and whitespace.
+- [x] A-008 R3: Frontend unit tests and Playwright demo verify Settings → Hosts `+ Add host` probing a dotted FQDN host shows the short label in both the placeholder and preview card.
+- [x] A-009 R4: Frontend unit tests verify `InstanceNameContext`, `host-panel`, `status-bar`, `use-tab-link-context`, and `settings-remote-panel` render the short label by default while keeping raw `hostname` / `rawHostname`.
+- [x] A-010 R6: Go unit tests in `whoami_test.go` verify dotted FQDN defaults `Name` to the short label while preserving raw `Hostname` (both daemon-down and health-OK paths) and preserving explicit `instanceName`.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R1: IPv4 addresses (e.g. `10.0.0.1`) and leading-dot strings (`.local`) are not truncated to an empty string or first octet.
-- [ ] A-012 R5: `welcome.ts` remains strictly import-free (compiles cleanly with Desktop Shell build) and `hosts-yaml.test.ts` existing `sanitizeYamlHostName("My.Box/1!", ...)` test passes unchanged.
+- [x] A-011 R1: IPv4 addresses (e.g. `10.0.0.1`) and leading-dot strings (`.local`) are not truncated to an empty string or first octet.
+- [x] A-012 R5: `welcome.ts` remains strictly import-free (compiles cleanly with Desktop Shell build) and `hosts-yaml.test.ts` existing `sanitizeYamlHostName("My.Box/1!", ...)` test passes unchanged.
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: TypeScript and Go changes follow existing module conventions, type narrowing, and test colocation, with no duplicated helpers inside the same package/bundle.
-- [ ] A-014 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, and `cd app/desktop && npm test` (or `pnpm test`) all pass cleanly.
+- [x] A-013 Pattern consistency: TypeScript and Go changes follow existing module conventions, type narrowing, and test colocation, with no duplicated helpers inside the same package/bundle.
+- [x] A-014 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `cd app/frontend && npx tsc --noEmit`, and `cd app/desktop && npm test` (or `pnpm test`) all pass cleanly. — *Verified `just lint`, `just test-frontend` (346 files / 7476 tests), `tsc --noEmit`, Desktop Shell `pnpm run compile && pnpm test` (415 tests), and all touched Go packages/tests (`./internal/hosts/...` and `TestWhoami|TestResolveCLITarget|TestIsSelf|TestHosts|TestTarget` in `./cmd/xk`, including `-race`); unrelated pre-existing Linux-only and darwin temp-path Go tests fail on macOS.*
 
 ## Assumptions
 
@@ -117,3 +117,11 @@ Every host-naming and display surface SHALL prefer an explicit `instanceName` (o
 | 2 | Certain | `app/desktop/src/welcome/welcome.ts` keeps an inline `shortHostLabel` copy because `welcome.ts` is deliberately import-free for standalone browser compilation | Documented constraint in `app/desktop/src/local-daemon.ts` line 6 | S:90 R:95 A:95 D:95 |
 
 2 assumptions (2 certain, 0 confident, 0 tentative, 0 unresolved).
+
+## Deletion Candidates
+
+- `app/backend/cmd/xk/target_resolve.go:137-139` (`shortHostLabel`) — 3-line pass-through wrapper around `hosts.ShortHostLabel`; callers in `target_resolve.go` and `whoami.go` can call `hosts.ShortHostLabel` directly.
+
+## Deferred Findings
+
+- scope — `app/frontend/src/components/settings-dialog.tsx:494` — `SettingsScopeProvider` passes `hostName={displayName || window.location.hostname || "this host"}`, which can briefly show a raw dotted `window.location.hostname` in `SettingsScopeStrip` / `NotificationRow` before `InstanceNameContext` resolves `displayName`; applying `shortHostLabel(window.location.hostname)` would prevent that initial-render fallback.

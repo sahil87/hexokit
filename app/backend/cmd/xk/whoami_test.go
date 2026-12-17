@@ -305,6 +305,29 @@ func TestWhoamiLocalOnlyAndOfflineDegrade(t *testing.T) {
 			t.Errorf("got Name=%q Hostname=%q, want dev-ws-sahil-04 / %q", env.Result.Name, env.Result.Hostname, fqdn)
 		}
 	})
+
+	t.Run("explicit dotted instanceName is preserved verbatim", func(t *testing.T) {
+		const fqdn = "dev-ws-sahil-04.asia-south1-a.c.dev2-k8s.internal"
+		stubWhoamiServer(t,
+			map[string]any{"status": "ok", "hostname": fqdn, "instanceName": "My Box 2.0"},
+			tailnet.Status{State: tailnet.StateOff},
+		)
+
+		jOut, _, err := execWhoami(t, "--json")
+		if err != nil {
+			t.Fatalf("whoami --json err = %v", err)
+		}
+		var env struct {
+			OK     bool       `json:"ok"`
+			Result whoamiInfo `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(jOut), &env); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if env.Result.Name != "My Box 2.0" || env.Result.Hostname != fqdn {
+			t.Errorf("got Name=%q Hostname=%q, want My Box 2.0 / %q", env.Result.Name, env.Result.Hostname, fqdn)
+		}
+	})
 }
 
 func TestWhoamiTransportParseAndUsageError(t *testing.T) {
