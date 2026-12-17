@@ -61,7 +61,7 @@ Task runner: `just` (see `justfile`). Frontend deps managed by pnpm (in `app/fro
 
 ## Testing
 
-Run `just setup` once before attempting to run test cases — it installs frontend deps, playwright browsers, copies `.env.local`, and stages the tmux config for Go embed. Re-run when pulling dependency changes.
+Run `just setup` once before attempting to run test cases — it installs frontend deps, playwright browsers, copies `.env.local`, stages the tmux config for Go embed, and downloads/verifies/caches the pinned `sahil87/tmux` binary from `configs/tmux/pinned-version.env` via `scripts/ensure-pinned-tmux.sh`. Re-run when pulling dependency changes. All `just test*`, `just demo`, and `just pw` recipes prepend the cached pinned `tmux` `bin` dir to `PATH` (keeping `PATH` lookup intact for fake-tmux unit tests; set `RK_TEST_STOCK_TMUX=1` to opt out and use ambient `PATH` tmux).
 
 A fresh worktree has no `app/frontend/node_modules`, so Playwright and its Chromium are absent until `just setup` runs there — do not go looking for an install in sibling worktrees. `just setup` is also the way to get a headless browser for anything beyond e2e tests, e.g. a one-off screenshot of a local HTML file (a design study, an artifact preview): after setup, from `app/frontend`, `pnpm exec playwright screenshot --full-page file:///abs/path.html /tmp/out.png` or a short node script that `require("playwright")`s. This is outside the `just pw` rig (no dev server needed), so it is the one Playwright use that does not go through a `just` recipe.
 

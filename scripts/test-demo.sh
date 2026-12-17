@@ -2,12 +2,14 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pinned_tmux_dir="$("$repo_root/scripts/ensure-pinned-tmux.sh")"
+export PATH="$pinned_tmux_dir:$PATH"
 fixture="$(mktemp -d /tmp/rk-test-demo.XXXXXXXX)"
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture"/{scripts,bin,.demo,configs/tmux,app/{frontend,desktop}/tests/demo}
 cp -R "$repo_root/app/backend" "$fixture/app/"
-cp "$repo_root/scripts/"{demo,e2e-env}.sh "$fixture/scripts/"
-cp "$repo_root/configs/tmux/default.conf" "$fixture/configs/tmux/"
+cp "$repo_root/scripts/"{demo,e2e-env,ensure-pinned-tmux}.sh "$fixture/scripts/"
+cp "$repo_root/configs/tmux/"{default.conf,pinned-version.env} "$fixture/configs/tmux/"
 cp "$repo_root/"{.gitignore,justfile} "$fixture/"
 cd "$fixture"
 
@@ -125,6 +127,22 @@ for flag in --desktop-only --mobile-only; do
   grep -Fq 'require a web spec' flags.err || fail "Missing web-only flag diagnostic"
 done
 
+# Verify default demo.sh invocation prepends the pinned sahil87/tmux bin dir
+# ahead of /usr/bin:/bin (overriding both /usr/bin/tmux and any ambient shim).
+env -u RK_TEST_STOCK_TMUX just demo test-cli > pinned.out
+transcript=.demo/test-cli-cli.md
+pinned_home="$(sed -n 's/^home=//p' "$transcript")"
+pinned_rig="${pinned_home%/home}"
+git_bin="$(type -P git)"
+assert_line "$transcript" "path=$pinned_rig/bin:${pinned_tmux_dir}:/usr/bin:/bin:${git_bin%/*}"
+assert_line "$transcript" "PATH=$pinned_rig/bin:${pinned_tmux_dir}:/usr/bin:/bin:${git_bin%/*}"
+assert_cleanup "$transcript"
+
+# Opt out of pinned-tmux prepending for the remaining fixture passes so the
+# fake bin/tmux guard-shim wrapper stays first on PATH and exercises teardown
+# through a non-system PATH entry.
+export RK_TEST_STOCK_TMUX=1
+
 just demo test-cli > after.out
 transcript=.demo/test-cli-cli.md
 head -8 "$transcript" > shape.out
@@ -158,12 +176,11 @@ family="$(sed -n 's/^family=//p' "$transcript")"
 [[ "$family" =~ ^rk-test-e2e-[a-z0-9]+-$ ]] || fail "Unexpected tmux family: $family"
 assert_line "$transcript" "server=${family}0"
 tmux_bin="$(type -P tmux)"
-git_bin="$(type -P git)"
-assert_line "$transcript" "path=$rig/bin:/usr/bin:/bin:${tmux_bin%/*}:${git_bin%/*}"
+assert_line "$transcript" "path=$rig/bin:${tmux_bin%/*}:/usr/bin:/bin:${git_bin%/*}"
 # A rig `rk daemon start` keeps the rig's stub PATH in the rk-daemon server's
 # global env: the rig's HOME is not the account home, so no login shell
 # replaces it with the host's PATH.
-assert_line "$transcript" "PATH=$rig/bin:/usr/bin:/bin:${tmux_bin%/*}:${git_bin%/*}"
+assert_line "$transcript" "PATH=$rig/bin:${tmux_bin%/*}:/usr/bin:/bin:${git_bin%/*}"
 grep -Fq 'Generate the autocompletion script' "$transcript" || fail "Built rk command failed"
 for stub in 'gh: pr view' 'gig: roster' 'fab: status' 'wt: list' 'code-server: --help' 'claude: --help' 'codex: --help'; do
   assert_line "$transcript" "fake $stub"

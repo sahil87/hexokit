@@ -25,6 +25,11 @@ source "$SCRIPT_DIR/e2e-env.sh"
 RK_CODE_SERVER_PORT="$E2E_CODE_SERVER_PORT"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+if [[ "${RK_TEST_STOCK_TMUX:-}" != "1" ]]; then
+  PATH="$("$SCRIPT_DIR/ensure-pinned-tmux.sh"):$PATH"
+  export PATH
+fi
+
 # Rig count. 1 (the default) is the single-rig lane: one tmux server + one
 # `just dev` shared by a serial Playwright run — what developers run locally.
 # RK_E2E_WORKERS=N (N>1) is the multi-rig lane: N complete rigs on this box
