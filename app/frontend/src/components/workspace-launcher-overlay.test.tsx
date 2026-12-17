@@ -640,4 +640,102 @@ describe("WorkspaceLauncherOverlay v2", () => {
     fireEvent.click(screen.getByTestId("launcher-container-new-group"));
     expect(onNewGroup).toHaveBeenCalledTimes(1);
   });
+
+  it("matches shifted Digit1..9 e.code (Shift+1 -> key='!', code='Digit1') to jump without requiring e.key==='1'", async () => {
+    const { controller, onJumpWorkspace, onCreateWorkspace } = renderLauncher();
+
+    act(() => {
+      controller.openBloomed();
+    });
+    await flushPromises();
+
+    act(() => {
+      fireEvent.keyDown(window, { code: "Digit1", key: "!", shiftKey: true });
+    });
+    expect(onJumpWorkspace).toHaveBeenCalledWith("hexokit");
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("does not intercept Enter/Arrow keys inside Scan/+Add drawers, row buttons, or <select>", async () => {
+    const { controller, onCreateWorkspace, onCloneWorkspace } = renderLauncher();
+
+    act(() => {
+      controller.openBloomed({ openDrawer: "scan" });
+    });
+    await flushPromises();
+
+    // 1. ArrowDown inside Scan depth <select> must NOT be prevented or move list selection
+    const depthSelect = screen.getByLabelText("Scan depth");
+    depthSelect.focus();
+    const arrowNotCancelled = fireEvent.keyDown(depthSelect, { key: "ArrowDown" });
+    expect(arrowNotCancelled).toBe(true);
+
+    // 2. Enter on Preview (-p) button must NOT trigger background workspace launch
+    const previewBtn = screen.getByRole("button", { name: "Preview (-p)" });
+    previewBtn.focus();
+    fireEvent.keyDown(previewBtn, { key: "Enter" });
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+
+    // 3. Enter inside Scan directory <input> runs handleScan(false), NOT onCreateWorkspace
+    const scanInput = screen.getByLabelText("Scan directory");
+    fireEvent.change(scanInput, { target: { value: "~/work" } });
+    fireEvent.keyDown(scanInput, { key: "Enter" });
+    await flushPromises();
+    expect(mockScanHopRepos).toHaveBeenCalledWith("~/work", { depth: 3, dryRun: false });
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+
+    // 4. Open + Add / URL drawer -> Enter in Git URL input submits URL clone, NOT background repo
+    fireEvent.click(screen.getByTestId("launcher-add-toggle"));
+    const urlInput = screen.getByLabelText("Git URL to clone");
+    fireEvent.change(urlInput, { target: { value: "git@github.com:acme/rocket.git" } });
+    fireEvent.keyDown(urlInput, { key: "Enter" });
+    expect(onCloneWorkspace).toHaveBeenCalledWith({
+      server: "rocket",
+      url: "git@github.com:acme/rocket.git",
+      group: "sahil87",
+      bootMode: "shell",
+    });
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+
+    // 5. Re-open with no drawer; Enter on row action button (×) must NOT launch workspace
+    act(() => {
+      controller.openBloomed();
+    });
+    await flushPromises();
+    const rmBtn = screen.getByTestId("launcher-rm-planner");
+    rmBtn.focus();
+    fireEvent.keyDown(rmBtn, { key: "Enter" });
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("discards stale in-flight ?trees=1 response after hopData mutation (fetchGenRef)", async () => {
+    let resolveTrees!: (val: client.HopReposResponse) => void;
+    mockGetHopRepos
+      .mockResolvedValueOnce({ status: "ready", repos: SAMPLE_REPOS })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveTrees = resolve;
+          }),
+      );
+
+    const { controller } = renderLauncher();
+    act(() => {
+      controller.openBloomed();
+    });
+    await flushPromises();
+
+    // Remove planner while ?trees=1 is still in flight
+    fireEvent.click(screen.getByTestId("launcher-rm-planner"));
+    fireEvent.click(screen.getByTestId("launcher-rm-confirm-planner"));
+    await flushPromises();
+    expect(screen.queryByTestId("launcher-repo-planner")).toBeNull();
+
+    // Now the stale ?trees=1 resolves with planner still present -> must be discarded
+    await act(async () => {
+      resolveTrees({ status: "ready", repos: SAMPLE_REPOS });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("launcher-repo-planner")).toBeNull();
+  });
 });

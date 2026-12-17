@@ -526,6 +526,14 @@ func TestHopCloneWorkspace(t *testing.T) {
 		if strings.Contains(tmuxOps.createSessionCmdArgv[2], "outbox") {
 			t.Errorf("script string must not interpolate repo name: %s", tmuxOps.createSessionCmdArgv[2])
 		}
+		// Verify SIGINT trap guards Ctrl+C and resets before interactive shell exec.
+		script := tmuxOps.createSessionCmdArgv[2]
+		trapSetIdx := strings.Index(script, "trap : INT")
+		trapResetIdx := strings.Index(script, "trap - INT")
+		execIdx := strings.Index(script, `exec "${SHELL:-/bin/sh}"`)
+		if trapSetIdx < 0 || trapResetIdx <= trapSetIdx || execIdx <= trapResetIdx {
+			t.Errorf("clone script missing ordered trap : INT -> trap - INT -> exec shell: %s", script)
+		}
 
 		var got map[string]any
 		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
@@ -554,6 +562,18 @@ func TestHopCloneWorkspace(t *testing.T) {
 		}
 		if strings.Contains(tmuxOps.createSessionCmdArgv[2], "git@github.com") {
 			t.Errorf("script string must not interpolate url")
+		}
+	})
+
+	t.Run("ParseCloneBootMode parses valid and invalid modes", func(t *testing.T) {
+		if m, err := ParseCloneBootMode(""); err != nil || m != CloneBootModeShell {
+			t.Errorf("ParseCloneBootMode('') = (%q, %v)", m, err)
+		}
+		if m, err := ParseCloneBootMode("agent"); err != nil || m != CloneBootModeAgent {
+			t.Errorf("ParseCloneBootMode('agent') = (%q, %v)", m, err)
+		}
+		if _, err := ParseCloneBootMode("operator"); err == nil {
+			t.Error("ParseCloneBootMode('operator') = nil, want error")
 		}
 	})
 }

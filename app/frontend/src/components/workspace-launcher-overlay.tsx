@@ -22,6 +22,7 @@ import { useOptionalToast } from "@/components/toast";
 import { useOccludes } from "@/hooks/use-occludes";
 import { abbreviateHomePath } from "@/lib/format";
 import { prefersReducedMotion } from "@/lib/motion";
+import { deriveNameFromPath } from "@/lib/names";
 import {
   BOOT_MODE_LABEL,
   LAUNCHER_BOOT_MODES,
@@ -202,6 +203,8 @@ export function WorkspaceLauncherOverlay({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const scanDrawerRef = useRef<HTMLDivElement | null>(null);
+  const addDrawerRef = useRef<HTMLDivElement | null>(null);
   const explicitRailRef = useRef<WorkspaceLauncherRailKey | null>(null);
 
   useEffect(() => {
@@ -532,7 +535,7 @@ export function WorkspaceLauncherOverlay({
         onNewGroup();
       } else if (id === "ws-here") {
         const baseName = currentPath
-          ? { name: currentPath.split("/").filter(Boolean).pop() || activeServer || "workspace" }
+          ? { name: deriveNameFromPath(currentPath) || activeServer || "workspace" }
           : { name: activeServer || "workspace" };
         onCreateWorkspace(
           nextWorkspaceNameForRepo(baseName, servers),
@@ -582,13 +585,19 @@ export function WorkspaceLauncherOverlay({
       const cleanDir = dir.trim();
       if (!cleanDir || addingDir) return;
       setAddingDir(true);
+      const gen = ++fetchGenRef.current;
       void addHopRepo(cleanDir, group || undefined)
         .then((res) => {
           if (!mountedRef.current) return;
           setAddingDir(false);
-          setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
-          const base = cleanDir.split("/").filter(Boolean).pop() || "workspace";
-          const targetName = nextWorkspaceNameForRepo({ name: base }, servers);
+          if (fetchGenRef.current === gen) {
+            fetchGenRef.current += 1;
+            setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
+          }
+          const targetName = nextWorkspaceNameForRepo(
+            { name: deriveNameFromPath(cleanDir) || "workspace" },
+            servers,
+          );
           dismiss();
           onCreateWorkspace(targetName, cleanDir, bootMode);
         })
@@ -606,8 +615,10 @@ export function WorkspaceLauncherOverlay({
     (dir: string) => {
       const cleanDir = dir.trim();
       if (!cleanDir) return;
-      const base = cleanDir.split("/").filter(Boolean).pop() || "workspace";
-      const targetName = nextWorkspaceNameForRepo({ name: base }, servers);
+      const targetName = nextWorkspaceNameForRepo(
+        { name: deriveNameFromPath(cleanDir) || "workspace" },
+        servers,
+      );
       dismiss();
       onCreateWorkspace(targetName, cleanDir, bootMode);
     },
@@ -633,6 +644,7 @@ export function WorkspaceLauncherOverlay({
             setScanPreview(res.output || "(no changes)");
             return;
           }
+          fetchGenRef.current += 1;
           setScanPreview(null);
           setActiveDrawer(null);
           setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
@@ -654,6 +666,18 @@ export function WorkspaceLauncherOverlay({
     [scanning, scanDir, scanGroup, scanDepth, currentPath, toast],
   );
 
+  const handleSubmitAddDrawer = useCallback(() => {
+    if (addTab === "url") {
+      if (detectLauncherQueryKind(addUrl) === "url") {
+        handleSmartUrlClone(addUrl.trim(), addGroup.trim() || defaultTargetGroup);
+      }
+      return;
+    }
+    if (addDir.trim()) {
+      handleAddAndOpenDir(addDir.trim(), addGroup.trim() || defaultTargetGroup);
+    }
+  }, [addTab, addUrl, addDir, addGroup, defaultTargetGroup, handleSmartUrlClone, handleAddAndOpenDir]);
+
   const handleRemoveRepo = useCallback(
     (name: string) => {
       if (removingRepo) return;
@@ -661,6 +685,7 @@ export function WorkspaceLauncherOverlay({
       void removeHopRepo(name)
         .then((res) => {
           if (!mountedRef.current) return;
+          fetchGenRef.current += 1;
           setRemovingRepo(null);
           setConfirmRmRepo(null);
           setHopData(res);
@@ -712,6 +737,7 @@ export function WorkspaceLauncherOverlay({
       try {
         const res = await cloneHopRepo(target.name);
         if (!mountedRef.current) return;
+        fetchGenRef.current += 1;
         setHopData((prev) => ({
           ...prev,
           repos: prev.repos.map((r) =>
@@ -818,6 +844,7 @@ export function WorkspaceLauncherOverlay({
 
       if (
         !inTextInput &&
+        activeDrawer === null &&
         e.key === "/" &&
         !e.metaKey &&
         !e.ctrlKey &&
@@ -831,6 +858,7 @@ export function WorkspaceLauncherOverlay({
       }
 
       if (e.key === "ArrowDown") {
+        if (activeDrawer !== null || targetEl instanceof HTMLSelectElement) return;
         if (displayItems.length === 0) return;
         e.preventDefault();
         e.stopPropagation();
@@ -839,6 +867,7 @@ export function WorkspaceLauncherOverlay({
       }
 
       if (e.key === "ArrowUp") {
+        if (activeDrawer !== null || targetEl instanceof HTMLSelectElement) return;
         if (displayItems.length === 0) return;
         e.preventDefault();
         e.stopPropagation();
@@ -847,6 +876,7 @@ export function WorkspaceLauncherOverlay({
       }
 
       if (
+        activeDrawer === null &&
         (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
         (!inTextInput || (targetEl === filterInputRef.current && filter === "")) &&
         railOrder.length > 1
@@ -866,6 +896,37 @@ export function WorkspaceLauncherOverlay({
       }
 
       if (e.key === "Enter") {
+        const insideScanDrawer =
+          targetEl instanceof Node && Boolean(scanDrawerRef.current?.contains(targetEl));
+        const insideAddDrawer =
+          targetEl instanceof Node && Boolean(addDrawerRef.current?.contains(targetEl));
+
+        if (insideScanDrawer) {
+          if (targetEl instanceof HTMLInputElement) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleScan(false);
+          }
+          return;
+        }
+        if (insideAddDrawer) {
+          if (targetEl instanceof HTMLInputElement) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleSubmitAddDrawer();
+          }
+          return;
+        }
+        if (activeDrawer !== null) {
+          return;
+        }
+        if (
+          targetEl instanceof HTMLButtonElement ||
+          targetEl instanceof HTMLSelectElement
+        ) {
+          return;
+        }
+
         if (queryKind === "url") {
           e.preventDefault();
           e.stopPropagation();
@@ -901,18 +962,25 @@ export function WorkspaceLauncherOverlay({
 
       if (
         !inTextInput &&
+        activeDrawer === null &&
         !e.metaKey &&
         !e.ctrlKey &&
-        !e.altKey &&
-        e.key >= "1" &&
-        e.key <= "9"
+        !e.altKey
       ) {
-        const idx = Number(e.key) - 1;
-        const chosen = displayItems[idx];
-        if (chosen) {
-          e.preventDefault();
-          e.stopPropagation();
-          executeItem(chosen, e.shiftKey);
+        const codeMatch = /^Digit([1-9])$/.exec(e.code);
+        const digit = codeMatch
+          ? codeMatch[1]
+          : e.key >= "1" && e.key <= "9"
+            ? e.key
+            : null;
+        if (digit) {
+          const idx = Number(digit) - 1;
+          const chosen = displayItems[idx];
+          if (chosen) {
+            e.preventDefault();
+            e.stopPropagation();
+            executeItem(chosen, e.shiftKey);
+          }
         }
       }
     }
@@ -937,6 +1005,7 @@ export function WorkspaceLauncherOverlay({
     setPhase,
     executeItem,
     handleScan,
+    handleSubmitAddDrawer,
     handleSmartUrlClone,
     handleAddAndOpenDir,
   ]);
@@ -951,7 +1020,7 @@ export function WorkspaceLauncherOverlay({
     const repoName = deriveRepoNameFromUrl(trimmedFilter);
     spatialBadge = `Clone & Create: ${nextWorkspaceNameForRepo({ name: repoName }, servers)}`;
   } else if (queryKind === "path") {
-    const base = trimmedFilter.split("/").filter(Boolean).pop() || "workspace";
+    const base = deriveNameFromPath(trimmedFilter) || "workspace";
     spatialBadge = `+ Workspace: ${nextWorkspaceNameForRepo({ name: base }, servers)}`;
   } else if (railKey === "__setup" && !filter && hopData.status === "unconfigured") {
     spatialBadge = "Setup hop.yaml";
@@ -1176,6 +1245,7 @@ export function WorkspaceLauncherOverlay({
             {/* Always-on inline Scan drawer */}
             {activeDrawer === "scan" && hopData.status !== "missing" && (
               <div
+                ref={scanDrawerRef}
                 data-testid="launcher-scan-drawer"
                 className="flex flex-col gap-2 border-b border-border bg-bg-primary/90 px-3 py-2.5 text-xs"
               >
@@ -1258,6 +1328,7 @@ export function WorkspaceLauncherOverlay({
             {/* Always-on inline + Add / URL drawer */}
             {activeDrawer === "add" && hopData.status !== "missing" && (
               <div
+                ref={addDrawerRef}
                 data-testid="launcher-add-drawer"
                 className="flex flex-col gap-2 border-b border-border bg-bg-primary/90 px-3 py-2.5 text-xs"
               >

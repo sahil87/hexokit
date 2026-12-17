@@ -217,9 +217,34 @@ func (s *Server) handleHopRm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// CloneBootMode is the closed set of workspace boot modes accepted by
+// POST /api/hop/clone-workspace.
+type CloneBootMode string
+
+const (
+	CloneBootModeShell CloneBootMode = "shell"
+	CloneBootModeAgent CloneBootMode = "agent"
+)
+
+// ParseCloneBootMode parses a raw bootMode string into the closed
+// CloneBootMode enum. Empty strings default to CloneBootModeShell.
+func ParseCloneBootMode(raw string) (CloneBootMode, error) {
+	switch strings.TrimSpace(raw) {
+	case "", string(CloneBootModeShell):
+		return CloneBootModeShell, nil
+	case string(CloneBootModeAgent):
+		return CloneBootModeAgent, nil
+	default:
+		return "", fmt.Errorf("bootMode must be shell or agent")
+	}
+}
+
 // cloneWorkspaceShellScript runs `hop clone` visibly in a new workspace's
 // initial pane with every dynamic input passed strictly via positional argv
 // ($1..$7), never interpolated into a shell string (Constitution I).
+// `trap : INT` keeps the outer shell alive on Ctrl+C while letting the
+// foreground `hop` child keep default SIGINT handling; `trap - INT` restores
+// default behavior before exec'ing the interactive shell.
 const cloneWorkspaceShellScript = `
 hop_bin="$1"
 target="$2"
@@ -229,6 +254,7 @@ hop_group="$5"
 lookup_name="$6"
 boot_mode="$7"
 
+trap : INT
 if [ "$is_url" = "1" ]; then
   if [ -n "$hop_group" ]; then
     "$hop_bin" clone "$target" --group "$hop_group" --no-cd
@@ -239,6 +265,7 @@ else
   "$hop_bin" clone "$target"
 fi
 rc=$?
+trap - INT
 if [ "$rc" -ne 0 ]; then
   printf '\nhop clone exited with status %s — interactive shell ready.\n' "$rc"
   exec "${SHELL:-/bin/sh}"
@@ -292,12 +319,9 @@ func (s *Server) handleHopCloneWorkspace(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	bootMode := strings.TrimSpace(body.BootMode)
-	if bootMode == "" {
-		bootMode = "shell"
-	}
-	if bootMode != "shell" && bootMode != "agent" {
-		writeError(w, http.StatusBadRequest, "bootMode must be shell or agent")
+	bootMode, err := ParseCloneBootMode(body.BootMode)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -381,7 +405,7 @@ func (s *Server) handleHopCloneWorkspace(w http.ResponseWriter, r *http.Request)
 
 	cmdArgv := []string{
 		"sh", "-c", cloneWorkspaceShellScript, "_",
-		hopBin, cloneTarget, isURL, destPath, hopGroup, lookupName, bootMode,
+		hopBin, cloneTarget, isURL, destPath, hopGroup, lookupName, string(bootMode),
 	}
 	windowID, err := s.tmux.CreateSessionWithCommandID(sessionGroup, homeDir, body.Server, cmdArgv)
 	if err != nil {
