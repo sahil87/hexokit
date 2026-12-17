@@ -98,6 +98,12 @@ type OptionChangedEvent struct {
 	Name   string
 }
 
+// ExitEvent is emitted when tmux control mode is exiting (`%exit [reason]`).
+// Reason holds any trailing text after `%exit ` verbatim (empty for bare `%exit`).
+type ExitEvent struct {
+	Reason string
+}
+
 // UnknownEvent is the typed fallback for any `%`-prefixed notification not
 // recognised by ParseLine. The raw line is preserved for diagnostic logging.
 type UnknownEvent struct {
@@ -128,6 +134,7 @@ func (SessionRenamedEvent) isEvent()        {}
 func (UnlinkedWindowEvent) isEvent()        {}
 func (LayoutChangeEvent) isEvent()          {}
 func (OptionChangedEvent) isEvent()         {}
+func (ExitEvent) isEvent()                  {}
 func (UnknownEvent) isEvent()               {}
 func (MalformedEvent) isEvent()             {}
 func (IgnoredEvent) isEvent()               {}
@@ -262,10 +269,10 @@ func ParseLine(line string) Event {
 		// not relevant to per-session active-window tracking — drop.
 		return IgnoredEvent{}
 	case "exit":
-		// `%exit [reason]` — control mode is exiting. Treat as ignored
-		// here; the read loop will observe EOF and trigger reconnect via
-		// its normal path.
-		return IgnoredEvent{}
+		// `%exit [reason]` — control mode is exiting. Surface as ExitEvent so
+		// readLoop breaks and tears down the control client immediately rather
+		// than waiting for PTY/pipe EOF that may never arrive.
+		return ExitEvent{Reason: rest}
 	case "client-detached", "client-session-changed", "continue", "extended-output", "pause", "subscription-changed", "config-error":
 		// Other tmux 3.x notifications that don't affect the SSE
 		// snapshot — drop silently to avoid polluting the

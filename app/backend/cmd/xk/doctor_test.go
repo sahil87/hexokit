@@ -18,6 +18,7 @@ import (
 
 	"hexokit/internal/codeserver"
 	"hexokit/internal/config"
+	"hexokit/internal/daemon"
 	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/gui"
 	"hexokit/internal/homemigrate"
@@ -621,7 +622,10 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 	}
 	binary := tmux.Version{Major: 3, Minor: 8, Raw: "3.8a"}
 	driftSentence := func(server, raw string) string {
-		return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — restart your tmux server when convenient to pick it up (kills its sessions; pick a quiet moment)", server, raw)
+		if server == daemon.ServerSocket {
+			return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — restart safely with: xk daemon restart --full", server, raw)
+		}
+		return fmt.Sprintf("tmux 3.8a installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", server, raw, server, server)
 	}
 
 	t.Run("older server appends the drift sentence after the plain version", func(t *testing.T) {
@@ -699,7 +703,7 @@ func TestTmuxVersionCheckDriftNotes(t *testing.T) {
 			t.Errorf("below-floor + drift must stay OK, got %+v", c)
 		}
 		want := tmux.UpgradeHint(runtime.GOOS, exec.LookPath, "3.3") +
-			"; " + fmt.Sprintf("tmux 3.3 installed but running server %q is %s — restart your tmux server when convenient to pick it up (kills its sessions; pick a quiet moment)", "default", "3.1")
+			"; " + fmt.Sprintf("tmux 3.3 installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", "default", "3.1", "default", "default")
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}

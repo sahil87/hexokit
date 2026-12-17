@@ -33,6 +33,37 @@ const (
 // a hung tmux cannot block a dial/reconnect (Constitution: Process Execution).
 const serverProbeTimeout = 2 * time.Second
 
+// teardownWaitTimeout bounds cmd.Wait() after killing the control-mode child so
+// a wedged subprocess cannot block readLoop or Client.Close(). Variable (not
+// const) so unit tests can exercise the timeout branch without sleeping 2s.
+var teardownWaitTimeout = 2 * time.Second
+
+// waitProcessFn is the process-reap seam behind reapProcessBounded so unit
+// tests can simulate a stalled Wait() cleanly without leaking processes.
+var waitProcessFn = func(cmd *exec.Cmd) error { return cmd.Wait() }
+
+// reapProcessBounded kills cmd.Process (if started) and waits up to timeout for
+// cmd.Wait() to return. Always returns once timeout elapses so a stuck child
+// never wedges readLoop disconnect teardown or Client.Close().
+func reapProcessBounded(cmd *exec.Cmd, socket string, timeout time.Duration, waitFn func(*exec.Cmd) error) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Kill()
+	waitCh := make(chan struct{})
+	go func() {
+		_ = waitFn(cmd)
+		close(waitCh)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-waitCh:
+	case <-timer.C:
+		slog.Warn("tmuxctl: timed out waiting for control client exit", "socket", socket, "pid", cmd.Process.Pid, "timeout", timeout)
+	}
+}
+
 // dialFn opens a fresh control-mode subprocess + PTY for the given socket.
 // Returns (cmd, pty, error). Both cmd and pty must be released by the caller
 // (cmd.Wait + pty.Close) when the connection ends.
@@ -283,6 +314,7 @@ func (c *Client) readLoop(initialCmd *exec.Cmd, initialPty io.ReadWriteCloser) {
 		// the scanner buffer so we don't truncate large status replies.
 		scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
 
+	scanLoop:
 		for scanner.Scan() {
 			if c.ctx.Err() != nil {
 				break
@@ -290,13 +322,19 @@ func (c *Client) readLoop(initialCmd *exec.Cmd, initialPty io.ReadWriteCloser) {
 			line := scanner.Text()
 			ev := ParseLine(line)
 
-			switch ev.(type) {
+			switch v := ev.(type) {
 			case BeginEvent:
 				if !established {
 					established = true
 					c.sink.OnConnectionEstablished()
 				}
 				continue
+			case ExitEvent:
+				// Tmux control mode is exiting — tear down immediately instead
+				// of waiting for PTY/pipe EOF, which can hang across versions
+				// and pin the dying tmux server open on its socket.
+				slog.Debug("tmuxctl: control mode exit", "socket", c.socket, "reason", v.Reason)
+				break scanLoop
 			case EndEvent, ErrorEvent, IgnoredEvent:
 				continue
 			}
@@ -313,16 +351,14 @@ func (c *Client) readLoop(initialCmd *exec.Cmd, initialPty io.ReadWriteCloser) {
 			c.dispatch(ev)
 		}
 
-		// Read loop ended — either ctx cancelled (Close called) or EOF /
-		// scanner error. Wait for the watcher goroutine before closing and
-		// reaping so pipe fds are never closed concurrently with cmd.Wait().
+		// Read loop ended — either ctx cancelled (Close called), %exit
+		// received, or EOF / scanner error. Wait for the watcher goroutine
+		// before closing and reaping so pipe fds are never closed concurrently
+		// with cmd.Wait().
 		close(stopWatcher)
 		<-watcherDone
 		_ = ptmx.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
+		reapProcessBounded(cmd, c.socket, teardownWaitTimeout, waitProcessFn)
 
 		if c.ctx.Err() != nil {
 			return

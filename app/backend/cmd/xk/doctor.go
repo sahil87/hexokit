@@ -670,7 +670,11 @@ func tmuxDriftNotes(binary tmux.Version) []string {
 		if !ok || !sv.OlderThan(binary) {
 			continue
 		}
-		notes = append(notes, fmt.Sprintf("tmux %s installed but running server %q is %s — restart your tmux server when convenient to pick it up (kills its sessions; pick a quiet moment)", binary.Raw, server, sv.Raw))
+		if server == daemon.ServerSocket {
+			notes = append(notes, fmt.Sprintf("tmux %s installed but running server %q is %s — restart safely with: xk daemon restart --full", binary.Raw, server, sv.Raw))
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("tmux %s installed but running server %q is %s — to upgrade safely (kills its sessions; pick a quiet moment): xk daemon stop && tmux -L %s kill-server && xk mux snapshot restore %s --resume && xk daemon start", binary.Raw, server, sv.Raw, server, server))
 	}
 	return notes
 }
