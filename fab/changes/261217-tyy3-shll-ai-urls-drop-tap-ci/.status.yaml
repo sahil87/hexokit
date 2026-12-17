@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-17T06:03:21Z", driver: fab-new, iterations: 1, completed_at: "2026-12-17T06:09:33Z", first_started_at: "2026-12-17T06:03:21Z", active_s: 96}
     apply: {started_at: "2026-12-17T06:09:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:24:22Z", first_started_at: "2026-12-17T06:09:33Z", active_s: 889}
     review: {started_at: "2026-12-17T06:24:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:35:29Z", first_started_at: "2026-12-17T06:24:22Z", active_s: 667}
-    hydrate: {started_at: "2026-12-17T06:35:29Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T06:35:29Z"}
+    hydrate: {started_at: "2026-12-17T06:35:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T06:36:55Z", first_started_at: "2026-12-17T06:35:29Z", active_s: 86}
+    ship: {started_at: "2026-12-17T06:36:55Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T06:36:55Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 506
+    deleted: 131
+    net: 375
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 159
+        deleted: 128
+        net: 31
     tests:
-        added: 0
-        deleted: 0
+        added: 11
+        deleted: 11
         net: 0
-    computed_at: "2026-12-17T06:24:22Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-17T06:36:55Z"
+    computed_at_stage: hydrate
+summary: Point install/link URLs to shll.ai across backend, frontend, desktop shell, and docs; retire Homebrew tap release CI and formula template
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T06:35:29Z
+last_updated: 2026-12-17T06:36:55Z

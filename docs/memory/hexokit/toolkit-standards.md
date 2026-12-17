@@ -1452,11 +1452,10 @@ v0.1.18`** (260814-mx8e-install-policy-a-binary-audit), and **Policy B**
 (install *documentation* is centralized on hexokit.com — per-tool READMEs and
 doc pages MUST NOT carry per-formula `brew install sahil87/tap/<tool>` install
 *instructions*; they point at the curl bootstrap
-`curl -fsSL https://hexokit.com/install | sh` and `shll install <tool>` for
+`curl -fsSL https://shll.ai/install | sh` and `shll install <tool>` for
 subsets)
-audited @ **`shll v0.1.12`** (260720-ec6i-install-docs-policy-b; the
-hexokit.com bootstrap host per the standard's current text,
-260911-mljj-hexokit-brand-prose). Policy A binds all seven tap formulas + every sibling-invoking binary; Policy B binds the
+audited @ **`shll v0.1.12`** (260720-ec6i-install-docs-policy-b; shll.ai
+bootstrap host, 261217-tyy3-shll-ai-urls-drop-tap-ci). Policy A binds all seven tap formulas + every sibling-invoking binary; Policy B binds the
 six roster-tool repos + the tap README. Individual formula installs remain
 *supported* — only *documenting* them per-repo is prohibited.
 
@@ -1464,14 +1463,14 @@ six roster-tool repos + the tap README. Individual formula installs remain
 run-kit's install *documentation* — `README.md` and `docs/site/`, the pages the
 shll.ai site extracts — MUST NOT carry per-formula `brew install sahil87/tap/…`
 install instructions, and MUST NOT reference the retired `sahil87/tap/all`
-meta-formula. Install guidance points to the centralized hexokit.com bootstrap
-(the bare `curl -fsSL https://hexokit.com/install | sh`, which installs the
+meta-formula. Install guidance points to the centralized `https://shll.ai/install` bootstrap
+(the bare `curl -fsSL https://shll.ai/install | sh`, which installs the
 full toolkit; minimal subset `sh -s -- hexokit`, documented once) and, for
 sibling-tool prerequisites, `shll install <tool>` + a https://shll.ai link.
 The desktop shell's install suggestions (recover page not-installed
 `installCommand`, welcome page local hint) carry the same bare one-liner.
 (260720-ec6i-install-docs-policy-b, 260911-mljj-hexokit-brand-prose,
-261202-jb4o-install-docs-bare-one-liner)
+261202-jb4o-install-docs-bare-one-liner, 261217-tyy3-shll-ai-urls-drop-tap-ci)
 
 ### install-composition — Policy B (docs half) PASS
 The docs half passes: `README.md` and `docs/site/` carry **no per-formula
@@ -1488,7 +1487,7 @@ install guidance matches the wording in the conformant sibling READMEs
 (wt/hop/idea/tu):
 
 - **`README.md`** — the Install section carries the centralized
-  `curl -fsSL https://hexokit.com/install | sh` one-liner and no per-formula
+  `curl -fsSL https://shll.ai/install | sh` one-liner and no per-formula
   escape hatch, plus the agent-CLI ordering sentence (install the agent CLI
   first, or run `xk agent setup` after). The Troubleshooting *"wt not found"*
   entry addresses a minimal HexoKit-only install and points at `shll install
@@ -1496,8 +1495,8 @@ install guidance matches the wording in the conformant sibling READMEs
   earns its place: it is doc-carried install guidance, not the Policy-A binary
   hint.
 - **`docs/site/install.md`** — the Install lead-in names the bootstrap and
-  carries the bare curl block (`curl -fsSL https://hexokit.com/install | sh` —
-  the whole toolkit, the hexokit.com host per Policy B), the PATH/alias
+  carries the bare curl block (`curl -fsSL https://shll.ai/install | sh` —
+  the whole toolkit, the shll.ai host), the PATH/alias
   sentence, the single mention of the minimal `sh -s -- hexokit` option, and
   the agent-CLI ordering sentence; no "then run `shll install`" step. The
   Desktop app Linux block starts from the same bare one-liner before `rk

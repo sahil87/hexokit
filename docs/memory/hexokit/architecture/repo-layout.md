@@ -37,8 +37,8 @@ VERSION               # Semver source of truth (e.g. 0.1.0) — injected via ldf
 scripts/              # build.sh (frontend → copy dist → copy tmux.conf → go build), release.sh (bump VERSION, tag, push),
                       #   sync-skill.sh (skill bundle + topic pages → cmd/xk/skill/), dev-desktop.sh, build-desktop.sh,
                       #   test-*.sh / pw.sh (test harness), perf-idle-cpu.sh/.mjs (live-daemon idle-CPU probe) — see build-and-release.md and architecture/testing.md
-.github/              # workflows/release.yml (v* tag → cross-compile 4 targets → GitHub Release → Homebrew tap; desktop jobs
-                      #   attach packages) and formula-template.rb (Homebrew formula template) — see build-and-release.md
+.github/              # workflows/release.yml (v* tag → cross-compile 4 targets → GitHub Release; desktop jobs
+                      #   attach packages) — see build-and-release.md
 fab/                  # Fab-kit project config + changes
 docs/                 # memory/ (post-implementation truth), specs/ (pre-implementation intent), site/ (published pages), wiki/ (design studies)
 justfile              # Task runner — one-line recipes delegating to scripts/ (Constitution VIII)
