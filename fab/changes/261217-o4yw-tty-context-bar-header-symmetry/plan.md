@@ -89,33 +89,37 @@ Promote-on-solo / delegate-on-split SHALL remain intact: when `showTelemetry` is
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `<TtyUsagePopover>` renders the `28×5px` pill progress bar (`tty-hdr-ctx-bar`), percent, token ratio (`tty-hdr-ctx-tokens`), and compact speed (`tty-hdr-ctx-tps`) on both Unified Row 2 and Split TTY tile headers, and opens `Agent details` on click.
-- [ ] A-002 R2: `TTY_TELEMETRY_FOLD_WIDTHS` defines `ctxBar: 640` and `tokens: 720`, and `<TtyUsagePopover>` folds `tokens` (< 720px), `ctxBar` (< 640px), and `tps` (< 540px) symmetrically on both solo Row 2 (via `ResizeObserver` + right-actions offset) and split TTY tile headers (via `tileWidth`).
-- [ ] A-003 R3: `TerminalHeading` renders `[CLI · model · effort]` via `model.displayText` (`max-w-[34ch]`) when `showTelemetry` is true, and suppresses both model chip and usage pill when `showTelemetry` is false in split view.
+- [x] A-001 R1: `<TtyUsagePopover>` renders the `28×5px` pill progress bar (`tty-hdr-ctx-bar`), percent, token ratio (`tty-hdr-ctx-tokens`), and compact speed (`tty-hdr-ctx-tps`) on both Unified Row 2 and Split TTY tile headers, and opens `Agent details` on click.
+- [x] A-002 R2: `TTY_TELEMETRY_FOLD_WIDTHS` defines `ctxBar: 640` and `tokens: 720`, and `<TtyUsagePopover>` folds `tokens` (< 720px), `ctxBar` (< 640px), and `tps` (< 540px) symmetrically on both solo Row 2 (via `ResizeObserver` + right-actions offset) and split TTY tile headers (via `tileWidth`).
+- [x] A-003 R3: `TerminalHeading` renders `[CLI · model · effort]` via `model.displayText` (`max-w-[34ch]`) when `showTelemetry` is true, and suppresses both model chip and usage pill when `showTelemetry` is false in split view.
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: Progress bar fill clamps to `0–100%` and applies `bg-text-secondary`/`text-text-secondary` (< 70%), `bg-signal-yellow`/`text-signal-yellow` (≥ 70%), and `bg-signal-red`/`text-signal-red` (≥ 85%).
-- [ ] A-005 R1: When `capacityTokens` / `percent` is absent, `<TtyUsagePopover>` omits the progress bar and keeps `tokensText` visible at every width so the trigger never renders blank.
+- [x] A-004 R1: Progress bar fill clamps to `0–100%` and applies `bg-text-secondary`/`text-text-secondary` (< 70%), `bg-signal-yellow`/`text-signal-yellow` (≥ 70%), and `bg-signal-red`/`text-signal-red` (≥ 85%).
+- [x] A-005 R1: When `capacityTokens` / `percent` is absent, `<TtyUsagePopover>` omits the progress bar and keeps `tokensText` visible at every width so the trigger never renders blank.
 
 ### Scenario Coverage
 
-- [ ] A-006 R1, R2, R3: Unit tests in `minimal-terminal.test.tsx` and `surface-layout.test.tsx` and Playwright e2e tests in `tty-header-telemetry.spec.ts` pass via `just test-frontend` and `just pw test tty-header-telemetry`.
+- [x] A-006 R1, R2, R3: Unit tests in `minimal-terminal.test.tsx` and `surface-layout.test.tsx` and Playwright e2e tests in `tty-header-telemetry.spec.ts` pass via `just test-frontend` and `just pw test tty-header-telemetry`.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R2: Narrow desktop viewports (`1024px`, `800px`, `680px`, `640px`) on solo Row 2 fold gracefully with header height `36px` and `scrollWidth - clientWidth <= 1`, and split TTY tile header verbs remain uncrushed (`>= 24px`) within tile bounds.
+- [x] A-007 R2: Narrow desktop viewports (`1024px`, `800px`, `680px`, `640px`) on solo Row 2 fold gracefully with header height `36px` and `scrollWidth - clientWidth <= 1`, and split TTY tile header verbs remain uncrushed (`>= 24px`) within tile bounds.
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Changes reuse `getContextParts`, `getModelParts`, `CONTEXT_WARN_PERCENT`, `CONTEXT_HIGH_PERCENT`, and `TTY_TELEMETRY_FOLD_WIDTHS` without duplicating calculation logic.
-- [ ] A-009 Type safety & tests: `tsc --noEmit`, `just test-frontend`, and targeted Playwright e2e tests pass cleanly; updated e2e tests carry accurate Proves/Steps intent comments.
+- [x] A-008 Pattern consistency: Changes reuse `getContextParts`, `getModelParts`, `CONTEXT_WARN_PERCENT`, `CONTEXT_HIGH_PERCENT`, and `TTY_TELEMETRY_FOLD_WIDTHS` without duplicating calculation logic.
+- [x] A-009 Type safety & tests: `tsc --noEmit`, `just test-frontend`, and targeted Playwright e2e tests pass cleanly; updated e2e tests carry accurate Proves/Steps intent comments.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
