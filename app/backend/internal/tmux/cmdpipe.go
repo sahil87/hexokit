@@ -214,10 +214,13 @@ func (p *cmdPipePool) ensurePipe(ctx context.Context, slot *cmdPipeSlot) (*cmdPi
 
 	probeCtx, cancel := context.WithTimeout(ctx, cmdPipeProbeTimeout)
 	defer cancel()
-	feats := p.serverFeaturesFn(probeCtx, slot.server)
 	bootstrap, err := p.probeFn(probeCtx, slot.server)
-	if err != nil {
-		if !(errors.Is(err, errNoSessions) && feats.NoTarget) {
+	if err != nil && !errors.Is(err, errNoSessions) {
+		return nil, errPipeUnavailable
+	}
+	feats := p.serverFeaturesFn(probeCtx, slot.server)
+	if errors.Is(err, errNoSessions) {
+		if !feats.NoTarget {
 			return nil, errPipeUnavailable
 		}
 		bootstrap = ""

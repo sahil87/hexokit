@@ -153,36 +153,40 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/tmux/features.go` exposes `Features{OptionNotify, NoTarget, NoPTY bool}`, `ParseFeatures`, binary-identity-cached `ProbeFeatures(ctx)` (isolated temp socket), and side-effect-free `ServerFeatures(ctx, server)`; `version.go` parses `3.8a-hk1` as `3.8` (`BelowFloor() == false`) while rejecting vendor formats.
-- [ ] A-002 R2: `internal/tmuxctl` parses `%option-changed <scope> <target> <name>` into `OptionChangedEvent`, dispatches `EventSink.OnOptionChanged`, and bumps `Client.Generation()` only when `name` starts with `@rk_`.
-- [ ] A-003 R3: `api/tmuxctl_bridge.go` and `cmd/xk/serve.go` route `@rk_*` option changes to `apiServer.WakeSSE(server)` and pane-scoped `@rk_pane_agent_state` / `@rk_pane_step_start` changes to `chatStatsWorker.NotifyPane(server, paneID)` without blocking the read loop.
-- [ ] A-004 R4: `internal/tmuxctl/client.go` dials with `-f ignore-size,no-target,option-notify`, plain `StdinPipe`/`StdoutPipe` (no `creack/pty`, write-guarded), and no `_rk-ctl` anchor when features are present, and keeps the existing PTY + `_rk-ctl` path intact on stock tmux.
-- [ ] A-005 R5: `internal/tmux/cmdpipe.go` passes `-f ignore-size,no-target,no-output` and supports zero-session attach without `-t` when `ServerFeatures.NoTarget` is true, preserving exact stock behavior when false.
-- [ ] A-006 R6: `internal/tmuxctl/integration_test.go` exercises live `%option-changed` delivery (<50 ms) and anchor-free attach when `sahil87/tmux` is on `PATH` and auto-skips cleanly on stock tmux.
+- [x] A-001 R1: `internal/tmux/features.go` exposes `Features{OptionNotify, NoTarget, NoPTY bool}`, `ParseFeatures`, binary-identity-cached `ProbeFeatures(ctx)` (isolated temp socket), and side-effect-free `ServerFeatures(ctx, server)`; `version.go` parses `3.8a-hk1` as `3.8` (`BelowFloor() == false`) while rejecting vendor formats.
+- [x] A-002 R2: `internal/tmuxctl` parses `%option-changed <scope> <target> <name>` into `OptionChangedEvent`, dispatches `EventSink.OnOptionChanged`, and bumps `Client.Generation()` only when `name` starts with `@rk_`.
+- [x] A-003 R3: `api/tmuxctl_bridge.go` and `cmd/xk/serve.go` route `@rk_*` option changes to `apiServer.WakeSSE(server)` and pane-scoped `@rk_pane_agent_state` / `@rk_pane_step_start` changes to `chatStatsWorker.NotifyPane(server, paneID)` without blocking the read loop.
+- [x] A-004 R4: `internal/tmuxctl/client.go` dials with `-f ignore-size,no-target,option-notify`, plain `StdinPipe`/`StdoutPipe` (no `creack/pty`, write-guarded), and no `_rk-ctl` anchor when features are present, and keeps the existing PTY + `_rk-ctl` path intact on stock tmux.
+- [x] A-005 R5: `internal/tmux/cmdpipe.go` passes `-f ignore-size,no-target,no-output` and supports zero-session attach without `-t` when `ServerFeatures.NoTarget` is true, preserving exact stock behavior when false.
+- [x] A-006 R6: `internal/tmuxctl/integration_test.go` exercises live `%option-changed` delivery (<50 ms) and anchor-free attach when `sahil87/tmux` is on `PATH` and auto-skips cleanly on stock tmux.
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests verify `ParseFeatures` edge cases, `ProbeFeatures` cache hit and mtime/size invalidation, `ServerFeatures` stock/dead fallback, and `3.8a-hk1` version parsing.
-- [ ] A-008 R2: Unit tests verify `%option-changed` parsing for all 4 scopes (`server`, `session`, `window`, `pane`), malformed inputs, and `@rk_*` vs non-`@rk_*` generation bumping.
-- [ ] A-009 R3: Unit tests verify `hubSink.OnOptionChanged` calls `OnWakeSSE` for `@rk_*`, calls `OnChatStatsPane` only for pane-scoped `@rk_pane_agent_state`/`@rk_pane_step_start`, and ignores non-`@rk_*` options.
-- [ ] A-010 R4: Unit tests verify `controlClientFlags`, `pipeReadWriteCloser` write rejection and idempotent close, dead-server non-resurrection under `no-target`, and stock fallback; `cmdpipe_test.go` verifies `cmdPipeClientFlags` and zero-session `no-target` attach.
+- [x] A-007 R1: Unit tests verify `ParseFeatures` edge cases, `ProbeFeatures` cache hit and mtime/size invalidation, `ServerFeatures` stock/dead fallback, and `3.8a-hk1` version parsing.
+- [x] A-008 R2: Unit tests verify `%option-changed` parsing for all 4 scopes (`server`, `session`, `window`, `pane`), malformed inputs, and `@rk_*` vs non-`@rk_*` generation bumping.
+- [x] A-009 R3: Unit tests verify `hubSink.OnOptionChanged` calls `OnWakeSSE` for `@rk_*`, calls `OnChatStatsPane` only for pane-scoped `@rk_pane_agent_state`/`@rk_pane_step_start`, and ignores non-`@rk_*` options.
+- [x] A-010 R4: Unit tests verify `controlClientFlags`, `pipeReadWriteCloser` write rejection and idempotent close, dead-server non-resurrection under `no-target`, and stock fallback; `cmdpipe_test.go` verifies `cmdPipeClientFlags` and zero-session `no-target` attach.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R1: `ProbeFeatures` and `ServerFeatures` never start or interfere with live/default user tmux servers, always clean up temp probe dirs, and degrade silently to zero `Features{}` on error or timeout.
-- [ ] A-012 R4: Context cancellation / `Client.Close()` on a plain-pipe `no-pty` client cleanly closes both pipes, terminates and reaps the child `tmux` process, and leaves no goroutine or fd leaks under `-race`.
+- [x] A-011 R1: `ProbeFeatures` and `ServerFeatures` never start or interfere with live/default user tmux servers, always clean up temp probe dirs, and degrade silently to zero `Features{}` on error or timeout.
+- [x] A-012 R4: Context cancellation / `Client.Close()` on a plain-pipe `no-pty` client cleanly closes both pipes, terminates and reaps the child `tmux` process, and leaves no goroutine or fd leaks under `-race`.
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New code follows surrounding `internal/tmux`, `internal/tmuxctl`, and `api` idioms (explicit `exec.CommandContext` argv slices with bounded timeouts, scrubbed `TMUX`/`TMUX_PANE` env, package-var test seams, concise invariant-only comments).
-- [ ] A-014 No unnecessary duplication: Reuses `ResolveBinary`, `RunOutput`, `serverArgs`, `AgentStateOption`/`PaneStepStartOption`, and `ChatStatsWorker.NotifyPane`.
-- [ ] A-015 Lint and race suite pass: `just lint` and `just test-backend-race` exit 0 with zero errors or races.
+- [x] A-013 Pattern consistency: New code follows surrounding `internal/tmux`, `internal/tmuxctl`, and `api` idioms (explicit `exec.CommandContext` argv slices with bounded timeouts, scrubbed `TMUX`/`TMUX_PANE` env, package-var test seams, concise invariant-only comments).
+- [x] A-014 No unnecessary duplication: Reuses `ResolveBinary`, `RunOutput`, `serverArgs`, `AgentStateOption`/`PaneStepStartOption`, and `ChatStatsWorker.NotifyPane`.
+- [x] A-015 Lint and race suite pass: `just lint` and `just test-backend-race` exit 0 with zero errors or races.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change preserves the stock tmux PTY, `_rk-ctl` anchor, and safety-poll paths as required fallbacks without making existing code redundant.
 
 ## Assumptions
 

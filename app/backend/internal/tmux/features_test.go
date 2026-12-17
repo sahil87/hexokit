@@ -32,21 +32,6 @@ func TestParseFeatures(t *testing.T) {
 	}
 }
 
-func TestFeaturesHelpers(t *testing.T) {
-	if (Features{}).Any() {
-		t.Fatal("zero Features.Any() = true, want false")
-	}
-	a := Features{OptionNotify: true, NoTarget: true, NoPTY: false}
-	b := Features{OptionNotify: false, NoTarget: true, NoPTY: true}
-	if !a.Any() {
-		t.Fatal("non-zero Features.Any() = false, want true")
-	}
-	want := Features{NoTarget: true}
-	if got := a.Intersect(b); got != want {
-		t.Errorf("Intersect = %+v, want %+v", got, want)
-	}
-}
-
 func TestProbeFeatures_CachesByBinaryIdentity(t *testing.T) {
 	tmpDir := t.TempDir()
 	stub := filepath.Join(tmpDir, "tmux")

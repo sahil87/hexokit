@@ -745,3 +745,56 @@ func TestProductionDial_DeadServerDeclinedUnderNoTarget(t *testing.T) {
 		t.Fatalf("productionDial on dead socket under no-target = %v, want errServerDead", err)
 	}
 }
+
+func TestClient_PlainPipeSubprocessTeardownUnderRace(t *testing.T) {
+	// Exercise openWith + Client.Close() over a real subprocess wired via
+	// cmd.StdinPipe() / cmd.StdoutPipe() + newPipeReadWriteCloser so the
+	// stopWatcher / watcherDone / Close / cmd.Wait teardown sequence is
+	// verified under -race even on stock-tmux hosts.
+	dial := func(ctx context.Context, _ string) (*exec.Cmd, io.ReadWriteCloser, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-c", "printf '%s\\n' '%begin 1 1 0' '%option-changed pane %7 @rk_pane_agent_state'; exec cat")
+		stdinW, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, nil, err
+		}
+		stdoutR, err := cmd.StdoutPipe()
+		if err != nil {
+			_ = stdinW.Close()
+			return nil, nil, err
+		}
+		if err := cmd.Start(); err != nil {
+			_ = stdinW.Close()
+			_ = stdoutR.Close()
+			return nil, nil, err
+		}
+		return cmd, newPipeReadWriteCloser(stdoutR, stdinW), nil
+	}
+
+	sink := &recordingSink{}
+	c, err := openWith(context.Background(), "plain-pipe-test", sink, dial, realSleep)
+	if err != nil {
+		t.Fatalf("openWith: %v", err)
+	}
+
+	testutil.MustWaitUntil(t, 2*time.Second, func() bool {
+		return c.Generation() >= 1
+	}, "client did not receive %%option-changed over plain pipes within 2s")
+
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	// Second Close is idempotent.
+	if err := c.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if sink.established != 1 {
+		t.Errorf("established = %d, want 1", sink.established)
+	}
+	wantEv := OptionChangedEvent{Scope: "pane", Target: "%7", Name: "@rk_pane_agent_state"}
+	if len(sink.optionChanged) != 1 || sink.optionChanged[0] != wantEv {
+		t.Errorf("optionChanged = %+v, want [%+v]", sink.optionChanged, wantEv)
+	}
+}

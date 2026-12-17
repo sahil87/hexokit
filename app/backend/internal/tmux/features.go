@@ -27,20 +27,6 @@ type Features struct {
 	NoPTY        bool
 }
 
-// Any reports whether at least one custom feature is enabled.
-func (f Features) Any() bool {
-	return f.OptionNotify || f.NoTarget || f.NoPTY
-}
-
-// Intersect returns the capabilities present in both f and other.
-func (f Features) Intersect(other Features) Features {
-	return Features{
-		OptionNotify: f.OptionNotify && other.OptionNotify,
-		NoTarget:     f.NoTarget && other.NoTarget,
-		NoPTY:        f.NoPTY && other.NoPTY,
-	}
-}
-
 // ParseFeatures parses the comma-separated output of #{hexokit_features}.
 // Unknown tokens and empty output are silently ignored so stock tmux yields
 // zero Features.
@@ -60,9 +46,9 @@ func ParseFeatures(raw string) Features {
 }
 
 type binaryFeatureIdentity struct {
-	path  string
-	size  int64
-	mtime time.Time
+	path      string
+	size      int64
+	mtimeNano int64
 }
 
 var (
@@ -147,9 +133,9 @@ func resolveBinaryIdentity() (binPath string, id binaryFeatureIdentity, ok bool)
 		return "", binaryFeatureIdentity{}, false
 	}
 	return binPath, binaryFeatureIdentity{
-		path:  resolved,
-		size:  info.Size(),
-		mtime: info.ModTime(),
+		path:      resolved,
+		size:      info.Size(),
+		mtimeNano: info.ModTime().UnixNano(),
 	}, true
 }
 
