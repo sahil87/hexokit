@@ -98,6 +98,41 @@ func TestParseLine_LayoutChange(t *testing.T) {
 	}
 }
 
+func TestParseLine_OptionChanged(t *testing.T) {
+	resetLoggedUnknowns()
+	cases := []struct {
+		line string
+		want OptionChangedEvent
+	}{
+		{"%option-changed pane %3 @rk_pane_agent_state", OptionChangedEvent{Scope: "pane", Target: "%3", Name: "@rk_pane_agent_state"}},
+		{"%option-changed window @2 @rk_win_layout", OptionChangedEvent{Scope: "window", Target: "@2", Name: "@rk_win_layout"}},
+		{"%option-changed session $1 @rk_ses_color", OptionChangedEvent{Scope: "session", Target: "$1", Name: "@rk_ses_color"}},
+		{"%option-changed server - @rk_srv_origin", OptionChangedEvent{Scope: "server", Target: "-", Name: "@rk_srv_origin"}},
+	}
+	for _, tc := range cases {
+		ev := ParseLine(tc.line)
+		got, ok := ev.(OptionChangedEvent)
+		if !ok {
+			t.Fatalf("ParseLine(%q) = %T, want OptionChangedEvent", tc.line, ev)
+		}
+		if got != tc.want {
+			t.Errorf("ParseLine(%q) = %+v, want %+v", tc.line, got, tc.want)
+		}
+	}
+
+	malformed := []string{
+		"%option-changed",
+		"%option-changed pane",
+		"%option-changed pane %3",
+		"%option-changed pane  @rk_x",
+	}
+	for _, line := range malformed {
+		if _, ok := ParseLine(line).(MalformedEvent); !ok {
+			t.Errorf("ParseLine(%q) = %T, want MalformedEvent", line, ParseLine(line))
+		}
+	}
+}
+
 func TestParseLine_OutputDropped(t *testing.T) {
 	resetLoggedUnknowns()
 	if _, ok := ParseLine("%output %1 hello world").(IgnoredEvent); !ok {

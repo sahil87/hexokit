@@ -29,6 +29,7 @@ type recordingSink struct {
 	winRenamed        []WindowRenamedEvent
 	sessionsChanged   int
 	layout            []LayoutChangeEvent
+	optionChanged     []OptionChangedEvent
 }
 
 func (r *recordingSink) OnSessionWindowChanged(sid, wid string) {
@@ -60,6 +61,11 @@ func (r *recordingSink) OnLayoutChange(wid string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.layout = append(r.layout, LayoutChangeEvent{WindowID: wid})
+}
+func (r *recordingSink) OnOptionChanged(scope, target, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.optionChanged = append(r.optionChanged, OptionChangedEvent{Scope: scope, Target: target, Name: name})
 }
 func (r *recordingSink) OnConnectionLost() {
 	r.mu.Lock()
@@ -609,5 +615,133 @@ func TestWriteGuardedPTY_RevokesWriteDelegatesReadClose(t *testing.T) {
 	}
 	if !under.closeCalled {
 		t.Fatal("Close did not delegate to the underlying handle")
+	}
+}
+
+func TestClient_OptionChangedDispatchAndGenerationGate(t *testing.T) {
+	sink := &recordingSink{}
+	c := &Client{sink: sink}
+
+	// Non-@rk_ option invokes sink but does NOT bump generation.
+	c.dispatch(OptionChangedEvent{Scope: "server", Target: "-", Name: "@tpm_plugins"})
+	if c.Generation() != 0 {
+		t.Fatalf("Generation after non-@rk_ option = %d, want 0", c.Generation())
+	}
+
+	// @rk_ option invokes sink AND bumps generation, waking Waiters.
+	waitCh := c.Wait(0)
+	c.dispatch(OptionChangedEvent{Scope: "pane", Target: "%5", Name: "@rk_pane_agent_state"})
+	select {
+	case <-waitCh:
+	default:
+		t.Fatal("Wait(0) did not close immediately on @rk_ option change")
+	}
+	if c.Generation() != 1 {
+		t.Fatalf("Generation after @rk_ option = %d, want 1", c.Generation())
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.optionChanged) != 2 {
+		t.Fatalf("recorded optionChanged = %+v, want 2 events", sink.optionChanged)
+	}
+	if sink.optionChanged[1] != (OptionChangedEvent{Scope: "pane", Target: "%5", Name: "@rk_pane_agent_state"}) {
+		t.Errorf("second event = %+v, unexpected", sink.optionChanged[1])
+	}
+}
+
+func TestControlClientFlagsAndAttachArgs(t *testing.T) {
+	flagCases := []struct {
+		name  string
+		feats tmux.Features
+		want  string
+	}{
+		{"stock", tmux.Features{}, "ignore-size"},
+		{"option-notify only", tmux.Features{OptionNotify: true}, "ignore-size,option-notify"},
+		{"no-target only", tmux.Features{NoTarget: true}, "ignore-size,no-target"},
+		{"all custom", tmux.Features{OptionNotify: true, NoTarget: true, NoPTY: true}, "ignore-size,no-target,option-notify"},
+	}
+	for _, tc := range flagCases {
+		if got := controlClientFlags(tc.feats); got != tc.want {
+			t.Errorf("%s: controlClientFlags(%+v) = %q, want %q", tc.name, tc.feats, got, tc.want)
+		}
+	}
+
+	// Stock PTY attach with explicit target.
+	gotStock := buildControlAttachArgs("runkit", "main", "ignore-size", false)
+	wantStock := []string{"-L", "runkit", "-CC", "attach-session", "-t", "=main", "-f", "ignore-size"}
+	if !slices.Equal(gotStock, wantStock) {
+		t.Errorf("stock args = %v, want %v", gotStock, wantStock)
+	}
+
+	// Custom no-pty attach with existing session.
+	gotCustom := buildControlAttachArgs("runkit", "main", "ignore-size,no-target,option-notify", true)
+	wantCustom := []string{"-L", "runkit", "-C", "attach-session", "-t", "=main", "-f", "ignore-size,no-target,option-notify"}
+	if !slices.Equal(gotCustom, wantCustom) {
+		t.Errorf("custom args = %v, want %v", gotCustom, wantCustom)
+	}
+
+	// Custom no-pty anchor-free zero-session attach (no -t).
+	gotZero := buildControlAttachArgs("default", "", "ignore-size,no-target,option-notify", true)
+	wantZero := []string{"-C", "attach-session", "-f", "ignore-size,no-target,option-notify"}
+	if !slices.Equal(gotZero, wantZero) {
+		t.Errorf("zero-session args = %v, want %v", gotZero, wantZero)
+	}
+}
+
+func TestPipeReadWriteCloser_GuardAndIdempotentClose(t *testing.T) {
+	stdoutR, stdoutW := io.Pipe()
+	stdinR, stdinW := io.Pipe()
+	defer stdinR.Close()
+
+	go func() {
+		_, _ = stdoutW.Write([]byte("%begin 1 1 0\n"))
+		_ = stdoutW.Close()
+	}()
+
+	p := newPipeReadWriteCloser(stdoutR, stdinW)
+
+	if n, err := p.Write([]byte("kill-server\n")); n != 0 || !errors.Is(err, errBridgeWriteForbidden) {
+		t.Fatalf("Write = (%d, %v), want (0, errBridgeWriteForbidden)", n, err)
+	}
+
+	buf, err := io.ReadAll(p)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if string(buf) != "%begin 1 1 0\n" {
+		t.Fatalf("read = %q, want %%begin line", string(buf))
+	}
+
+	// Close must be idempotent and close stdinW (delivering EOF to stdinR).
+	if err := p.Close(); err != nil {
+		t.Fatalf("first Close: %v", err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	if b, err := io.ReadAll(stdinR); err != nil || len(b) != 0 {
+		t.Fatalf("stdinR after Close = (%q, %v), want empty EOF", string(b), err)
+	}
+}
+
+func TestProductionDial_DeadServerDeclinedUnderNoTarget(t *testing.T) {
+	origServerFeats := probeServerFeaturesFn
+	origBinFeats := probeBinaryFeaturesFn
+	t.Cleanup(func() {
+		probeServerFeaturesFn = origServerFeats
+		probeBinaryFeaturesFn = origBinFeats
+	})
+	probeServerFeaturesFn = func(context.Context, string) tmux.Features {
+		return tmux.Features{OptionNotify: true, NoTarget: true, NoPTY: true}
+	}
+	probeBinaryFeaturesFn = func(context.Context) tmux.Features {
+		return tmux.Features{OptionNotify: true, NoTarget: true, NoPTY: true}
+	}
+
+	deadSock := "rk-test-dead-notarget-nonexistent-0"
+	_, _, err := productionDial(context.Background(), deadSock)
+	if !errors.Is(err, errServerDead) {
+		t.Fatalf("productionDial on dead socket under no-target = %v, want errServerDead", err)
 	}
 }

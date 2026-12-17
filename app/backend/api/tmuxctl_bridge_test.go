@@ -156,3 +156,54 @@ func TestHubSinkFactory_DefaultWiring(t *testing.T) {
 		t.Fatalf("factory must wire the real tmux query seams")
 	}
 }
+
+func TestHubSink_OnOptionChanged_RoutesWakeAndChatStats(t *testing.T) {
+	var wakes []string
+	type chatCall struct{ server, pane string }
+	var chatCalls []chatCall
+
+	factory := NewHubSinkFactoryWithOptions(HubSinkOptions{
+		OnWakeSSE: func(server string) {
+			wakes = append(wakes, server)
+		},
+		OnChatStatsPane: func(server, paneID string) {
+			chatCalls = append(chatCalls, chatCall{server, paneID})
+		},
+	})
+	sink := factory("runkit", tmuxctl.NewActiveWindowTracker())
+
+	// Non-@rk_ option must trigger neither wake nor ChatStats.
+	sink.OnOptionChanged("pane", "%1", "@tpm_plugins")
+	if len(wakes) != 0 || len(chatCalls) != 0 {
+		t.Fatalf("non-@rk_ option triggered callbacks: wakes=%v chat=%v", wakes, chatCalls)
+	}
+
+	// Non-pane @rk_ option wakes SSE only.
+	sink.OnOptionChanged("window", "@2", "@rk_win_layout")
+	sink.OnOptionChanged("server", "-", "@rk_srv_origin")
+	if len(wakes) != 2 || wakes[0] != "runkit" || wakes[1] != "runkit" {
+		t.Fatalf("wakes after window+server options = %v, want [runkit runkit]", wakes)
+	}
+	if len(chatCalls) != 0 {
+		t.Fatalf("non-pane options triggered ChatStats: %v", chatCalls)
+	}
+
+	// Pane @rk_pane_agent_state and @rk_pane_step_start wake SSE AND notify ChatStats.
+	sink.OnOptionChanged("pane", "%5", "@rk_pane_agent_state")
+	sink.OnOptionChanged("pane", "%5", "@rk_pane_step_start")
+	// Other pane @rk_ options wake SSE only (e.g., @rk_pane_context_usage must not self-loop).
+	sink.OnOptionChanged("pane", "%5", "@rk_pane_context_usage")
+	// Non-pane scope with agent-state option name must not notify ChatStats.
+	sink.OnOptionChanged("window", "@2", "@rk_pane_agent_state")
+
+	if len(wakes) != 6 {
+		t.Fatalf("total wakes = %d, want 6", len(wakes))
+	}
+	wantChat := []chatCall{
+		{server: "runkit", pane: "%5"},
+		{server: "runkit", pane: "%5"},
+	}
+	if len(chatCalls) != len(wantChat) || chatCalls[0] != wantChat[0] || chatCalls[1] != wantChat[1] {
+		t.Fatalf("chatCalls = %+v, want %+v", chatCalls, wantChat)
+	}
+}

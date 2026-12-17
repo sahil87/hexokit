@@ -28,6 +28,10 @@ type EventSink interface {
 	// OnLayoutChange fires on pane layout change (`%layout-change`).
 	OnLayoutChange(windowID string)
 
+	// OnOptionChanged fires when sahil87/tmux reports a user option (`@*`) was
+	// set or unset (`%option-changed <scope> <target> <name>`).
+	OnOptionChanged(scope, target, name string)
+
 	// OnConnectionLost fires once when the PTY read loop observes EOF or
 	// any error other than a Close()-driven context cancellation. The
 	// reconnect FSM is engaged after this callback returns.
@@ -48,5 +52,6 @@ func (NoOpSink) OnWindowClose(string)                  {}
 func (NoOpSink) OnWindowRenamed(string, string)        {}
 func (NoOpSink) OnSessionsChanged()                    {}
 func (NoOpSink) OnLayoutChange(string)                 {}
+func (NoOpSink) OnOptionChanged(string, string, string) {}
 func (NoOpSink) OnConnectionLost()                     {}
 func (NoOpSink) OnConnectionEstablished()              {}
