@@ -72,6 +72,7 @@ import {
 } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -94,6 +95,7 @@ import {
   resolveRkBinary,
   rkCandidatePaths,
   rkInvocationErrorMessage,
+  shllBinDir,
 } from "./local-daemon";
 import { badgePng, overlayDescription } from "./badge";
 import { guestLoadingForRelay, nextGuestLoading, type GuestLoading } from "./guest-loading";
@@ -2223,7 +2225,16 @@ type RkRunResult =
 
 /** Resolve the rk binary: fixed candidates first (GUI PATH trap), then PATH. */
 function rkBinary(): string {
-  return resolveRkBinary(rkCandidatePaths(process.platform), existsSync);
+  return resolveRkBinary(rkCandidatePaths(process.platform, shllBin()), existsSync);
+}
+
+function shllBin(): string | null {
+  return shllBinDir(process.platform, process.env, homedir());
+}
+
+/** The spawn env for rk: this process's, with the toolkit and brew dirs on PATH. */
+function rkEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, PATH: augmentPath(process.platform, process.env.PATH, shllBin()) };
 }
 
 function isEnoent(err: unknown): boolean {
@@ -2236,10 +2247,10 @@ async function runRk(args: string[], timeout: number): Promise<RkRunResult> {
     // The other half of the GUI PATH trap: resolving the rk BINARY via fixed
     // candidates is not enough — the spawned rk (and the tmux server tree
     // `rk daemon start` creates, which inherits this env wholesale) must also
-    // find `tmux` on PATH, so the brew bin dirs are appended when missing.
+    // find `tmux` on PATH, so the shll and brew bin dirs are added when missing.
     const { stdout } = await execFileAsync(binary, args, {
       timeout,
-      env: { ...process.env, PATH: augmentPath(process.platform, process.env.PATH) },
+      env: rkEnv(),
     });
     return { ok: true, stdout };
   } catch (err) {
@@ -2614,8 +2625,8 @@ function restartToUpdate(): void {
     detached: true,
     stdio: "ignore",
     // Same GUI-PATH posture as runRk: a Finder-launched app's PATH misses the
-    // brew dirs the spawned rk may need.
-    env: { ...process.env, PATH: augmentPath(process.platform, process.env.PATH) },
+    // dirs the spawned rk may need.
+    env: rkEnv(),
   });
   child.on("error", (err) => {
     // Spawn failure (ENOENT and friends) — re-enable the item for a retry.

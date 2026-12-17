@@ -12,6 +12,8 @@
  * The autostart-failure test points RK_HOST/RK_PORT at its dead origin and
  * preloads `_recover-xk-stub.cjs`, which emulates a successful daemon start
  * and a failed registration without touching the host's real service manager.
+ * The shll-install test points SHLL_HOME at a temp root holding an `rk` stub and
+ * launches with the bare PATH of an app opened from the Dock.
  * Each case snapshots RK_HOST and RK_PORT and restores them in afterEach.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
@@ -34,6 +36,10 @@ const STALE_PORT_DESCRIBE = "stale-port recovery";
 const UNRESPONSIVE_DESCRIBE = "unresponsive host";
 /** The describe that exercises a failed boot registration after a successful start. */
 const AUTOSTART_DESCRIBE = "autostart failure";
+/** The describe whose only `rk` is in shll's managed bin dir, off PATH. */
+const SHLL_INSTALL_DESCRIBE = "shll install";
+/** The PATH macOS gives an app opened from the Dock or Finder. */
+const GUI_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 let hungServer: { close: () => Promise<void> } | null = null;
 let previousRkHost: string | undefined;
 let previousRkPort: string | undefined;
@@ -89,19 +95,18 @@ function storedHostIds(): string[] {
  * A minimal `rk` on PATH for runners without the real CLI (CI's desktop lane
  * has none, so the shell would report "not installed"): `--version` and
  * `url` — all the running-daemon path calls — with `rk url` naming the rig's
- * 127.0.0.1 origin. The shell resolves fixed brew locations FIRST, so a
- * machine with rk installed uses the real binary (same answers under the
- * harness RK_PORT).
+ * 127.0.0.1 origin. The shell resolves the fixed shll and brew locations
+ * FIRST, so a machine with rk installed uses the real binary (same answers
+ * under the harness RK_PORT).
  */
-function writeRkStub(dir: string): string {
-  const binDir = join(dir, "rk-stub-bin");
+function writeRkStub(binDir: string, origin: string): string {
   mkdirSync(binDir, { recursive: true });
   const stub = join(binDir, "rk");
   writeFileSync(stub, [
     "#!/bin/sh",
     'case "$1" in',
     '  --version) echo "hexokit version v0.0.0-e2e" ;;',
-    `  url) echo "${hostOrigins().a}" ;;`,
+    `  url) echo "${origin}" ;;`,
     '  *) echo "rk e2e stub: unsupported: $*" >&2; exit 2 ;;',
     "esac",
     "",
@@ -161,11 +166,18 @@ test.beforeEach(async ({}, testInfo) => {
     process.env.RK_HOST = "127.0.0.1";
     process.env.RK_PORT = new URL(deadOrigin).port;
   }
-  app = await launchShell(configHome, autostartFixture
-    ? { preloads: [join(__dirname, "_recover-xk-stub.cjs")], env: { RK_E2E_DEAD_ORIGIN: deadOrigin } }
-    : stalePrimaryFixture
-      ? { env: { PATH: `${writeRkStub(configHome)}:${process.env.PATH ?? ""}` } }
-      : {});
+  let launch: Parameters<typeof launchShell>[1] = {};
+  if (autostartFixture) {
+    launch = { preloads: [join(__dirname, "_recover-xk-stub.cjs")], env: { RK_E2E_DEAD_ORIGIN: deadOrigin } };
+  } else if (stalePrimaryFixture) {
+    const binDir = writeRkStub(join(configHome, "rk-stub-bin"), hostOrigins().a);
+    launch = { env: { PATH: `${binDir}:${process.env.PATH ?? ""}` } };
+  } else if (testInfo.titlePath.includes(SHLL_INSTALL_DESCRIBE)) {
+    const shllHome = join(configHome, "shll");
+    writeRkStub(join(shllHome, "bin"), deadOrigin);
+    launch = { env: { SHLL_HOME: shllHome, PATH: GUI_PATH } };
+  }
+  app = await launchShell(configHome, launch);
 });
 
 test.afterEach(async () => {
@@ -262,6 +274,28 @@ test("edit address saves and retries the failed host", async () => {
     hosts: { id: string; url: string }[];
   };
   expect(stored.hosts.find((host) => host.id === "dead")?.url).toBe(hostOrigins().b);
+});
+
+test.describe(SHLL_INSTALL_DESCRIBE, () => {
+  /**
+   * Proves: an `rk` that exists only in shll's managed bin dir is found by an
+   * app with no shell PATH, so a stopped daemon offers Start instead of
+   * claiming HexoKit is not installed.
+   *
+   * Steps:
+   * 1. Launch (via the outer hook's title-path check) with SHLL_HOME holding
+   *    the only reachable `rk` stub and the Dock's bare PATH.
+   * 2. Assert the recover headline says the daemon isn't running.
+   * 3. Assert the primary action is Start the daemon, with no install command.
+   */
+  test("an rk installed by shll is found without a shell PATH", async () => {
+    const page = await recoverPage();
+    await expect(page.locator("#recover-headline")).toContainText("The HexoKit daemon isn't running on", {
+      timeout: READY_TIMEOUT,
+    });
+    await expect(page.locator("#recover-primary")).toHaveText("Start the daemon");
+    await expect(page.locator("#recover-install")).toBeHidden();
+  });
 });
 
 test.describe(STALE_PORT_DESCRIBE, () => {
