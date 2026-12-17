@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-17T00:45:58Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T00:48:36Z", first_started_at: "2026-12-17T00:26:31Z", active_s: 795}
     review: {started_at: "2026-12-17T00:48:36Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-17T00:51:17Z", first_started_at: "2026-12-17T00:37:08Z", active_s: 691}
     hydrate: {started_at: "2026-12-17T00:51:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T00:52:53Z", first_started_at: "2026-12-17T00:51:17Z", active_s: 96}
-    ship: {started_at: "2026-12-17T00:52:53Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-17T00:52:53Z"}
-prs: []
+    ship: {started_at: "2026-12-17T00:52:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-17T00:53:28Z", first_started_at: "2026-12-17T00:52:53Z", active_s: 35}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1454
 base_branch: main
 true_impact:
-    added: 1479
-    deleted: 58
-    net: 1421
+    added: 1521
+    deleted: 69
+    net: 1452
     excluding:
         added: 1011
         deleted: 58
@@ -48,9 +49,9 @@ true_impact:
         added: 547
         deleted: 5
         net: 542
-    computed_at: "2026-12-17T00:52:53Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-17T00:53:28Z"
+    computed_at_stage: ship
 summary: Feature-detect sahil87/tmux capabilities (#{hexokit_features}), handle %option-changed for instant SSE wake and ChatStats, and dial control mode over plain pipes without _rk-ctl anchors when supported
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-17T00:52:53Z
+last_updated: 2026-12-17T00:53:28Z
