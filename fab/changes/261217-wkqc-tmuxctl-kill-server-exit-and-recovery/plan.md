@@ -102,38 +102,42 @@ When `restoreWithOptions` observes `len(report.Sessions) == 0` and either any `c
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ParseLine` returns `ExitEvent{Reason}` for `%exit` and `%exit <reason>` and unit tests verify both forms
-- [ ] A-002 R2: `Client.readLoop` breaks immediately on `ExitEvent`, closes PTY/pipes, kills `cmd.Process`, and bounds `cmd.Wait()` on disconnect and `Close()`
-- [ ] A-003 R3: `integration_test.go` tests `kill-server` while attached for both `-CC` PTY and `-C` pipe paths, asserting `< 1s` disconnect/client exit, `< 2s` server PID exit + dead socket, and clean immediate `new-session` with a fresh server PID
-- [ ] A-004 R4: `restoreWithOptions` detects a hung-exiting server and returns an actionable error naming `xk daemon stop`, `xk mux snapshot restore <server>`, and `xk daemon start`
-- [ ] A-005 R5: `tmuxDriftNotes` emits the safe copyable restart sequence for user servers and `xk daemon restart --full` for `rk-daemon`
+- [x] A-001 R1: `ParseLine` returns `ExitEvent{Reason}` for `%exit` and `%exit <reason>` and unit tests verify both forms
+- [x] A-002 R2: `Client.readLoop` breaks immediately on `ExitEvent`, closes PTY/pipes, kills `cmd.Process`, and bounds `cmd.Wait()` on disconnect and `Close()`
+- [x] A-003 R3: `integration_test.go` tests `kill-server` while attached for both `-CC` PTY and `-C` pipe paths, asserting `< 1s` disconnect/client exit, `< 2s` server PID exit + dead socket, and clean immediate `new-session` with a fresh server PID
+- [x] A-004 R4: `restoreWithOptions` detects a hung-exiting server and returns an actionable error naming `xk daemon stop`, `xk mux snapshot restore <server>`, and `xk daemon start`
+- [x] A-005 R5: `tmuxDriftNotes` emits the safe copyable restart sequence for user servers and `xk daemon restart --full` for `rk-daemon`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: Reconnect dial probes remain strictly context-timed and never resurrect a dead socket (`errServerDead` via `tmux.IsServerGone`)
-- [ ] A-007 R4: Non-hung restore failures preserve `restore: no sessions could be recreated on %q` and normal restores over a stale socket still succeed
+- [x] A-006 R2: Reconnect dial probes remain strictly context-timed and never resurrect a dead socket (`errServerDead` via `tmux.IsServerGone`)
+- [x] A-007 R4: Non-hung restore failures preserve `restore: no sessions could be recreated on %q` and normal restores over a stale socket still succeed
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: Unit test proves `%exit` on a non-EOF stream triggers immediate `OnConnectionLost` and teardown, and bounded wait returns when a child process stalls
-- [ ] A-009 R4: Unit tests cover socket-exists + `"server exited unexpectedly"`, socket-exists + connection error, `"server exited unexpectedly"` alone, and non-hung fallback
-- [ ] A-010 R5: `doctor_test.go` verifies the updated drift sentences for user servers (including `"default"`) and `"rk-daemon"`, and `just test-demo` passes
+- [x] A-008 R2: Unit test proves `%exit` on a non-EOF stream triggers immediate `OnConnectionLost` and teardown, and bounded wait returns when a child process stalls
+- [x] A-009 R4: Unit tests cover socket-exists + `"server exited unexpectedly"`, socket-exists + connection error, `"server exited unexpectedly"` alone, and non-hung fallback
+- [x] A-010 R5: `doctor_test.go` verifies the updated drift sentences for user servers (including `"default"`) and `"rk-daemon"`, and `just test-demo` passes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: Abrupt EOF/HUP without `%exit` and `Client.Close()` both tear down cleanly with bounded reaping and pass under `-race`
+- [x] A-011 R2: Abrupt EOF/HUP without `%exit` and `Client.Close()` both tear down cleanly with bounded reaping and pass under `-race`
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New code follows surrounding Go idioms, injectable test seams, and comment discipline (no comment narration or change IDs in comments)
-- [ ] A-013 No unnecessary duplication: Reuses `tmux.SocketDir()`, `tmux.IsServerGone`, `daemon.ServerSocket`, and existing `probeServerFeaturesFn`/`probeBinaryFeaturesFn` seams
-- [ ] A-014 Process execution & timeouts: All subprocess calls use `exec.CommandContext` with explicit argument slices and bounded timeouts; `just lint` and `just test-backend-race` pass cleanly
+- [x] A-012 Pattern consistency: New code follows surrounding Go idioms, injectable test seams, and comment discipline (no comment narration or change IDs in comments)
+- [x] A-013 No unnecessary duplication: Reuses `tmux.SocketDir()`, `tmux.IsServerGone`, `daemon.ServerSocket`, and existing `probeServerFeaturesFn`/`probeBinaryFeaturesFn` seams
+- [x] A-014 Process execution & timeouts: All subprocess calls use `exec.CommandContext` with explicit argument slices and bounded timeouts; `just lint` and `just test-backend-race` pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
