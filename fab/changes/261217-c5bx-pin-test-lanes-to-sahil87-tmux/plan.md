@@ -113,33 +113,33 @@ In `app/backend/internal/tmuxctl/integration_test.go`, `TestIntegration_TmuxCust
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `configs/tmux/pinned-version.env` exists and holds `TMUX_VERSION=3.8a-hk3` and all four exact SHA256 checksums for `darwin-amd64`, `darwin-arm64`, `linux-amd64`, and `linux-arm64`.
-- [ ] A-002 R2: `scripts/ensure-pinned-tmux.sh` downloads, verifies SHA256 fail-closed, extracts atomically into `${RK_TMUX_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/hexokit/tmux}/${TMUX_VERSION}/bin/tmux`, confirms `tmux -V`, and prints only the cached `bin` directory on stdout.
-- [ ] A-003 R3: `just setup`, `just test-backend`, `just test-backend-race`, `just test-e2e`, `just test-desktop-e2e`, `just pw`, and `just test` prepend the pinned `tmux` bin dir to `PATH` (skipping when `RK_TEST_STOCK_TMUX=1`) without hardcoding binary paths, and `justfile` recipes remain thin delegations to `scripts/`.
-- [ ] A-004 R4: `scripts/demo.sh` prepends pinned `tmux` to `PATH` (unless `RK_TEST_STOCK_TMUX=1`) and `cli_rig_path` places `${cli_tmux%/*}` before `$CLI_SYSTEM_PATH`.
-- [ ] A-005 R5: `.github/workflows/ci.yml` replaces all four `apt-get tmux` steps (`backend-test`, `backend-checks`, `e2e`, `desktop`) with `actions/cache` + `scripts/ensure-pinned-tmux.sh` (`$GITHUB_PATH`), runs `just test-pinned-tmux` in `backend-checks`, adds `backend-stock-tmux` (`apt-get tmux`, `RK_TEST_STOCK_TMUX=1`, `go test -race ./internal/tmux/... ./internal/tmuxctl/... ./internal/sessions/...`), and requires `backend-stock-tmux` in `ci-gate`.
-- [ ] A-006 R6: `TestIntegration_TmuxCustomCapabilities_OptionChangedLatency` and `TestIntegration_KillServerWhileAttached_NoPTY` in `app/backend/internal/tmuxctl/integration_test.go` fail via `t.Fatalf` when custom features are absent under `CI=true` (unless `RK_TEST_STOCK_TMUX=1`) and skip otherwise.
-- [ ] A-007 R7: `fab/project/context.md` § Testing mentions pinned `sahil87/tmux` caching via `just setup` and `fab/backlog.md` marks `[c5bx]` done (`- [x]`).
+- [x] A-001 R1: `configs/tmux/pinned-version.env` exists and holds `TMUX_VERSION=3.8a-hk3` and all four exact SHA256 checksums for `darwin-amd64`, `darwin-arm64`, `linux-amd64`, and `linux-arm64`.
+- [x] A-002 R2: `scripts/ensure-pinned-tmux.sh` downloads, verifies SHA256 fail-closed, extracts atomically into `${RK_TMUX_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/hexokit/tmux}/${TMUX_VERSION}/bin/tmux`, confirms `tmux -V`, and prints only the cached `bin` directory on stdout.
+- [x] A-003 R3: `just setup`, `just test-backend`, `just test-backend-race`, `just test-e2e`, `just test-desktop-e2e`, `just pw`, and `just test` prepend the pinned `tmux` bin dir to `PATH` (skipping when `RK_TEST_STOCK_TMUX=1`) without hardcoding binary paths, and `justfile` recipes remain thin delegations to `scripts/`.
+- [x] A-004 R4: `scripts/demo.sh` prepends pinned `tmux` to `PATH` (unless `RK_TEST_STOCK_TMUX=1`) and `cli_rig_path` places `${cli_tmux%/*}` before `$CLI_SYSTEM_PATH`.
+- [x] A-005 R5: `.github/workflows/ci.yml` replaces all four `apt-get tmux` steps (`backend-test`, `backend-checks`, `e2e`, `desktop`) with `actions/cache` + `scripts/ensure-pinned-tmux.sh` (`$GITHUB_PATH`), runs `just test-pinned-tmux` in `backend-checks`, adds `backend-stock-tmux` (`apt-get tmux`, `RK_TEST_STOCK_TMUX=1`, `go test -race ./internal/tmux/... ./internal/tmuxctl/... ./internal/sessions/...`), and requires `backend-stock-tmux` in `ci-gate`.
+- [x] A-006 R6: `TestIntegration_TmuxCustomCapabilities_OptionChangedLatency` and `TestIntegration_KillServerWhileAttached_NoPTY` in `app/backend/internal/tmuxctl/integration_test.go` fail via `t.Fatalf` when custom features are absent under `CI=true` (unless `RK_TEST_STOCK_TMUX=1`) and skip otherwise.
+- [x] A-007 R7: `fab/project/context.md` § Testing mentions pinned `sahil87/tmux` caching via `just setup` and `fab/backlog.md` marks `[c5bx]` done (`- [x]`).
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: `scripts/test-ensure-pinned-tmux.sh` passes, proving cache-hit skips network, checksum mismatch fails closed with nothing installed, valid tarball downloads/verifies/installs atomically, and cached version mismatch triggers re-download.
-- [ ] A-009 R3: `just lint`, `just test-backend-race`, `just test-pinned-tmux`, `just test-demo`, and `just test-release` pass with pinned `tmux 3.8a-hk3` on `PATH` and `TestIntegration_TmuxCustomCapabilities_OptionChangedLatency` + `TestIntegration_KillServerWhileAttached_NoPTY` PASS (not SKIP).
-- [ ] A-010 R6: `TestMustEnforceCustomCapabilities` in `app/backend/internal/tmuxctl/integration_test.go` verifies the `(CI, RK_TEST_STOCK_TMUX)` decision matrix.
+- [x] A-008 R2: `scripts/test-ensure-pinned-tmux.sh` passes, proving cache-hit skips network, checksum mismatch fails closed with nothing installed, valid tarball downloads/verifies/installs atomically, and cached version mismatch triggers re-download.
+- [x] A-009 R3: `just lint`, `just test-backend-race`, `just test-pinned-tmux`, `just test-demo`, and `just test-release` pass with pinned `tmux 3.8a-hk3` on `PATH` and `TestIntegration_TmuxCustomCapabilities_OptionChangedLatency` + `TestIntegration_KillServerWhileAttached_NoPTY` PASS (not SKIP).
+- [x] A-010 R6: `TestMustEnforceCustomCapabilities` in `app/backend/internal/tmuxctl/integration_test.go` verifies the `(CI, RK_TEST_STOCK_TMUX)` decision matrix.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: `scripts/ensure-pinned-tmux.sh` cleans up temporary download/extract directories via `EXIT` trap on both success and failure, and handles concurrent invocations safely via atomic temp-file rename inside the target `bin` directory.
-- [ ] A-012 R4: `scripts/test-demo.sh` passes both its guard-shim wrapper teardown test and its pinned-`tmux` precedence assertion.
+- [x] A-011 R2: `scripts/ensure-pinned-tmux.sh` cleans up temporary download/extract directories via `EXIT` trap on both success and failure, and handles concurrent invocations safely via atomic temp-file rename inside the target `bin` directory.
+- [x] A-012 R4: `scripts/test-demo.sh` passes both its guard-shim wrapper teardown test and its pinned-`tmux` precedence assertion.
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New shell scripts use `set -euo pipefail`, quote expansions safely, follow neighboring `scripts/` conventions, and Go code passes `just lint` (`golangci-lint`).
-- [ ] A-014 No unnecessary duplication: `scripts/ensure-pinned-tmux.sh` is the sole manifest reader/downloader, and `requireCustomCapabilities` is shared by both custom-capability integration tests.
+- [x] A-013 Pattern consistency: New shell scripts use `set -euo pipefail`, quote expansions safely, follow neighboring `scripts/` conventions, and Go code passes `just lint` (`golangci-lint`).
+- [x] A-014 No unnecessary duplication: `scripts/ensure-pinned-tmux.sh` is the sole manifest reader/downloader, and `requireCustomCapabilities` is shared by both custom-capability integration tests.
 
 ### Security
 
-- [ ] A-015 R2: `scripts/ensure-pinned-tmux.sh` verifies SHA256 fail-closed against `configs/tmux/pinned-version.env` before extracting or executing the downloaded archive, and exits non-zero if neither `sha256sum` nor `shasum` is available.
+- [x] A-015 R2: `scripts/ensure-pinned-tmux.sh` verifies SHA256 fail-closed against `configs/tmux/pinned-version.env` before extracting or executing the downloaded archive, and exits non-zero if neither `sha256sum` nor `shasum` is available.
 
 ## Notes
 
