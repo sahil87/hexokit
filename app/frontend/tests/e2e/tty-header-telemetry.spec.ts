@@ -154,11 +154,14 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
   });
 
   /**
-   * Proves: context and speed stay visible without crowding the agent tab.
+   * Proves: solo Row 2 displays model + effort and the full `[bar] % · tokens · t/s`
+   * context readout at wide desktop widths, opens Agent details via keyboard,
+   * and folds progressively across narrower desktop widths without overflowing
+   * Row 2 or pushing pane controls out of the bar.
    * Steps:
-   * 1. Inspect the agent, branch, folder, context and speed on desktop.
-   * 2. Open the details with Enter, inspect usage and dismiss with Escape.
-   * 3. Narrow the viewport and check the pane controls and telemetry still fit.
+   * 1. Open `@2` at 1440×800 and assert `[Pi · gemini-2.5-pro · medium]`, `tty-hdr-ctx-bar`, `43%`, `86k/200k`, `68t/s`, branch, and folder are visible.
+   * 2. Open Agent details with Enter, verify full telemetry values, and dismiss with Escape restoring focus.
+   * 3. Narrow viewport through 1024, 800, 680, and 640px and assert `43%`, `pane-segment`, 36px header height, and zero horizontal overflow hold at every width.
    */
   test("agent details and context fit at desktop and narrow widths", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 800 });
@@ -169,8 +172,11 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     const button = header.getByRole("button", { name: "Agent details: Pi" });
     const model = button.getByText(/gemini-2.5-pro/);
     await expect(model).toBeVisible();
-    await expect(header).not.toContainText("medium");
-    await expect(header).not.toContainText("86k");
+    await expect(button).toContainText("medium");
+    await expect(header.getByTestId("tty-hdr-ctx-bar")).toBeVisible();
+    await expect(header.getByTestId("tty-hdr-ctx")).toContainText("43%");
+    await expect(header.getByTestId("tty-hdr-ctx-tokens")).toHaveText("86k/200k");
+    await expect(header.getByTestId("tty-hdr-ctx-tps")).toHaveText("68t/s");
     await expect(header.getByRole("button", { name: "Copy git branch" })).toContainText("feature/");
     await expect(header.getByRole("button", { name: "Copy working directory path" })).toContainText("jade-mammoth");
     await button.press("Enter");
@@ -184,7 +190,6 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     for (const width of [1024, 800, 680, 640]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(header.getByText("43%")).toBeVisible();
-      await expect(header.getByText("68 t/s")).toBeVisible();
       await expect(bar.getByTestId("pane-segment")).toBeVisible();
       await expect(page.locator("header")).toHaveCSS("height", "36px");
       await expect.poll(() => bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -197,16 +202,18 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
   /**
    * Proves: Conditional alerts and high-severity states render properly on the
    * split tty tile header (Proper Case `Claude`, yellow `waiting 2m`, red `89%`
-   * context aligned right beside the split verbs, `2/3` pane ordinal, no
-   * duplicated `tty-hdr-cwd` folder path — deleted directory stays visible in
-   * Row 2) and right-side verb buttons + trailing `▾` (`More terminal actions`)
-   * stay uncrushed (>=24px) and inside the tile bounding box in a 50/50 split.
+   * context with pill bar + `178k/200k` when wide and clean folding at 50/50
+   * 1280px, `2/3` pane ordinal, no duplicated `tty-hdr-cwd` folder path —
+   * deleted directory stays visible in Row 2) and right-side verb buttons +
+   * trailing `▾` (`More terminal actions`) stay uncrushed (>=24px) and inside
+   * the tile bounding box in a 50/50 split.
    *
    * Steps:
    * 1. Navigate to `@3` (waiting Claude agent, 89% context, 2/3 panes, cwdMissing, `h(tty,web)` split) at 1280×800.
-   * 2. Assert both `surface-tile-tty` and `surface-tile-web` are visible (real 2-tile split).
+   * 2. Assert both `surface-tile-tty` and `surface-tile-web` are visible (real 2-tile split) and Row 2 delegates agent telemetry to the tile.
    * 3. Assert Proper Case `Claude`, `waiting 2m`, `89%` (right-aligned before `pane-segment`), `2/3`, no `tty-hdr-cwd` on the split tile header, and Row 2 shows `deleted`.
    * 4. Assert every right-side verb button (including trailing `▾`) has rendered width >= 24px and stays within the tty tile's right edge, and `▾` exposes `Find in terminal`.
+   * 5. Widen to 1760×800 so the 50/50 tty tile crosses the 720px threshold and assert `tty-hdr-ctx-bar` and `178k/200k` render inline symmetrically with solo Row 2.
    */
   test("surfaces waiting state, high context warning, multi-pane ordinal, and shared TTY ▾ menu without clipping split verbs", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -224,10 +231,17 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     await expect(header.getByTestId("tty-hdr-panes")).toHaveText("2/3");
     await expect(header.getByTestId("tty-hdr-cwd")).toHaveCount(0);
     await expect(page.getByTestId("minimal-terminal-heading")).toContainText("deleted");
+    await expect(page.getByTestId("minimal-terminal-heading").getByTestId("tty-hdr-ctx")).toHaveCount(0);
     await assertHeaderVerbsWithinBounds(ttyTile, header, 6);
     await header.getByRole("button", { name: "More terminal actions" }).click();
     const ttyMenu = page.getByRole("menu", { name: "More terminal actions" });
     await expect(ttyMenu.getByRole("menuitem", { name: "Find in terminal" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Wide split tile (>= 720px) shows the full pill progress bar + token ratio.
+    await page.setViewportSize({ width: 1760, height: 800 });
+    await expect(header.getByTestId("tty-hdr-ctx-bar")).toBeVisible();
+    await expect(header.getByTestId("tty-hdr-ctx-tokens")).toHaveText("178k/200k");
   });
 });
 
