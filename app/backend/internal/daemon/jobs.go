@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -73,6 +74,62 @@ var jobWindowState = func(ctx context.Context, target string) (id string, dead b
 // Constitution I) so tests capture argv without a live tmux server.
 var jobRunTmux = runTmux
 var jobRunTmuxOutput = runTmuxOutput
+
+// jobValidateExe validates argv[0] before spawning a job window so a missing
+// or non-executable binary fails closed instead of spawning a vanishing tmux
+// window. Package seam so seam-stubbed tests using synthetic command names
+// stay independent of the host PATH.
+var jobValidateExe = defaultValidateJobExe
+
+// isShellCommandString reports whether s looks like a single-element shell
+// command string (e.g. codeserver.go / openaimcp.go's quoted `install && start`
+// chains that tmux runs via `sh -c`) rather than a bare executable token.
+func isShellCommandString(s string) bool {
+	return strings.ContainsAny(s, " \t\n;|&'\"<>")
+}
+
+func defaultValidateJobExe(argv []string) error {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return fmt.Errorf("empty job command")
+	}
+	exe := argv[0]
+	if len(argv) == 1 && isShellCommandString(exe) {
+		if _, err := os.Stat(exe); err != nil {
+			return nil
+		}
+	}
+	if strings.Contains(exe, "/") {
+		info, err := os.Stat(exe)
+		if err != nil {
+			return fmt.Errorf("job executable %q not found: %w", exe, err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("job executable %q is a directory", exe)
+		}
+		if info.Mode().Perm()&0o111 == 0 {
+			return fmt.Errorf("job executable %q is not executable", exe)
+		}
+		return nil
+	}
+	if _, err := exec.LookPath(exe); err != nil {
+		return fmt.Errorf("job executable %q not found on PATH: %w", exe, err)
+	}
+	return nil
+}
+
+// isVanishedJobWindowErr reports whether a post-spawn tmux set-option error
+// indicates the spawned window (or its sole-window session) already exited and
+// closed before remain-on-exit could attach.
+func isVanishedJobWindowErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "can't find window") ||
+		strings.Contains(msg, "no such window") ||
+		strings.Contains(msg, "can't find session") ||
+		strings.Contains(msg, "no such session")
+}
 
 // jobTargetFor returns the exact-match window target (=rk-jobs:=<window>) used
 // for every dedup/probe/kill/options call — prefix-match hijack is the class
@@ -145,6 +202,12 @@ func RunJob(ctx context.Context, window string, argv []string) (target JobTarget
 		return target, false, fmt.Errorf("HexoKit daemon is not running — start it with `xk serve -d`")
 	}
 
+	// 1b. Pre-spawn executable validation — fail closed before creating or
+	// spawning a tmux window for a deleted or unresolvable binary.
+	if err := jobValidateExe(argv); err != nil {
+		return target, false, err
+	}
+
 	// 2. Session-absent fast path: create rk-jobs WITH the job window as its
 	// first window — new-session -d alone would mint a permanent idle default
 	// shell window, and no session means no job can be in flight, so the dedup
@@ -203,8 +266,14 @@ func RunJob(ctx context.Context, window string, argv []string) (target JobTarget
 		target.WindowID = strings.TrimSpace(string(out))
 	}
 
-	// 5. Post-spawn window options — best-effort, warn-only.
+	// 5. Post-spawn window options: remain-on-exit doubles as a launch-liveness
+	// check — a vanished window or session means the command died immediately
+	// and must fail closed rather than returning (target, true, nil). Unrelated
+	// option errors remain warn-only best-effort.
 	if err := jobRunTmux(cmdCtx, "set-option", "-w", "-t", winTarget, "remain-on-exit", "on"); err != nil {
+		if isVanishedJobWindowErr(err) {
+			return target, false, fmt.Errorf("job window %q exited immediately on launch: %w", window, err)
+		}
 		slog.Warn("job window remain-on-exit failed to set; the window will close on exit and its output will not persist on screen", "window", window, "err", err)
 	}
 	if logsDir, err := apphome.LogsDir(); err != nil {

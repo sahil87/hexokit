@@ -17,6 +17,7 @@ import (
 
 	"hexokit/internal/codeserver"
 	"hexokit/internal/daemon"
+	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/selfpath"
 
 	"github.com/spf13/cobra"
@@ -57,6 +58,9 @@ const (
 	// shllCancelGrace gives a delegated `shll update` SIGTERM window before
 	// final kill so an in-flight swap/hook can unwind cleanly.
 	shllCancelGrace = 30 * time.Second
+	// autostartRefreshTimeout bounds the best-effort stale-autostart status +
+	// rewrite pass inside `hexokit update --post-swap`.
+	autostartRefreshTimeout = 15 * time.Second
 )
 
 type updateOpts struct {
@@ -77,11 +81,11 @@ func defaultLookShllForUpdate(resolved string) (string, error) {
 	}
 	if root, ok := selfpath.ShllRootFor(resolved); ok {
 		candidate := filepath.Join(root, "bin", "shll")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
 			return candidate, nil
 		}
 	}
-	return "", exec.ErrNotFound
+	return selfpath.ResolveShll()
 }
 
 // newShllUpdateCmd builds the *exec.Cmd for delegated `shll update` calls with
@@ -380,6 +384,7 @@ func runUpdatePostSwap(cmd *cobra.Command, ctx context.Context, sink outputSink)
 		}); repointErr != nil {
 			sink.Notef("warning: could not re-point hook launcher: %v\n", repointErr)
 		}
+		refreshStaleAutostart(ctx, sink)
 		if updateDaemonRunningFn() {
 			sink.Notef("Restarting HexoKit daemon...\n")
 			if err := restartDaemonFn(stableBin); err != nil {
@@ -397,6 +402,33 @@ func runUpdatePostSwap(cmd *cobra.Command, ctx context.Context, sink outputSink)
 	}
 	runUpdateCodeServerLeg(cmd, sink)
 	return errors.Join(cliErr, desktopErr)
+}
+
+// refreshStaleAutostart rewrites an enabled-but-stale OS autostart registration
+// (e.g. a systemd unit or LaunchAgent still pointing at a deleted Homebrew
+// binary after a Brew → shll migration). Strictly best-effort: unsupported
+// platforms skip silently and errors warn without failing --post-swap.
+func refreshStaleAutostart(ctx context.Context, sink outputSink) {
+	b, err := autostartBackendFn()
+	if err != nil {
+		return
+	}
+	asCtx, cancel := context.WithTimeout(ctx, autostartRefreshTimeout)
+	defer cancel()
+
+	st, err := b.Status(asCtx)
+	if err != nil {
+		sink.Notef("warning: could not check daemon autostart status: %v\n", err)
+		return
+	}
+	if !st.IsActive() || !st.Stale {
+		return
+	}
+	if _, err := b.On(asCtx, autostart.OnOptions{Now: false, NonInteractive: true}); err != nil {
+		sink.Notef("warning: could not refresh stale daemon autostart registration: %v\n", err)
+		return
+	}
+	sink.Notef("Refreshed daemon autostart registration.\n")
 }
 
 // runUpdateCLILeg updates the HexoKit CLI via Homebrew when shll is absent on a

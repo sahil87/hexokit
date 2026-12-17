@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,11 +36,12 @@ const maxUpdatesCheckBodyBytes = 4 * 1024
 // cannot drift between the two entry points.
 var resolveSelfPathFn = selfpath.Resolve
 
-// lookShllFn resolves the `shll` binary on PATH, returning its absolute path.
-// Package var seam so handler tests can force shll present/absent without a real
-// binary. Default wraps exec.LookPath. When it errors, remediation degrades to
-// the run-kit-self `rk update` path (§5) — fail-silent per the toolkit rule.
-var lookShllFn = func() (string, error) { return exec.LookPath("shll") }
+// lookShllFn resolves the `shll` binary (PATH, then $SHLL_HOME/bin, then XDG
+// shll bin), returning its absolute path. Package var seam so handler tests can
+// force shll present/absent without a real binary. Default wraps
+// selfpath.ResolveShll. When it errors, remediation degrades to the
+// run-kit-self `rk update` path (§5) — fail-silent per the toolkit rule.
+var lookShllFn = selfpath.ResolveShll
 
 // daemonRunningFn probes the rk-daemon tmux server. Package var seam so
 // handler tests drive the daemon-not-running 409 without a live tmux server.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hexokit/internal/codeserver"
+	"hexokit/internal/daemon/autostart"
 	"hexokit/internal/desktop"
 	"hexokit/internal/testutil"
 )
@@ -1441,7 +1442,11 @@ func TestDefaultLookShllForUpdate_SiblingFallback(t *testing.T) {
 	if err := os.WriteFile(shllBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv("SHLL_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", home)
 
 	resolved := filepath.Join(root, "libexec", "hexokit", "4.0.0", "hexokit")
 	got, err := defaultLookShllForUpdate(resolved)
@@ -1453,13 +1458,30 @@ func TestDefaultLookShllForUpdate_SiblingFallback(t *testing.T) {
 	}
 
 	if _, err := defaultLookShllForUpdate("/home/u/code/hexokit/dist/hexokit"); err == nil {
-		t.Error("dev binary with empty PATH must not find shll")
+		t.Error("dev binary with empty PATH and no shll home must not find shll")
+	}
+
+	// Default ~/.local/share/shll/bin/shll fallback resolves even for a Cellar binary.
+	homeShll := filepath.Join(home, ".local", "share", "shll", "bin", "shll")
+	if err := os.MkdirAll(filepath.Dir(homeShll), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(homeShll, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err = defaultLookShllForUpdate("/opt/homebrew/Cellar/hexokit/3.43.4/bin/hexokit")
+	if err != nil {
+		t.Fatalf("defaultLookShllForUpdate(cellar) err = %v", err)
+	}
+	if got != homeShll {
+		t.Errorf("defaultLookShllForUpdate(cellar) = %q, want %q", got, homeShll)
 	}
 }
 
 func TestUpdate_PostSwap_DaemonRunningRepointsAndRestartsStable(t *testing.T) {
 	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
+	withFakeAutostart(t, &fakeAutostart{})
 
 	resolved := "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit"
 	withResolveExe(t, resolved, nil)
@@ -1511,6 +1533,7 @@ func TestUpdate_PostSwap_DaemonStoppedSkipsRestart(t *testing.T) {
 	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
 	withNoDesktopLeg(t)
+	withFakeAutostart(t, &fakeAutostart{})
 	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
 	withUpdateDaemonRunning(t, false)
 
@@ -1532,6 +1555,7 @@ func TestUpdate_PostSwap_DaemonStoppedSkipsRestart(t *testing.T) {
 func TestUpdate_PostSwap_FailIndependentRestartAndDesktopErrors(t *testing.T) {
 	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
+	withFakeAutostart(t, &fakeAutostart{})
 	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
 	withUpdateDaemonRunning(t, true)
 
@@ -1565,6 +1589,7 @@ func TestUpdate_PostSwap_FailIndependentRestartAndDesktopErrors(t *testing.T) {
 func TestUpdate_PostSwap_CodeServerLegFailureWarnsWithoutFailing(t *testing.T) {
 	resetSkipFlag(t)
 	withNoDesktopLeg(t)
+	withFakeAutostart(t, &fakeAutostart{})
 	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
 	withUpdateDaemonRunning(t, false)
 
@@ -1584,6 +1609,204 @@ func TestUpdate_PostSwap_CodeServerLegFailureWarnsWithoutFailing(t *testing.T) {
 	if !strings.Contains(stderr.String(), "warning: code-server update failed") {
 		t.Errorf("stderr = %q, want code-server failure warning", stderr.String())
 	}
+}
+
+type postSwapAutostartStub struct {
+	status    autostart.Status
+	statusErr error
+	onErr     error
+	onOpts    []autostart.OnOptions
+}
+
+func (s *postSwapAutostartStub) On(_ context.Context, opts autostart.OnOptions) (autostart.Result, error) {
+	s.onOpts = append(s.onOpts, opts)
+	return autostart.Result{Changed: true}, s.onErr
+}
+func (s *postSwapAutostartStub) Off(context.Context) (autostart.Result, error) {
+	return autostart.Result{}, nil
+}
+func (s *postSwapAutostartStub) Status(context.Context) (autostart.Status, error) {
+	return s.status, s.statusErr
+}
+
+func TestUpdate_PostSwap_RefreshesStaleActiveAutostart(t *testing.T) {
+	lingerOn := true
+	cases := []struct {
+		name   string
+		status autostart.Status
+	}{
+		{
+			name: "linux boot active and stale",
+			status: autostart.Status{
+				Platform:   "linux",
+				Registered: true,
+				Enabled:    true,
+				StartsAt:   autostart.StartsAtBoot,
+				Linger:     &lingerOn,
+				Stale:      true,
+			},
+		},
+		{
+			name: "macos login active and stale",
+			status: autostart.Status{
+				Platform:   "darwin",
+				Registered: true,
+				Enabled:    true,
+				StartsAt:   autostart.StartsAtLogin,
+				Stale:      true,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetSkipFlag(t)
+			withNoCodeServerLeg(t)
+			withNoDesktopLeg(t)
+			withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.6/hexokit", nil)
+			withUpdateDaemonRunning(t, false)
+			stubServeLauncherSeams(t, &serveLauncherSeams{lstatErr: os.ErrNotExist})
+
+			fake := &fakeAutostart{status: tc.status}
+			withFakeAutostart(t, fake)
+
+			var stdout, stderr bytes.Buffer
+			if err := execUpdateTest(t, updateOpts{postSwap: true}, false, &stdout, &stderr); err != nil {
+				t.Fatalf("update --post-swap error: %v", err)
+			}
+			if len(fake.onOpts) != 1 {
+				t.Fatalf("autostart.On calls = %d, want 1", len(fake.onOpts))
+			}
+			wantOpts := autostart.OnOptions{Now: false, NonInteractive: true}
+			if fake.onOpts[0] != wantOpts {
+				t.Errorf("autostart.On opts = %+v, want %+v", fake.onOpts[0], wantOpts)
+			}
+			if !strings.Contains(stderr.String(), "Refreshed daemon autostart registration.") {
+				t.Errorf("stderr = %q, want refresh note", stderr.String())
+			}
+		})
+	}
+}
+
+func TestUpdate_PostSwap_SkipsAutostartWhenInactiveOrFresh(t *testing.T) {
+	lingerOn := true
+	cases := []struct {
+		name        string
+		backendErr  error
+		status      autostart.Status
+	}{
+		{
+			name:   "off and stale",
+			status: autostart.Status{Platform: "linux", Registered: false, Stale: true},
+		},
+		{
+			name: "active and not stale",
+			status: autostart.Status{
+				Platform:   "linux",
+				Registered: true,
+				Enabled:    true,
+				StartsAt:   autostart.StartsAtBoot,
+				Linger:     &lingerOn,
+				Stale:      false,
+			},
+		},
+		{
+			name:       "unsupported platform",
+			backendErr: errors.New("unsupported platform"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetSkipFlag(t)
+			withNoCodeServerLeg(t)
+			withNoDesktopLeg(t)
+			withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.6/hexokit", nil)
+			withUpdateDaemonRunning(t, false)
+			stubServeLauncherSeams(t, &serveLauncherSeams{lstatErr: os.ErrNotExist})
+
+			fake := &fakeAutostart{status: tc.status}
+			orig := autostartBackendFn
+			autostartBackendFn = func() (autostart.Backend, error) {
+				if tc.backendErr != nil {
+					return nil, tc.backendErr
+				}
+				return fake, nil
+			}
+			t.Cleanup(func() { autostartBackendFn = orig })
+
+			var stdout, stderr bytes.Buffer
+			if err := execUpdateTest(t, updateOpts{postSwap: true}, false, &stdout, &stderr); err != nil {
+				t.Fatalf("update --post-swap error: %v", err)
+			}
+			if len(fake.onOpts) != 0 {
+				t.Errorf("autostart.On calls = %d, want 0", len(fake.onOpts))
+			}
+			if strings.Contains(stderr.String(), "warning:") {
+				t.Errorf("stderr = %q, want no warnings", stderr.String())
+			}
+		})
+	}
+}
+
+func TestUpdate_PostSwap_AutostartErrorsWarnWithoutFailing(t *testing.T) {
+	lingerOn := true
+	staleActive := autostart.Status{
+		Platform:   "linux",
+		Registered: true,
+		Enabled:    true,
+		StartsAt:   autostart.StartsAtBoot,
+		Linger:     &lingerOn,
+		Stale:      true,
+	}
+
+	t.Run("status error warns and exits 0", func(t *testing.T) {
+		resetSkipFlag(t)
+		withNoCodeServerLeg(t)
+		withNoDesktopLeg(t)
+		withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.6/hexokit", nil)
+		withUpdateDaemonRunning(t, false)
+		stubServeLauncherSeams(t, &serveLauncherSeams{lstatErr: os.ErrNotExist})
+
+		stub := &postSwapAutostartStub{statusErr: errors.New("systemctl unavailable")}
+		orig := autostartBackendFn
+		autostartBackendFn = func() (autostart.Backend, error) { return stub, nil }
+		t.Cleanup(func() { autostartBackendFn = orig })
+
+		var stdout, stderr bytes.Buffer
+		if err := execUpdateTest(t, updateOpts{postSwap: true}, false, &stdout, &stderr); err != nil {
+			t.Fatalf("update --post-swap = %v, want nil", err)
+		}
+		if !strings.Contains(stderr.String(), "warning: could not check daemon autostart status") {
+			t.Errorf("stderr = %q, want status warning", stderr.String())
+		}
+		if len(stub.onOpts) != 0 {
+			t.Errorf("On called %d times after Status error, want 0", len(stub.onOpts))
+		}
+	})
+
+	t.Run("on error warns and exits 0", func(t *testing.T) {
+		resetSkipFlag(t)
+		withNoCodeServerLeg(t)
+		withNoDesktopLeg(t)
+		withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.6/hexokit", nil)
+		withUpdateDaemonRunning(t, false)
+		stubServeLauncherSeams(t, &serveLauncherSeams{lstatErr: os.ErrNotExist})
+
+		stub := &postSwapAutostartStub{status: staleActive, onErr: errors.New("permission denied")}
+		orig := autostartBackendFn
+		autostartBackendFn = func() (autostart.Backend, error) { return stub, nil }
+		t.Cleanup(func() { autostartBackendFn = orig })
+
+		var stdout, stderr bytes.Buffer
+		if err := execUpdateTest(t, updateOpts{postSwap: true}, false, &stdout, &stderr); err != nil {
+			t.Fatalf("update --post-swap = %v, want nil", err)
+		}
+		if !strings.Contains(stderr.String(), "warning: could not refresh stale daemon autostart registration") {
+			t.Errorf("stderr = %q, want refresh warning", stderr.String())
+		}
+		if len(stub.onOpts) != 1 {
+			t.Errorf("On called %d times, want 1", len(stub.onOpts))
+		}
+	})
 }
 
 func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {

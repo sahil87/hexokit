@@ -2,7 +2,15 @@ package api
 
 import (
 	"net/http"
+
+	"hexokit/internal/selfpath"
 )
+
+// resolveRestartHexokitFn resolves a live executable hexokit path from the
+// daemon's own executable path (falling back to shll's bin dir and PATH when
+// the running binary was deleted mid-migration). Package var seam so unit tests
+// using synthetic paths stay isolated from the host environment.
+var resolveRestartHexokitFn = selfpath.ResolveRestartHexokit
 
 // devVersion is the sentinel running version for local (non-ldflags) builds.
 // Under `just dev` the serve process runs under air (not the daemon), so a
@@ -51,5 +59,11 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.runJobAndRespond(w, r, "restarting", "restart", []string{selfPath, "daemon", "restart"})
+	restartPath, err := resolveRestartHexokitFn(selfPath)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "could not resolve executable hexokit binary for restart — "+err.Error())
+		return
+	}
+
+	s.runJobAndRespond(w, r, "restarting", "restart", []string{restartPath, "daemon", "restart"})
 }

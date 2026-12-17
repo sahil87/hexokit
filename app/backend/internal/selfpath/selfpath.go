@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -163,6 +164,80 @@ func Stable() (string, error) {
 		return "", err
 	}
 	return StableFor(resolved), nil
+}
+
+// isExecutableFile reports whether path resolves (following symlinks) to a
+// non-directory file with at least one execute permission bit.
+func isExecutableFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return info.Mode().Perm()&0o111 != 0
+}
+
+// shllBinCandidates returns the ordered shll-managed bin paths for name:
+// $SHLL_HOME/bin/<name> (when SHLL_HOME is set), then
+// ${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/<name>.
+func shllBinCandidates(name string) []string {
+	var out []string
+	if shllHome := strings.TrimSpace(os.Getenv("SHLL_HOME")); shllHome != "" {
+		out = append(out, filepath.Join(shllHome, "bin", name))
+	}
+	if xdgData := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdgData != "" {
+		out = append(out, filepath.Join(xdgData, "shll", "bin", name))
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		out = append(out, filepath.Join(home, ".local", "share", "shll", "bin", name))
+	}
+	return out
+}
+
+// ResolveShll locates an executable shll binary: PATH first, then
+// $SHLL_HOME/bin/shll, then ${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/shll.
+// Long-lived daemons started before a Brew → shll migration or without
+// ~/.local/share/shll/bin on PATH use this so update checks and one-click
+// upgrades keep working without a prior daemon restart.
+func ResolveShll() (string, error) {
+	if p, err := exec.LookPath("shll"); err == nil {
+		return p, nil
+	}
+	for _, candidate := range shllBinCandidates("shll") {
+		if isExecutableFile(candidate) {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("shll binary not found on PATH or in shll install directories: %w", exec.ErrNotFound)
+}
+
+// ResolveRestartHexokit resolves a live executable hexokit binary for daemon
+// restarts. When currentExe is still executable on disk (and not a deleted
+// Linux /proc/self/exe path), it returns StableFor(currentExe) when that stable
+// path is also executable. Otherwise (e.g. a vanished Brew Cellar keg after a
+// Brew → shll migration), it falls back to $SHLL_HOME/bin/hexokit,
+// ${XDG_DATA_HOME:-$HOME/.local/share}/shll/bin/hexokit, and PATH.
+func ResolveRestartHexokit(currentExe string) (string, error) {
+	liveCurrent := currentExe != "" && !strings.HasSuffix(currentExe, " (deleted)") && isExecutableFile(currentExe)
+	if liveCurrent {
+		stable := StableFor(currentExe)
+		if stable == currentExe || isExecutableFile(stable) {
+			return stable, nil
+		}
+	}
+	for _, candidate := range shllBinCandidates("hexokit") {
+		if isExecutableFile(candidate) {
+			return candidate, nil
+		}
+	}
+	if p, err := exec.LookPath("hexokit"); err == nil {
+		return p, nil
+	}
+	if liveCurrent {
+		return currentExe, nil
+	}
+	return "", fmt.Errorf("hexokit binary not found (current=%q): %w", currentExe, exec.ErrNotFound)
 }
 
 // LauncherRelDir is the per-machine launcher directory relative to $HOME. It

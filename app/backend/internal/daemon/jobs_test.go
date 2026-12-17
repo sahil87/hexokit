@@ -53,10 +53,10 @@ func withJobSeams(t *testing.T, f *jobFixture) {
 	}
 
 	origRunning, origSession, origState := jobDaemonRunning, jobSessionExists, jobWindowState
-	origRun, origOutput := jobRunTmux, jobRunTmuxOutput
+	origRun, origOutput, origValidate := jobRunTmux, jobRunTmuxOutput, jobValidateExe
 	t.Cleanup(func() {
 		jobDaemonRunning, jobSessionExists, jobWindowState = origRunning, origSession, origState
-		jobRunTmux, jobRunTmuxOutput = origRun, origOutput
+		jobRunTmux, jobRunTmuxOutput, jobValidateExe = origRun, origOutput, origValidate
 	})
 
 	// The state home is temp-rooted for every test so the pipe-pane tee can
@@ -65,6 +65,7 @@ func withJobSeams(t *testing.T, f *jobFixture) {
 	t.Setenv("XDG_STATE_HOME", f.stateHome)
 	jobDaemonRunning = func(context.Context) bool { return f.daemonRunning }
 	jobSessionExists = func(context.Context, string) bool { return f.sessionExists }
+	jobValidateExe = func([]string) error { return nil }
 	jobWindowState = func(_ context.Context, target string) (string, bool, bool) {
 		*f.calls = append(*f.calls, jobCall{op: "state", args: []string{target}})
 		if f.state == nil {
@@ -540,5 +541,104 @@ func TestRunJobIntegration_SucceededJobRemainsDeadThenRespawns(t *testing.T) {
 	defer cancel()
 	if id, dead, exists := jobWindowState(ctx, jobTargetFor("update")); !exists || dead || id != target.WindowID {
 		t.Errorf("post-respawn probe = (id=%q dead=%v exists=%v), want the same window live", id, dead, exists)
+	}
+}
+
+func TestRunJobRejectsMissingOrNonExecutableArgv0(t *testing.T) {
+	dir := t.TempDir()
+	nonExec := filepath.Join(dir, "not-exec")
+	if err := os.WriteFile(nonExec, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		argv []string
+	}{
+		{"missing absolute path", []string{filepath.Join(dir, "gone-hexokit"), "daemon", "restart"}},
+		{"non-executable file", []string{nonExec, "daemon", "restart"}},
+		{"directory path", []string{dir, "daemon", "restart"}},
+		{"missing bare command on PATH", []string{"definitely-missing-hexokit-cmd", "update"}},
+		{"single-element missing absolute path", []string{filepath.Join(dir, "gone-script")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PATH", t.TempDir())
+			f := &jobFixture{daemonRunning: true, sessionExists: true}
+			withJobSeams(t, f)
+			jobValidateExe = defaultValidateJobExe
+
+			_, started, err := RunJob(context.Background(), "restart", tc.argv)
+			if err == nil {
+				t.Fatalf("RunJob(%v) = nil, want error", tc.argv)
+			}
+			if started {
+				t.Error("started = true, want false on invalid executable")
+			}
+			if len(*f.calls) != 0 {
+				t.Errorf("tmux calls = %v, want none before spawn", *f.calls)
+			}
+		})
+	}
+}
+
+func TestDefaultValidateJobExeAcceptsValidAndShellChain(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "hexokit")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	if err := defaultValidateJobExe([]string{exe, "daemon", "restart"}); err != nil {
+		t.Errorf("valid path rejected: %v", err)
+	}
+	if err := defaultValidateJobExe([]string{"hexokit", "daemon", "restart"}); err != nil {
+		t.Errorf("valid PATH command rejected: %v", err)
+	}
+	chain := shellq.Quote(exe) + " code-server install && " + shellq.Quote(exe) + " code-server start"
+	if err := defaultValidateJobExe([]string{chain}); err != nil {
+		t.Errorf("single-element shell chain rejected: %v", err)
+	}
+}
+
+func TestRunJobFailsClosedOnVanishedWindow(t *testing.T) {
+	for _, msg := range []string{
+		"can't find window: restart",
+		"no such window",
+		"can't find session: rk-jobs",
+		"no such session",
+	} {
+		t.Run(msg, func(t *testing.T) {
+			f := &jobFixture{daemonRunning: true, sessionExists: true, runErr: fmt.Errorf("%s", msg)}
+			withJobSeams(t, f)
+
+			_, started, err := RunJob(context.Background(), "restart", []string{"/bin/hexokit", "daemon", "restart"})
+			if err == nil {
+				t.Fatalf("RunJob must fail when remain-on-exit reports %q", msg)
+			}
+			if started {
+				t.Error("started = true, want false when job window vanished")
+			}
+		})
+	}
+}
+
+func TestRunJobIntegration_MissingExecutableFailsWithoutSpawning(t *testing.T) {
+	socket := jobsIntegrationSocket(t)
+	missing := filepath.Join(t.TempDir(), "deleted-hexokit")
+
+	_, started, err := RunJob(context.Background(), "restart", []string{missing, "daemon", "restart"})
+	if err == nil {
+		t.Fatal("RunJob must error on a missing executable path")
+	}
+	if started {
+		t.Error("started = true, want false")
+	}
+	// rk-jobs must not have been created for the rejected command.
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	if sessionExistsCtx(ctx, JobsSessionName) {
+		t.Errorf("rk-jobs session exists on %s after rejected spawn", socket)
 	}
 }
