@@ -20,11 +20,21 @@ export const TERMINAL_LINK_HOVER_WARM_MS = 500;
 /** Leave grace bridging pointer travel from link cells up into the hover card. */
 export const TERMINAL_LINK_HOVER_CLOSE_GRACE_MS = 150;
 
-/** Gap between the hovered link row and the floating card. */
-export const TERMINAL_LINK_CARD_GAP_PX = 6;
+/** Delay before retargeting an already-open card to a different link so
+ *  crossing an adjacent link row en route to the card does not hijack it. */
+export const TERMINAL_LINK_HOVER_RETARGET_DELAY_MS = 150;
+
+/** Visual gap between the hovered link row and the floating card (spanned by
+ *  the card wrapper's invisible hit-bridge so straight-up travel never drops
+ *  back onto xterm on the adjacent row). */
+export const TERMINAL_LINK_CARD_GAP_PX = 2;
 
 /** Minimum inset from every edge of the terminal container. */
 export const TERMINAL_LINK_CARD_PAD_PX = 8;
+
+/** Target horizontal margin keeping the hovered pointer inside the card when
+ *  shifting horizontally along a wide or wrapped link. */
+export const TERMINAL_LINK_CARD_CURSOR_INSET_PX = 24;
 
 /** Window CustomEvent name carrying a `TerminalLinkOpenDetail`. Cancelable: a
  *  mounted listener that takes ownership calls `preventDefault()` synchronously;
@@ -50,6 +60,16 @@ export interface HoveredTerminalLink {
   range: TerminalLinkBufferRange;
   /** Anchor box in container-local CSS px (relative to the terminal wrapper). */
   anchor: TerminalLinkRect;
+  /** Container-local CSS X of the pointer when the link was hovered. */
+  pointerX?: number;
+}
+
+export type TerminalLinkCardPlacement = "above" | "below";
+
+export interface TerminalLinkCardPosition {
+  left: number;
+  top: number;
+  placement: TerminalLinkCardPlacement;
 }
 
 export interface TerminalLinkRect {
@@ -205,11 +225,29 @@ export function externalLinkModifierLabel(platform: TerminalLinkPlatform): strin
   return platform === "mac" ? "⌘" : "Ctrl";
 }
 
+/** True when two hovered-link snapshots identify the same URI at the same buffer range. */
+export function isSameTerminalLink(
+  a: Pick<HoveredTerminalLink, "uri" | "range"> | null | undefined,
+  b: Pick<HoveredTerminalLink, "uri" | "range"> | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return (
+    a.uri === b.uri &&
+    a.range.start.x === b.range.start.x &&
+    a.range.start.y === b.range.start.y &&
+    a.range.end.x === b.range.end.x &&
+    a.range.end.y === b.range.end.y
+  );
+}
+
 /**
- * Compute container-local `(left, top)` for the hover card strictly clamped
- * inside `containerSize` so it never overflows into a sibling tile (crucial for
- * Desktop Shell native `WebContentsView` web tiles). Prefers `gapPx` above the
- * link row and flips `gapPx` below when top clearance is insufficient.
+ * Compute container-local `(left, top, placement)` for the hover card strictly
+ * clamped inside `containerSize` so it never overflows into a sibling tile
+ * (crucial for Desktop Shell native `WebContentsView` web tiles). Anchors at
+ * `anchor.left` by default and shifts horizontally when `pointerX` falls
+ * outside the card's span (wide or wrapped links) so moving straight toward
+ * the card lands on its hit-bridge. Prefers `gapPx` above the link row and
+ * flips `gapPx` below when top clearance is insufficient.
  */
 export function clampLinkCardPosition(
   anchor: TerminalLinkRect,
@@ -217,18 +255,29 @@ export function clampLinkCardPosition(
   container: { width: number; height: number },
   gapPx = TERMINAL_LINK_CARD_GAP_PX,
   padPx = TERMINAL_LINK_CARD_PAD_PX,
-): { left: number; top: number } {
+  pointerX?: number,
+): TerminalLinkCardPosition {
+  let desiredLeft = anchor.left;
+  if (pointerX !== undefined && Number.isFinite(pointerX)) {
+    const inset = Math.min(TERMINAL_LINK_CARD_CURSOR_INSET_PX, card.width / 2);
+    if (pointerX > desiredLeft + card.width - inset) {
+      desiredLeft = pointerX - card.width + inset;
+    } else if (pointerX < desiredLeft) {
+      desiredLeft = pointerX - inset;
+    }
+  }
   const maxLeft = Math.max(padPx, container.width - card.width - padPx);
-  const left = Math.max(padPx, Math.min(anchor.left, maxLeft));
+  const left = Math.max(padPx, Math.min(desiredLeft, maxLeft));
 
   const aboveTop = anchor.top - card.height - gapPx;
   const belowTop = anchor.top + anchor.height + gapPx;
   const maxTop = Math.max(padPx, container.height - card.height - padPx);
 
-  let top = aboveTop >= padPx ? aboveTop : belowTop;
-  top = Math.max(padPx, Math.min(top, maxTop));
+  const placement: TerminalLinkCardPlacement = aboveTop >= padPx ? "above" : "below";
+  const rawTop = placement === "above" ? aboveTop : belowTop;
+  const top = Math.max(padPx, Math.min(rawTop, maxTop));
 
-  return { left, top };
+  return { left, top, placement };
 }
 
 /** Type guard for `TERMINAL_LINK_EVENT` details. */

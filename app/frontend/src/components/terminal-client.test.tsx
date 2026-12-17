@@ -24,6 +24,7 @@ import {
   TERMINAL_LINK_EVENT,
   TERMINAL_LINK_HOVER_CLOSE_GRACE_MS,
   TERMINAL_LINK_HOVER_OPEN_DELAY_MS,
+  TERMINAL_LINK_HOVER_RETARGET_DELAY_MS,
   isTerminalLinkOpenDetail,
   type TerminalLinkOpenDetail,
 } from "@/lib/terminal-links";
@@ -1829,27 +1830,55 @@ describe("TerminalClient single-open link capture, hover card, and mobile bar", 
     expect(getByTestId("terminal-link-card")).toBeTruthy();
     expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://code.claude.com/docs");
 
-    // Hovering into the card cancels the leave-grace timer.
+    // Hovering directly into the bridged card fires React's onMouseEnter
+    // (delegated mouseover) before xterm's native mouseleave — card must stay open.
     act(() => {
+      fireEvent.mouseEnter(getByTestId("terminal-link-card"));
       linkHandler?.leave?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
         start: { x: 1, y: 2 },
         end: { x: 10, y: 2 },
       });
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_CLOSE_GRACE_MS + 50);
+    });
+    expect(queryByTestId("terminal-link-card")).toBeTruthy();
+
+    // Leaving the card schedules close, which hovering back into the card cancels.
+    act(() => {
+      fireEvent.mouseLeave(getByTestId("terminal-link-card"));
       fireEvent.mouseEnter(getByTestId("terminal-link-card"));
       vi.advanceTimersByTime(TERMINAL_LINK_HOVER_CLOSE_GRACE_MS + 50);
     });
     expect(queryByTestId("terminal-link-card")).toBeTruthy();
 
-    // Gliding directly from Link A to Link B while Link A's card is open swaps immediately at 0ms.
+    // Crossing Link B en route to Link A's open card does NOT hijack immediately;
+    // entering Link A's card cancels the pending retarget and keeps Link A open.
     act(() => {
-      linkHandler?.leave?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
-        start: { x: 1, y: 2 },
-        end: { x: 10, y: 2 },
-      });
+      fireEvent.mouseLeave(getByTestId("terminal-link-card"));
       linkHandler?.hover?.(new MouseEvent("mousemove"), "https://hexokit.com/docs", {
         start: { x: 1, y: 3 },
         end: { x: 10, y: 3 },
       });
+    });
+    expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://code.claude.com/docs");
+
+    act(() => {
+      fireEvent.mouseEnter(getByTestId("terminal-link-card"));
+      linkHandler?.leave?.(new MouseEvent("mousemove"), "https://hexokit.com/docs", {
+        start: { x: 1, y: 3 },
+        end: { x: 10, y: 3 },
+      });
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_RETARGET_DELAY_MS + 50);
+    });
+    expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://code.claude.com/docs");
+
+    // Dwelling on Link B for the retarget delay swaps the card to Link B.
+    act(() => {
+      fireEvent.mouseLeave(getByTestId("terminal-link-card"));
+      linkHandler?.hover?.(new MouseEvent("mousemove"), "https://hexokit.com/docs", {
+        start: { x: 1, y: 3 },
+        end: { x: 10, y: 3 },
+      });
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_RETARGET_DELAY_MS);
     });
     expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://hexokit.com/docs");
 

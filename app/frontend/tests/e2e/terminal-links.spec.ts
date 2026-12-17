@@ -3,12 +3,13 @@
  * in-app jump, and mobile docked link bar (M2) e2e suite.
  *
  * Shared setup: `beforeAll` creates a dedicated session `e2e-tlink-<ts>` on
- * the isolated tmux server with a real loopback HTTP report server and two
- * windows (`links-<ts>` for interactive link tests and `target-<ts>` as a
- * canonical tab jump destination). `beforeEach` route-stubs external URLs
- * (`https://example.test/**`) with lightweight HTML pages and replaces
- * `window.open` with a recorder on `window.__openedUrls` so external opens are
- * observable without spawning real browser tabs.
+ * the isolated tmux server with a real loopback HTTP report server and three
+ * windows (`links-<ts>` for interactive link tests, `adjacent-<ts>` for
+ * stacked-row hover-card travel tests without a prior web split, and
+ * `target-<ts>` as a canonical tab jump destination). `beforeEach` route-stubs
+ * external URLs (`https://example.test/**`) with lightweight HTML pages and
+ * replaces `window.open` with a recorder on `window.__openedUrls` so external
+ * opens are observable without spawning real browser tabs.
  * Link cell coordinates are read directly from `window.__rkTerminals[windowId]`
  * (the dev/e2e terminal registry) and converted to `.xterm-screen` client px.
  */
@@ -21,6 +22,7 @@ import { TMUX_SERVER, createSession, killSession, windowOption } from "./_tmux";
 const STAMP = Date.now().toString().slice(-6);
 const TEST_SESSION = `e2e-tlink-${STAMP}`;
 const LINKS_WINDOW = `links-${STAMP}`;
+const ADJACENT_WINDOW = `adjacent-${STAMP}`;
 const TARGET_WINDOW = `target-${STAMP}`;
 
 let reportServer: http.Server;
@@ -120,6 +122,7 @@ test.beforeAll(async () => {
   createSession(TEST_SESSION, {
     windows: [
       { name: LINKS_WINDOW, command: "bash --norc --noprofile" },
+      { name: ADJACENT_WINDOW, command: "bash --norc --noprofile" },
       { name: TARGET_WINDOW, command: "bash --norc --noprofile" },
     ],
   });
@@ -220,6 +223,62 @@ test.describe("Terminal links — desktop single-open, adaptive hover card, and 
     const targetSeg = targetWin.replace(/^@/, "");
     await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER}/${targetSeg}$`), { timeout: 10_000 });
     expect(await openedUrls(page)).toEqual([oscUrl]);
+  });
+
+  /**
+   * Proves: when two links sit on consecutive rows (one directly above the
+   * other), moving the pointer upward from the lower link into its hover card
+   * does not get hijacked by the upper link — both straight-up travel through
+   * the bridged gap and hovering near the right end of a wide lower link keep
+   * the lower link's card open so its buttons remain clickable.
+   *
+   * Steps:
+   * 1. Open the `adjacent` window and print two OSC 8 links on directly
+   *    adjacent rows (`TOP` immediately above `BOT`, where `BOT` has a long
+   *    label).
+   * 2. Hover the lower link (`BOT`) near its right half until its hover card
+   *    appears displaying `https://example.test/bottom`.
+   * 3. Move the pointer smoothly upward in small steps from the lower link
+   *    into the hover card's `Open` button and wait longer than the close-grace
+   *    window so any spurious leave timer would have fired.
+   * 4. Assert the card still shows `https://example.test/bottom` and clicking
+   *    `Open` dispatches `https://example.test/bottom` (never `top`).
+   */
+  test("moving up into a hover card over an adjacent upper link does not hijack the popup", async ({ page }) => {
+    const adjacentWin = (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, ADJACENT_WINDOW)).windowId;
+    await gotoWindowRaw(page, TMUX_SERVER, adjacentWin);
+
+    const topUrl = "https://example.test/top";
+    const botUrl = "https://example.test/bottom";
+
+    sendLine(
+      `=${TEST_SESSION}:${ADJACENT_WINDOW}`,
+      `printf '\\nTOP \\033]8;;%s\\033\\\\https://example.test/very-long-upper-link-right-above-target\\033]8;;\\033\\\\\\nBOT \\033]8;;%s\\033\\\\https://example.test/very-long-lower-link-target-underneath\\033]8;;\\033\\\\\\n' '${topUrl}' '${botUrl}'`,
+    );
+
+    // Hover near the right half of the lower link so horizontal cursor-covering
+    // anchoring and the vertical hit-bridge are both exercised.
+    const botPt = await findTextPointInTerminal(page, adjacentWin, "target-underneath", "BOT ");
+    await page.mouse.move(botPt.x, botPt.y);
+
+    const card = page.getByTestId("terminal-link-card");
+    await expect(card).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("terminal-link-card-uri")).toContainText(botUrl);
+
+    // Move upward step-by-step from the lower link into the card's Open button.
+    const openBtn = page.getByTestId("terminal-link-open-external");
+    const openBox = await openBtn.boundingBox();
+    expect(openBox).not.toBeNull();
+    const targetX = openBox!.x + openBox!.width / 2;
+    const targetY = openBox!.y + openBox!.height / 2;
+    await page.mouse.move(targetX, targetY, { steps: 12 });
+    // Dwell past the 150ms close-grace & retarget timers to verify the card
+    // stays open (no spurious mouseleave close or upper-link hijack).
+    await page.waitForTimeout(250);
+
+    await expect(page.getByTestId("terminal-link-card-uri")).toContainText(botUrl);
+    await page.mouse.click(targetX, targetY);
+    await expect.poll(() => openedUrls(page)).toEqual([botUrl]);
   });
 });
 

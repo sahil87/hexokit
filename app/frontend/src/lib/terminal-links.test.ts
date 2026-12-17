@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  TERMINAL_LINK_CARD_CURSOR_INSET_PX,
+  TERMINAL_LINK_CARD_GAP_PX,
   TERMINAL_LINK_EVENT,
   classifyTerminalLink,
   shouldShowLinkCardUriHeader,
   isExternalLinkClick,
+  isSameTerminalLink,
   externalLinkModifierLabel,
   clampLinkCardPosition,
   isTerminalLinkOpenDetail,
@@ -160,18 +163,47 @@ describe("isExternalLinkClick and externalLinkModifierLabel", () => {
   });
 });
 
+describe("isSameTerminalLink", () => {
+  const base = { uri: "https://example.com", range: { start: { x: 1, y: 5 }, end: { x: 19, y: 5 } } };
+
+  it("matches identical URI and buffer range and distinguishes adjacent rows with the same URI", () => {
+    expect(isSameTerminalLink(base, { uri: "https://example.com", range: { start: { x: 1, y: 5 }, end: { x: 19, y: 5 } } })).toBe(
+      true,
+    );
+    expect(isSameTerminalLink(base, { uri: "https://example.com", range: { start: { x: 1, y: 4 }, end: { x: 19, y: 4 } } })).toBe(
+      false,
+    );
+    expect(isSameTerminalLink(base, null)).toBe(false);
+  });
+});
+
 describe("clampLinkCardPosition", () => {
   const container = { width: 500, height: 300 };
   const card = { width: 240, height: 48 };
 
-  it("places the card 6px above the anchor when space permits", () => {
+  it("places the card TERMINAL_LINK_CARD_GAP_PX above the anchor when space permits", () => {
     const pos = clampLinkCardPosition({ left: 100, top: 120, width: 180, height: 18 }, card, container);
-    expect(pos).toEqual({ left: 100, top: 120 - 48 - 6 });
+    expect(pos).toEqual({ left: 100, top: 120 - 48 - TERMINAL_LINK_CARD_GAP_PX, placement: "above" });
   });
 
   it("flips below the anchor near the top edge", () => {
     const pos = clampLinkCardPosition({ left: 40, top: 20, width: 180, height: 18 }, card, container);
-    expect(pos).toEqual({ left: 40, top: 20 + 18 + 6 });
+    expect(pos).toEqual({ left: 40, top: 20 + 18 + TERMINAL_LINK_CARD_GAP_PX, placement: "below" });
+  });
+
+  it("shifts horizontally to cover pointerX on wide or wrapped links while keeping anchor.left otherwise", () => {
+    const wideAnchor = { left: 60, top: 120, width: 380, height: 18 };
+    // Pointer inside default card span [60, 300 - inset]: stays aligned to anchor.left.
+    expect(clampLinkCardPosition(wideAnchor, card, container, undefined, undefined, 140).left).toBe(60);
+    // Pointer near the right end of a wide URL: shifts right so pointer sits inside the card.
+    expect(clampLinkCardPosition(wideAnchor, card, container, undefined, undefined, 410).left).toBe(
+      410 - card.width + TERMINAL_LINK_CARD_CURSOR_INSET_PX,
+    );
+    // Wrapped continuation row left of anchor.left: shifts left to cover pointerX.
+    const wrappedAnchor = { left: 260, top: 120, width: 200, height: 18 };
+    expect(clampLinkCardPosition(wrappedAnchor, card, container, undefined, undefined, 50).left).toBe(
+      50 - TERMINAL_LINK_CARD_CURSOR_INSET_PX,
+    );
   });
 
   it("clamps horizontally and vertically strictly inside the container", () => {
@@ -184,6 +216,7 @@ describe("clampLinkCardPosition", () => {
     const tinyContainer = { width: 200, height: 70 };
     const clamped = clampLinkCardPosition({ left: 10, top: 20, width: 80, height: 18 }, card, tinyContainer);
     expect(clamped.top).toBe(70 - 48 - 8);
+    expect(clamped.placement).toBe("below");
   });
 });
 
