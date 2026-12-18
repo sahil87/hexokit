@@ -37,6 +37,8 @@ Before considering a change complete, run these gates in order:
 
 **Control-gallery screenshot baselines**: the `/__controls` gallery drift guard is enforced by committed PNG baselines — `app/frontend/tests/e2e/control-gallery.spec.ts` compares fine- and coarse-pointer screenshots against `app/frontend/tests/e2e/control-gallery.spec.ts-snapshots/`. Any change to `control-gallery.tsx` or to classes the Control primitive emits is changed surface for that spec: run `just test-e2e "control-gallery"`, regenerate both baselines, and visually review the PNG diff (only the intended cells should change).
 
+**Terminal Benchmark PR Contract**: any change touching `shllai/tmux` integration, `app/backend/api/terminals_ws.go`, `app/backend/internal/tmux*`, `app/frontend/src/components/terminal-client.tsx`, or `app/frontend/src/lib/relay-mux.ts` SHOULD run `just bench-terminal --before main` (or `--relay legacy` vs `--relay mux` for same-build A/B) and paste the resulting `### Terminal Benchmark (\`just bench-terminal\`)` Markdown table into the PR body.
+
 ## Test Strategy
 
 ### Go backend (`app/backend/`)
