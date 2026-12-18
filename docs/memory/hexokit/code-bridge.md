@@ -53,7 +53,7 @@ Newline-delimited JSON over the socket, **one request per connection** — the b
 - **Internals**: `__ping` → `{folder, pid, version}` plus optional `tab`/`server` when the host carries a tab identity (additive protocol); `__commands` → the full `vscode.commands.getCommands(true)` array.
 - **`$uri` sugar**: an object exactly of shape `{"$uri":"<string>"}` at any nesting depth in `args` is rewritten to `vscode.Uri.parse(...)` — `vscode.open` / `vscode.diff` want Uris. No other coercion; plain path-like strings are NOT auto-converted.
 - **Serialisation**: results cross as `JSON.stringify`; a value that fails (cycle/BigInt) degrades to `{"$nonSerializable":true,"type":"<typeof or constructor name>"}` — serialisation never throws.
-- The protocol/server core (`src/bridge.ts` + `src/protocol.ts`) is **`vscode`-free** — it takes injected deps `{executeCommand, getCommands, parseUri, info}` so it is unit-tested with `node --test` over a real Unix socket; the tab-identity, rk-runner, and action-builder modules (`src/tab.ts`, `src/rk.ts`, `src/actions.ts`) are likewise pure and `node --test`-tested; `src/extension.ts` is the vscode glue.
+- The protocol/server core (`src/bridge.ts` + `src/protocol.ts`) is **`vscode`-free** — it takes injected deps `{executeCommand, getCommands, parseUri, info}` so it is unit-tested with `node --test` over a real Unix socket; the tab-identity, rk-runner, action-builder, and file-open position helpers (`src/tab.ts`, `src/rk.ts`, `src/actions.ts`, `src/open-file.ts`) are likewise pure and `node --test`-tested; `src/extension.ts` is the vscode glue. (261218-su9p-xterm-ibeam-cursor-clickable-file-paths)
 
 ## Tab identity and the HexoKit editor actions
 
@@ -81,6 +81,8 @@ A code-server window learns which xk tab embeds it from a **derived `.code-works
 | `rk.openPortInWebTile` | Open Port in Web Tile | `commandPalette` only (`rk.hasTab`) | `showInputBox` (prompt "Local port", validated `1–65535`) → `xk tab web add <@N> :<port> --show -L <server>` |
 
 Details: resource resolution takes the context-menu `vscode.Uri` (a multi-select invocation acts on the first resource), palette invocations fall back to the active editor's document, and non-`file:` schemes warn `Only local files can be shown in the Web Tile`; paths pass as absolute `fsPath`. The **reference** is `vscode.workspace.asRelativePath(uri, false)` (workspace-relative, forward slashes) with 1-based lines — `path:N` for a single line, `path:N-M` for a range, an end at column 0 of a later line trimmed to the previous line; the send payload is the reference line, a newline, then the selected text verbatim (no fences). A palette Send/Copy with an empty selection uses the cursor line and no text. **Send to Agent** stages the payload (`--no-enter` — the user adds the instruction and presses Enter in the tty): exit 0 ⇒ a 3 s status-bar `Staged in tab <@N>`; exit 1 with a gate refusal ⇒ `showWarningMessage(<stderr first line>, "Force")`, Force re-running the same argv plus `--force`; any other failure ⇒ `showErrorMessage` with stderr's first line. Timeouts: 15 s for web-add and notify, 20 s for send. Web-tile successes are silent — the tile appearing is the feedback.
+
+**Programmatic file-open command (`rk.openFile`)**: Registered unconditionally during `startBridgeForFolder` (not gated on `rk.hasTab` and omitted from menus/palette UI). Accepts `{ path: string, line?: number, col?: number }`, validates a non-empty `path` string via `parseOpenFileArg`, opens the document with `vscode.workspace.openTextDocument(vscode.Uri.file(path))`, clamps 1-based `line` and `col` to valid 0-based document/line bounds via `clampOpenPosition` (`src/open-file.ts`), opens the editor via `showTextDocument(..., { preview: false, preserveFocus: false, selection: range })`, and reveals the range with `vscode.TextEditorRevealType.InCenterIfOutsideViewport`. Older installed VSIX builds without `rk.openFile` degrade cleanly under `POST /api/windows/{windowId}/code-open` via its `ErrKindUnknownCommand` → `vscode.open` fallback (`lineSupported: false`). (261218-su9p-xterm-ibeam-cursor-clickable-file-paths)
 
 ## The `xk code` family
 
@@ -331,5 +333,11 @@ The extension SHALL read its tab identity from the workspace settings `rk.tab` (
 **Why**: The publisher+name pair is the installed extension ID `run-kit.rk-code-bridge`; rk installs the private `.vsix` per user and `internal/codeserver/extension.go` globs that ID on disk, so renaming it would install a second extension beside the old one.
 **Rejected**: A full ID rename — needs a real migration (uninstall old, install new, settings carry) that only pays off if the extension is ever published.
 *Introduced by*: 260929-y8ib-hexokit-brand-string-sweep
+
+### Programmatic `rk.openFile` command with `vscode.open` fallback
+**Decision**: Register `rk.openFile` in `startBridgeForFolder` taking `{ path, line?, col? }`, backed by `vscode`-free argument/position helpers (`src/open-file.ts`), while `POST /api/windows/{windowId}/code-open` falls back to `vscode.open` when `ErrKindUnknownCommand` is returned by older VSIX builds.
+**Why**: Built-in `vscode.open` requires a `vscode.Range` instance for selection that cannot cross the NDJSON bridge cleanly, and `showTextDocument` with `InCenterIfOutsideViewport` guarantees centered line reveal; keeping `vscode.open` fallback preserves functionality until users run `xk code-server update`.
+**Rejected**: Passing `$uri` to `vscode.open` alone (cannot reliably position and center-reveal `:line[:col]`); requiring a fresh VSIX before opening files (breaks existing installations).
+*Introduced by*: 261218-su9p-xterm-ibeam-cursor-clickable-file-paths
 
 See [cli](/hexokit/architecture/cli.md) § CLI Subcommands (`code` row) and § Backend Libraries (`internal/codebridge`), [configuration](/hexokit/configuration.md) § Boundaries for the state-dir tenant, and [toolkit-standards](/hexokit/toolkit-standards.md) for the new-surface conformance check.

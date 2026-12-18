@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-18T16:09:40Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-18T16:13:53Z", first_started_at: "2026-12-18T16:09:40Z", active_s: 137}
     apply: {started_at: "2026-12-18T16:13:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:49:49Z", first_started_at: "2026-12-18T16:13:53Z", active_s: 2156}
     review: {started_at: "2026-12-18T16:49:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:59:51Z", first_started_at: "2026-12-18T16:49:49Z", active_s: 602}
-    hydrate: {started_at: "2026-12-18T16:59:51Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T16:59:51Z"}
+    hydrate: {started_at: "2026-12-18T16:59:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T17:03:20Z", first_started_at: "2026-12-18T16:59:51Z", active_s: 209}
+    ship: {started_at: "2026-12-18T17:03:20Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T17:03:20Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 3603
+    deleted: 161
+    net: 3442
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 3046
+        deleted: 161
+        net: 2885
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-18T16:49:49Z"
-    computed_at_stage: apply
+        added: 1041
+        deleted: 7
+        net: 1034
+    computed_at: "2026-12-18T17:03:20Z"
+    computed_at_stage: hydrate
+summary: Restore xterm I-beam cursor under tmux mouse mode and add clickable terminal file paths opening in the code lens via POST /api/windows/{windowId}/code-open and rk.openFile
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T16:59:51Z
+last_updated: 2026-12-18T17:03:20Z
