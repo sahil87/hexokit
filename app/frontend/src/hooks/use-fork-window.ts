@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { forkWindow, type ForkWhere } from "@/api/client";
+import { forkWindow, type ForkWhere, type WorktreeLaunchOpts } from "@/api/client";
 import { useToast } from "@/components/toast";
 import { useWindowStore } from "@/store/window-store";
 
@@ -23,19 +23,33 @@ import { useWindowStore } from "@/store/window-store";
  */
 export function useForkWindow(
   navigateToSpawnedWindow: (server: string, windowId: string) => void,
-): (server: string, windowId: string, where?: ForkWhere, agentPreset?: string) => Promise<void> {
+): (
+  server: string,
+  windowId: string,
+  where?: ForkWhere,
+  agentPreset?: string,
+  wtOpts?: WorktreeLaunchOpts,
+) => Promise<void> {
   const addGhostWindow = useWindowStore((s) => s.addGhostWindow);
   const removeGhost = useWindowStore((s) => s.removeGhost);
   const { addToast } = useToast();
 
   return useCallback(
-    (server: string, windowId: string, where?: ForkWhere, agentPreset?: string) => {
+    (
+      server: string,
+      windowId: string,
+      where?: ForkWhere,
+      agentPreset?: string,
+      wtOpts?: WorktreeLaunchOpts,
+    ) => {
       const src = useWindowStore.getState().entries.get(`${server}:${windowId}`);
       const ghostName = agentPreset ? `${src?.name ?? ""}-${agentPreset}` : `${src?.name ?? ""}-fork`;
       const ghostId = src ? addGhostWindow(server, src.session, ghostName) : undefined;
-      const req = agentPreset
-        ? forkWindow(server, windowId, where, false, agentPreset)
-        : forkWindow(server, windowId, where);
+      const req = wtOpts
+        ? forkWindow(server, windowId, where, false, agentPreset, wtOpts)
+        : agentPreset
+          ? forkWindow(server, windowId, where, false, agentPreset)
+          : forkWindow(server, windowId, where);
       return req
         .then((res) => {
           if (agentPreset) {

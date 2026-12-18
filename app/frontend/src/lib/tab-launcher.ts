@@ -1,4 +1,10 @@
-import type { FabAgentPreset, GigCli } from "@/api/client";
+import type {
+  FabAgentPreset,
+  GigCli,
+  WorktreeLaunchOpts,
+  WtTargetsResponse,
+  WtWorktreeRef,
+} from "@/api/client";
 import {
   addSurface,
   isLeaf,
@@ -36,6 +42,188 @@ export type LauncherCliCap = {
 
 export type TransferMode = "native" | "canonical" | "prompt";
 
+export type WtMode = "base" | "checkout" | "pr" | "temp";
+
+export type TabLauncherWtState = {
+  explicit: boolean;
+  mode: WtMode;
+  baseRef: string;
+  fetch: boolean;
+  newBranch: string;
+  noInit: boolean;
+  checkoutBranch: string;
+  checkoutExisting: WtWorktreeRef | null;
+  prNumber: string;
+  tempRef: string;
+  tempInit: boolean;
+};
+
+export type TabLauncherWtPayload =
+  | { where: "worktree"; opts: WorktreeLaunchOpts }
+  | { where: "checkout"; cwd: string };
+
+export function initialWtState(targets?: WtTargetsResponse | null): TabLauncherWtState {
+  const inGit = targets?.inGitRepo === true;
+  const defaultBase = inGit ? targets.defaultBase : "";
+  const firstTag = inGit ? targets.tags[0]?.name : undefined;
+  return {
+    explicit: false,
+    mode: "base",
+    baseRef: defaultBase || "HEAD",
+    fetch: Boolean(defaultBase),
+    newBranch: "",
+    noInit: false,
+    checkoutBranch: "",
+    checkoutExisting: null,
+    prNumber: "",
+    tempRef: firstTag || "HEAD~1",
+    tempInit: false,
+  };
+}
+
+export function sanitizeNewBranchName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^A-Za-z0-9._/-]/g, "")
+    .replace(/\.{2,}/g, ".")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^[./-]+/, "")
+    .replace(/[./]+$/, "");
+}
+
+export function isPrQueryPrefix(raw: string): boolean {
+  return /^#\d/.test(raw.trim());
+}
+
+export function parsePrQuery(raw: string): string | null {
+  const m = /^#([1-9][0-9]{0,7})$/.exec(raw.trim());
+  return m ? m[1] : null;
+}
+
+export function wtPillLabel(state: TabLauncherWtState): string {
+  switch (state.mode) {
+    case "base": {
+      const ref = state.baseRef || "HEAD";
+      const label = ref === "HEAD" ? "off HEAD" : ref;
+      return `${label}${state.fetch ? " ↻" : ""}`;
+    }
+    case "checkout":
+      return state.checkoutExisting
+        ? `in ${state.checkoutExisting.name}`
+        : `co ${state.checkoutBranch}`;
+    case "pr":
+      return `PR #${state.prNumber}`;
+    case "temp":
+      return `temp ${state.tempRef}`;
+  }
+}
+
+export function wtColumn2Header(state?: TabLauncherWtState): string {
+  if (state?.explicit && state.mode === "checkout" && state.checkoutExisting) {
+    return `Existing WT · ${state.checkoutExisting.name}`;
+  }
+  return TAB_LAUNCHER_COLUMNS[1];
+}
+
+export function wtSubtitlePrefix(
+  state: TabLauncherWtState,
+  targets: WtTargetsResponse | null | undefined,
+  actionId: "term-wt" | "agent-wt" | "fork-wt",
+): string {
+  if (!state.explicit && actionId === "fork-wt") {
+    if (targets?.inGitRepo && targets.head) {
+      const headLabel = targets.head.detached
+        ? targets.head.sha || "detached"
+        : targets.head.branch || targets.head.sha || "HEAD";
+      return `Off HEAD (${headLabel})`;
+    }
+    return "Off HEAD";
+  }
+
+  switch (state.mode) {
+    case "base": {
+      const ref = state.baseRef || "HEAD";
+      const base = ref === "HEAD" ? "off HEAD" : ref;
+      const fetchMark = state.fetch ? " ↻" : "";
+      const br = sanitizeNewBranchName(state.newBranch);
+      return br ? `${base}${fetchMark} → ${br}` : `${base}${fetchMark}`;
+    }
+    case "checkout":
+      return state.checkoutExisting
+        ? `in ${state.checkoutExisting.name}`
+        : `checkout ${state.checkoutBranch}`;
+    case "pr":
+      return `PR #${state.prNumber}`;
+    case "temp":
+      return `temp ${state.tempRef}`;
+  }
+}
+
+export function buildWtLaunchPayload(
+  state: TabLauncherWtState,
+  targets: WtTargetsResponse | null | undefined,
+  isFork: boolean,
+): TabLauncherWtPayload {
+  if (!state.explicit) {
+    if (isFork) {
+      return { where: "worktree", opts: {} };
+    }
+    const defaultBase = targets?.inGitRepo ? targets.defaultBase : "";
+    if (defaultBase) {
+      return {
+        where: "worktree",
+        opts: { worktreeBase: defaultBase, worktreeFetch: true },
+      };
+    }
+    return { where: "worktree", opts: {} };
+  }
+
+  switch (state.mode) {
+    case "checkout": {
+      if (state.checkoutExisting) {
+        return { where: "checkout", cwd: state.checkoutExisting.path };
+      }
+      return {
+        where: "worktree",
+        opts: {
+          checkoutBranch: state.checkoutBranch,
+          ...(state.noInit ? { worktreeNoInit: true } : {}),
+        },
+      };
+    }
+    case "pr":
+      return {
+        where: "worktree",
+        opts: {
+          worktreePr: state.prNumber,
+          ...(state.noInit ? { worktreeNoInit: true } : {}),
+        },
+      };
+    case "temp":
+      return {
+        where: "worktree",
+        opts: {
+          worktreeTemp: state.tempRef,
+          ...(state.fetch ? { worktreeFetch: true } : {}),
+          ...(state.tempInit ? { worktreeInit: true } : {}),
+        },
+      };
+    case "base": {
+      const br = sanitizeNewBranchName(state.newBranch);
+      return {
+        where: "worktree",
+        opts: {
+          ...(state.baseRef ? { worktreeBase: state.baseRef } : {}),
+          ...(state.fetch ? { worktreeFetch: true } : {}),
+          ...(br ? { worktreeBranch: br } : {}),
+          ...(state.noInit ? { worktreeNoInit: true } : {}),
+        },
+      };
+    }
+  }
+}
+
 export type TabLauncherContext = {
   inGitRepo: boolean;
   canFork: boolean;
@@ -51,6 +239,10 @@ export type TabLauncherContext = {
   inheritedPreset?: FabAgentPreset | null;
   /** CLI capability map built from `GET /api/gig/presets` `clis`. */
   cliCaps?: ReadonlyMap<string, LauncherCliCap>;
+  /** Active Column-2 worktree options state (when in a git repo). */
+  wtState?: TabLauncherWtState;
+  /** Loaded git targets snapshot for the focused directory. */
+  wtTargets?: WtTargetsResponse | null;
 };
 
 export type TabLauncherOption = {
@@ -209,6 +401,14 @@ export function titleForOption(
   option: TabLauncherOption,
   ctx: TabLauncherContext,
 ): string {
+  const existingWt =
+    ctx.inGitRepo && ctx.wtState?.explicit && ctx.wtState.mode === "checkout"
+      ? ctx.wtState.checkoutExisting
+      : null;
+
+  if (option.id === "term-wt" && existingWt) {
+    return "Open new terminal";
+  }
   if (option.id === "agent-here" || option.id === "agent-wt") {
     return ctx.selectedPreset ? `Start ${ctx.selectedPreset.name}` : option.title;
   }
@@ -231,6 +431,17 @@ export function subtitleForOption(
   option: TabLauncherOption,
   ctx: TabLauncherContext,
 ): string {
+  const wtPrefix =
+    ctx.inGitRepo &&
+    ctx.wtState &&
+    (option.id === "term-wt" || option.id === "agent-wt" || option.id === "fork-wt")
+      ? wtSubtitlePrefix(ctx.wtState, ctx.wtTargets, option.id)
+      : null;
+
+  if (option.id === "term-wt" && wtPrefix) {
+    return `${wtPrefix} · shell`;
+  }
+
   if (option.id === "agent-here" || option.id === "agent-wt") {
     const eff = ctx.selectedPreset ?? ctx.inheritedPreset;
     if (eff?.session?.cli) {
@@ -239,7 +450,11 @@ export function subtitleForOption(
       if (option.id === "agent-here") {
         return sessionBits ? `${eff.session.cli} · ${sessionBits}` : eff.session.cli;
       }
-      return shortModel ? `Worktree · ${eff.session.cli} · ${shortModel}` : `Worktree · ${eff.session.cli}`;
+      const prefix = wtPrefix ?? "Worktree";
+      return shortModel ? `${prefix} · ${eff.session.cli} · ${shortModel}` : `${prefix} · ${eff.session.cli}`;
+    }
+    if (wtPrefix) {
+      return `${wtPrefix} · default agent`;
     }
     return option.subtitle;
   }
@@ -249,21 +464,22 @@ export function subtitleForOption(
     const chosen = ctx.selectedPreset;
     const targetCli = chosen?.session?.cli;
     if (chosen && targetCli && targetCli !== src) {
-      return option.id === "fork-wt" ? `Worktree · ${src} → ${targetCli}` : `${src} → ${targetCli}`;
+      return option.id === "fork-wt" ? `${wtPrefix ?? "Worktree"} · ${src} → ${targetCli}` : `${src} → ${targetCli}`;
     }
     if (chosen && targetCli === src) {
       const sessionBits = formatPresetSession(chosen);
       const shortModel = shortModelName(chosen.session?.model ?? "");
       if (option.id === "fork-wt") {
-        return `Worktree · ${shortModel || src}`;
+        return `${wtPrefix ?? "Worktree"} · ${shortModel || src}`;
       }
       return sessionBits ? `${src} · ${sessionBits}` : src;
     }
-    return option.id === "fork-wt"
-      ? `Fresh worktree + ${src} ${ctx.canFork ? "fork" : "chat"}`
-      : ctx.canFork
-        ? `Branch ${src} chat here`
-        : `Copy ${src} chat here`;
+    if (option.id === "fork-wt") {
+      return wtPrefix
+        ? `${wtPrefix} · ${ctx.canFork ? "fork" : "chat"}`
+        : `Fresh worktree + ${src} ${ctx.canFork ? "fork" : "chat"}`;
+    }
+    return ctx.canFork ? `Branch ${src} chat here` : `Copy ${src} chat here`;
   }
 
   return option.subtitle;

@@ -759,3 +759,54 @@ var runIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}-[a-z0-9]{4}$`)
 // ValidRunID reports whether id is a well-formed operator-loop run id. Every id
 // is checked before it reaches a path, a tmux argv, or the busy signal.
 func ValidRunID(id string) bool { return runIDPattern.MatchString(id) }
+
+// MaxGitRefLength bounds a user-supplied git ref, branch, or tag name passed
+// to `wt create` / `git`.
+const MaxGitRefLength = 256
+
+var prNumberPattern = regexp.MustCompile(`^[1-9][0-9]{0,7}$`)
+
+// ValidateGitRef validates a user-supplied git ref, branch, or tag name before
+// it reaches `wt` or `git` argv (Constitution §I). Accepts standard refs
+// (`HEAD`, `HEAD~5`, `origin/main`, `v3.26.0`, `feat/foo-bar`, SHAs) and rejects
+// empty/oversized strings, leading `-` (flag injection), whitespace, control
+// bytes, `..`, `@{`, `\`, `:`, `?`, `*`, `[`, leading/trailing `.` or `/`,
+// `//`, `/.`, and `.lock` components.
+func ValidateGitRef(ref, label string) string {
+	if strings.TrimSpace(ref) == "" {
+		return fmt.Sprintf("%s cannot be empty", label)
+	}
+	if len(ref) > MaxGitRefLength {
+		return fmt.Sprintf("%s exceeds maximum length of %d characters", label, MaxGitRefLength)
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Sprintf("%s must not start with a hyphen", label)
+	}
+	if strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") || strings.HasPrefix(ref, ".") || strings.HasSuffix(ref, ".") {
+		return fmt.Sprintf("%s has an invalid leading or trailing slash or period", label)
+	}
+	if strings.Contains(ref, "..") || strings.Contains(ref, "@{") || strings.Contains(ref, "//") || strings.Contains(ref, "/.") {
+		return fmt.Sprintf("%s contains an invalid ref sequence", label)
+	}
+	if strings.HasSuffix(ref, ".lock") || strings.Contains(ref, ".lock/") {
+		return fmt.Sprintf("%s cannot end with .lock", label)
+	}
+	for _, r := range ref {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Sprintf("%s cannot contain whitespace or control characters", label)
+		}
+		if strings.ContainsRune(`\:?*[`, r) {
+			return fmt.Sprintf("%s contains forbidden characters", label)
+		}
+	}
+	return ""
+}
+
+// ValidatePRNumber validates a GitHub PR number passed to `wt create --pr`:
+// only positive decimal integers (1..99999999) are accepted.
+func ValidatePRNumber(raw string) string {
+	if !prNumberPattern.MatchString(raw) {
+		return "PR number must be a positive integer"
+	}
+	return ""
+}

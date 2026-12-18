@@ -2339,7 +2339,19 @@ export type RiffPreflight = {
 /** The mockup-v2 spawn-shaping options. All optional and additive over the
  *  shipped `{task, riff_preset}` — omitted fields fall back to the backend defaults
  *  (worktree isolation, auto-named worktree, session role). */
-export type SpawnRiffOptions = {
+export type WorktreeLaunchOpts = {
+  worktreeBase?: string;
+  worktreeFetch?: boolean;
+  worktreeBranch?: string;
+  checkoutBranch?: string;
+  worktreePr?: string;
+  worktreeTemp?: string;
+  worktreeNoInit?: boolean;
+  worktreeInit?: boolean;
+  cwd?: string;
+};
+
+export type SpawnRiffOptions = WorktreeLaunchOpts & {
   task?: string;
   riffPreset?: string;
   where?: RiffWhere;
@@ -2375,6 +2387,15 @@ export async function spawnRiff(
   // "worktree" is the backend default — omit it to keep the shipped path's body.
   if (opts.where && opts.where !== "worktree") body.where = opts.where;
   if (opts.worktreeName) body.worktreeName = opts.worktreeName;
+  if (opts.worktreeBase) body.worktreeBase = opts.worktreeBase;
+  if (opts.worktreeFetch) body.worktreeFetch = true;
+  if (opts.worktreeBranch) body.worktreeBranch = opts.worktreeBranch;
+  if (opts.checkoutBranch) body.checkoutBranch = opts.checkoutBranch;
+  if (opts.worktreePr) body.worktreePr = opts.worktreePr;
+  if (opts.worktreeTemp) body.worktreeTemp = opts.worktreeTemp;
+  if (opts.worktreeNoInit) body.worktreeNoInit = true;
+  if (opts.worktreeInit) body.worktreeInit = true;
+  if (opts.cwd) body.cwd = opts.cwd;
   // "session" resolves the same role as an omitted value — omit it so the
   // defaults-only body matches the shipped path exactly.
   if (opts.role && opts.role !== "session") body.role = opts.role;
@@ -2386,6 +2407,69 @@ export async function spawnRiff(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+export interface WtHeadInfo {
+  branch: string;
+  sha: string;
+  detached: boolean;
+  ahead: number;
+  behind: number;
+}
+
+export interface WtWorktreeRef {
+  name: string;
+  path: string;
+}
+
+export interface WtBranchEntry {
+  name: string;
+  kind: "local" | "remote";
+  sha: string;
+  subject?: string;
+  worktree?: WtWorktreeRef;
+}
+
+export interface WtTagEntry {
+  name: string;
+  sha: string;
+  subject?: string;
+}
+
+export interface WtPrEntry {
+  number: number;
+  title?: string;
+  branch: string;
+  state: string;
+  ci?: string;
+  isFork?: boolean;
+}
+
+export type WtTargetsResponse =
+  | { inGitRepo: false }
+  | {
+      inGitRepo: true;
+      repoRoot: string;
+      head: WtHeadInfo;
+      defaultBase: string;
+      branches: WtBranchEntry[];
+      tags: WtTagEntry[];
+      prs: WtPrEntry[];
+    };
+
+export async function getWtTargets(
+  server: string,
+  session: string,
+  windowId?: string,
+): Promise<WtTargetsResponse> {
+  const params = new URLSearchParams();
+  params.set("session", session);
+  if (windowId) params.set("windowId", windowId);
+  const res = await deduplicatedFetch(
+    withServer(`/api/git/wt-targets?${params.toString()}`, server),
+  );
   if (!res.ok) await throwOnError(res);
   return res.json();
 }
@@ -2420,11 +2504,23 @@ export async function forkWindow(
   where: ForkWhere = "checkout",
   detached = false,
   agentPreset?: string,
+  wtOpts?: WorktreeLaunchOpts,
 ): Promise<ForkWindowResult> {
   const params = new URLSearchParams();
   if (where === "worktree") params.set("where", "worktree");
   if (detached) params.set("detached", "true");
   if (agentPreset) params.set("agent_preset", agentPreset);
+  if (wtOpts) {
+    if (wtOpts.worktreeBase) params.set("worktreeBase", wtOpts.worktreeBase);
+    if (wtOpts.worktreeFetch) params.set("worktreeFetch", "true");
+    if (wtOpts.worktreeBranch) params.set("worktreeBranch", wtOpts.worktreeBranch);
+    if (wtOpts.checkoutBranch) params.set("checkoutBranch", wtOpts.checkoutBranch);
+    if (wtOpts.worktreePr) params.set("worktreePr", wtOpts.worktreePr);
+    if (wtOpts.worktreeTemp) params.set("worktreeTemp", wtOpts.worktreeTemp);
+    if (wtOpts.worktreeNoInit) params.set("worktreeNoInit", "true");
+    if (wtOpts.worktreeInit) params.set("worktreeInit", "true");
+    if (wtOpts.cwd) params.set("cwd", wtOpts.cwd);
+  }
   const qs = params.toString();
   const query = qs ? `?${qs}` : "";
   const res = await fetch(

@@ -172,6 +172,47 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	q := r.URL.Query()
+	parseQueryBool := func(key string) (bool, string) {
+		switch raw := q.Get(key); raw {
+		case "", "false":
+			return false, ""
+		case "true":
+			return true, ""
+		default:
+			return false, fmt.Sprintf("Invalid %s %q — must be \"true\" or \"false\"", key, raw)
+		}
+	}
+	wtFetch, msg := parseQueryBool("worktreeFetch")
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	wtNoInit, msg := parseQueryBool("worktreeNoInit")
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	wtInit, msg := parseQueryBool("worktreeInit")
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	wtParams := wtSpawnParams{
+		WorktreeBase:   q.Get("worktreeBase"),
+		WorktreeFetch:  wtFetch,
+		WorktreeBranch: q.Get("worktreeBranch"),
+		CheckoutBranch: q.Get("checkoutBranch"),
+		WorktreePR:     q.Get("worktreePr"),
+		WorktreeTemp:   q.Get("worktreeTemp"),
+		WorktreeNoInit: wtNoInit,
+		WorktreeInit:   wtInit,
+		Cwd:            q.Get("cwd"),
+	}
+	if errMsg := validateWtSpawnParams(where, wtParams); errMsg != "" {
+		writeError(w, http.StatusBadRequest, errMsg)
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), forkResolveTimeout)
 	src, found, err := s.resolveForkSource(ctx, server, windowID)
@@ -271,24 +312,35 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		WindowNameBase: forkWindowNameBase(src.WindowName, agentPreset),
 		Detached:       detached,
 	}
-	if where == forkWhereWorktree {
-		// Branch the new worktree from the commit the source checkout is on, so
-		// the forked agent sees the code its conversation was about — not wt's
-		// default start point. Resolved here (not `--base HEAD`) because wt may
-		// resolve HEAD against the main repo rather than this worktree.
-		base, err := forkHeadCommit(engineCtx, gitRoot)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+	if where == forkWhereCheckout && wtParams.Cwd != "" {
+		verifiedCwd, errMsg := verifyRepoWorktreeCwd(engineCtx, gitRoot, wtParams.Cwd)
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
 			return
 		}
+		opts.RepoRoot = verifiedCwd
+	}
+	if where == forkWhereWorktree {
 		subdir, err := filepath.Rel(gitRoot, src.Cwd)
 		if err != nil {
 			subdir = ""
 		}
 		opts.Where = forkWhereWorktree
 		opts.RepoRoot = gitRoot
-		opts.WorktreeBase = base
 		opts.WorktreeSubdir = subdir
+		applyWtSpawnParams(engineCtx, gitRoot, &opts, wtParams)
+		if !wtParams.hasExplicitStartPoint() {
+			// Branch the new worktree from the commit the source checkout is on, so
+			// the forked agent sees the code its conversation was about — not wt's
+			// default start point. Resolved here (not `--base HEAD`) because wt may
+			// resolve HEAD against the main repo rather than this worktree.
+			base, err := forkHeadCommit(engineCtx, gitRoot)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			opts.WorktreeBase = base
+		}
 	}
 
 	res, err := s.riff.Spawn(engineCtx, opts)

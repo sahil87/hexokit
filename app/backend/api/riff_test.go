@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -836,4 +837,105 @@ func TestHandleRiffSpawn_DaemonRefusedWith403(t *testing.T) {
 	if engine.called {
 		t.Error("engine.Spawn called for rk-daemon")
 	}
+}
+
+func TestHandleRiffSpawn_WorktreeOptionsAndValidation(t *testing.T) {
+	t.Run("forwards base/fetch/branch/noUpstream/noInit and supports kind=shell", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "w", WindowID: "@8"}}
+
+		rec := postRiff(t, ops, engine, `{"session":"s","kind":"shell","where":"worktree","worktreeBase":"origin/main","worktreeFetch":true,"worktreeBranch":"feat/foo","worktreeNoInit":true}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		got := engine.gotOpts
+		if got.Kind != riff.SpawnKindShell || got.WorktreeBase != "origin/main" || !got.WorktreeFetch ||
+			!got.WorktreeNoUpstream || got.WorktreeBranch != "feat/foo" || !got.WorktreeNoInit {
+			t.Errorf("gotOpts = %+v", got)
+		}
+	})
+
+	t.Run("forwards pr and temp modes", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@1"}}
+		rec := postRiff(t, ops, e1, `{"session":"s","worktreePr":"1421","worktreeNoInit":true}`)
+		if rec.Code != http.StatusOK || e1.gotOpts.WorktreePR != "1421" || !e1.gotOpts.WorktreeNoInit {
+			t.Fatalf("pr spawn: code=%d opts=%+v body=%s", rec.Code, e1.gotOpts, rec.Body.String())
+		}
+
+		e2 := &mockRiffEngine{result: riff.Result{WindowID: "@2"}}
+		rec = postRiff(t, ops, e2, `{"session":"s","worktreeTemp":"v3.26.0","worktreeInit":true,"worktreeFetch":true}`)
+		if rec.Code != http.StatusOK || e2.gotOpts.WorktreeTemp != "v3.26.0" || !e2.gotOpts.WorktreeInit || !e2.gotOpts.WorktreeFetch {
+			t.Fatalf("temp spawn: code=%d opts=%+v body=%s", rec.Code, e2.gotOpts, rec.Body.String())
+		}
+	})
+
+	t.Run("rejects invalid/conflicting flags with 400 before subprocess", func(t *testing.T) {
+		for _, body := range []string{
+			`{"session":"s","worktreeBase":"--exec=evil"}`,
+			`{"session":"s","worktreePr":"12;rm -rf /"}`,
+			`{"session":"s","worktreeBase":"origin/main","checkoutBranch":"feat/a"}`,
+			`{"session":"s","worktreePr":"123","worktreeTemp":"v1.0"}`,
+			`{"session":"s","worktreeTemp":"v1.0","worktreeNoInit":true}`,
+			`{"session":"s","worktreeBase":"origin/main","worktreeInit":true}`,
+			`{"session":"s","worktreePr":"123","worktreeFetch":true}`,
+			`{"session":"s","checkoutBranch":"feat/a","worktreeFetch":true}`,
+			`{"session":"s","where":"checkout","worktreeBase":"origin/main"}`,
+			`{"session":"s","where":"worktree","cwd":"/tmp/somewhere"}`,
+		} {
+			ops := &mockTmuxOps{listWindowsErr: errors.New("should not call tmux")}
+			engine := &mockRiffEngine{}
+			rec := postRiff(t, ops, engine, body)
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("%s: status = %d, want 400; body=%s", body, rec.Code, rec.Body.String())
+			}
+			if engine.called {
+				t.Errorf("%s: engine.Spawn called on invalid input", body)
+			}
+		}
+	})
+
+	t.Run("checkout cwd reuse validates against live repo worktrees", func(t *testing.T) {
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("git not installed")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		mainRepo := filepath.Join(home, "proj")
+		if err := os.MkdirAll(mainRepo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, mainRepo, "init", "-b", "main")
+		runGit(t, mainRepo, "commit", "--allow-empty", "-m", "init")
+		wtPath := filepath.Join(home, "calm-badger")
+		runGit(t, mainRepo, "worktree", "add", "-b", "feat/a", wtPath)
+		otherDir := filepath.Join(home, "unrelated")
+		if err := os.MkdirAll(otherDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(mainRepo)}
+
+		// Valid worktree cwd passes and roots RepoRoot at wtPath.
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@5"}}
+		bodyOK, _ := json.Marshal(map[string]any{"session": "s", "where": "checkout", "cwd": wtPath})
+		rec := postRiff(t, ops, e1, string(bodyOK))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("valid wt cwd: code=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if e1.gotOpts.Where != "checkout" || e1.gotOpts.RepoRoot != wtPath {
+			t.Errorf("gotOpts = %+v, want checkout at %s", e1.gotOpts, wtPath)
+		}
+
+		// Non-worktree cwd inside $HOME is rejected with 400.
+		e2 := &mockRiffEngine{}
+		bodyBad, _ := json.Marshal(map[string]any{"session": "s", "where": "checkout", "cwd": otherDir})
+		rec = postRiff(t, ops, e2, string(bodyBad))
+		if rec.Code != http.StatusBadRequest || e2.called {
+			t.Errorf("non-wt cwd: code=%d called=%v body=%s", rec.Code, e2.called, rec.Body.String())
+		}
+	})
 }

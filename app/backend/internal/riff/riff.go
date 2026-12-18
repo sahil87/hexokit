@@ -203,6 +203,21 @@ type EffectiveSpec struct {
 	// branch. wt refuses it combined with a base or a positional branch, so the
 	// builder drops WorktreeBase and WorktreeBranch when it is set.
 	CheckoutBranch string
+	// WorktreePR, when non-empty in worktree mode, is forwarded as
+	// `wt create --pr <n>`. Mutually exclusive with WorktreeBase, WorktreeFetch,
+	// WorktreeBranch, CheckoutBranch, and WorktreeTemp.
+	WorktreePR string
+	// WorktreeTemp, when non-empty in worktree mode, is forwarded as
+	// `wt create --temp <ref>`: a detached disposable worktree. Mutually
+	// exclusive with WorktreeBase, WorktreeBranch, CheckoutBranch, and
+	// WorktreePR; compatible with WorktreeFetch and WorktreeInit.
+	WorktreeTemp string
+	// WorktreeNoInit adds `wt create --no-init` in base, checkout, or PR mode
+	// (ignored in WorktreeTemp mode or when WorktreeInit is set).
+	WorktreeNoInit bool
+	// WorktreeInit adds `wt create --init` in WorktreeTemp mode (where init is
+	// skipped by default). Ignored outside WorktreeTemp mode.
+	WorktreeInit bool
 	// WindowNameBase, when non-empty, replaces the derived `riff-<basename>`
 	// window-name base (the collision suffixing in resolveWindowName still
 	// applies). Empty = today's derivation. The CLI never sets this.
@@ -287,6 +302,12 @@ type Options struct {
 	// branch to check out. Worktree mode only.
 	WorktreeBranch string
 	CheckoutBranch string
+	// WorktreePR, WorktreeTemp, WorktreeNoInit, and WorktreeInit mirror the
+	// EffectiveSpec fields of the same name. Worktree mode only.
+	WorktreePR     string
+	WorktreeTemp   string
+	WorktreeNoInit bool
+	WorktreeInit   bool
 	// WorktreeSubdir, when non-empty in worktree mode, roots the window at this
 	// relative path inside the created worktree — a fork keeps the source pane's
 	// position within its repo. It must be local (filepath.IsLocal); a subdir
@@ -507,6 +528,10 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 	spec.WorktreeNoUpstream = opts.WorktreeNoUpstream
 	spec.WorktreeBranch = opts.WorktreeBranch
 	spec.CheckoutBranch = opts.CheckoutBranch
+	spec.WorktreePR = opts.WorktreePR
+	spec.WorktreeTemp = opts.WorktreeTemp
+	spec.WorktreeNoInit = opts.WorktreeNoInit
+	spec.WorktreeInit = opts.WorktreeInit
 	if opts.isCheckout() {
 		spec.WorktreeName = ""
 		spec.WorktreeBase = ""
@@ -514,6 +539,10 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		spec.WorktreeNoUpstream = false
 		spec.WorktreeBranch = ""
 		spec.CheckoutBranch = ""
+		spec.WorktreePR = ""
+		spec.WorktreeTemp = ""
+		spec.WorktreeNoInit = false
+		spec.WorktreeInit = false
 	}
 	// WindowNameBase is consumed by spawnRiffReturningName's base derivation.
 	// The chat reference needs no spec field — it was already folded into
@@ -738,17 +767,29 @@ func buildWtCreateArgs(spec EffectiveSpec, passthrough []string) []string {
 		argv = append(argv, "--name", spec.WorktreeName)
 	}
 	existing := worktree && spec.CheckoutBranch != ""
-	if existing {
+	prMode := worktree && !existing && spec.WorktreePR != ""
+	tempMode := worktree && !existing && !prMode && spec.WorktreeTemp != ""
+	switch {
+	case existing:
 		argv = append(argv, "--checkout", spec.CheckoutBranch)
-	} else if worktree && spec.WorktreeBase != "" {
+	case prMode:
+		argv = append(argv, "--pr", spec.WorktreePR)
+	case tempMode:
+		argv = append(argv, "--temp", spec.WorktreeTemp)
+	case worktree && spec.WorktreeBase != "":
 		argv = append(argv, "--base", spec.WorktreeBase)
 	}
-	if worktree && !existing && spec.WorktreeFetch {
+	if worktree && !existing && !prMode && spec.WorktreeFetch {
 		argv = append(argv, "--fetch")
+	}
+	if worktree && tempMode && spec.WorktreeInit {
+		argv = append(argv, "--init")
+	} else if worktree && !tempMode && !spec.WorktreeInit && spec.WorktreeNoInit {
+		argv = append(argv, "--no-init")
 	}
 	argv = append(argv, "--json", "--non-interactive", "--open", "skip")
 	argv = append(argv, passthrough...)
-	if !existing && worktree && spec.WorktreeBranch != "" {
+	if worktree && !existing && !prMode && !tempMode && spec.WorktreeBranch != "" {
 		argv = append(argv, spec.WorktreeBranch)
 	}
 	return argv

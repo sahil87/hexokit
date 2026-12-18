@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -832,4 +833,110 @@ func TestForkWindowNameBase(t *testing.T) {
 	if len(got) > validate.MaxNameLength || !utf8.ValidString(got) {
 		t.Errorf("capped base len=%d validUTF8=%v, want <=%d and valid UTF-8", len(got), utf8.ValidString(got), validate.MaxNameLength)
 	}
+}
+
+func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
+	t.Run("explicit worktreePr skips forkHeadCommit and forwards WorktreePR", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+		engine := &mockRiffEngine{result: riff.Result{WindowID: "@15"}}
+		rec := postForkQuery(t, sf, engine, "@7", "where=worktree&worktreePr=1421&worktreeNoInit=true")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.gotOpts.WorktreePR != "1421" || !engine.gotOpts.WorktreeNoInit || engine.gotOpts.WorktreeBase != "" {
+			t.Errorf("gotOpts = %+v", engine.gotOpts)
+		}
+	})
+
+	t.Run("explicit remote worktreeBase sets WorktreeNoUpstream and skips forkHeadCommit", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+		engine := &mockRiffEngine{result: riff.Result{WindowID: "@16"}}
+		rec := postForkQuery(t, sf, engine, "@7", "where=worktree&worktreeBase=origin/main&worktreeFetch=true&worktreeBranch=feat/forked")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		got := engine.gotOpts
+		if got.WorktreeBase != "origin/main" || !got.WorktreeFetch || !got.WorktreeNoUpstream || got.WorktreeBranch != "feat/forked" {
+			t.Errorf("gotOpts = %+v", got)
+		}
+	})
+
+	t.Run("where=checkout with cwd validates live repo worktree", func(t *testing.T) {
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("git not installed")
+		}
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		mainRepo := filepath.Join(home, "proj")
+		if err := os.MkdirAll(mainRepo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, mainRepo, "init", "-b", "main")
+		runGit(t, mainRepo, "commit", "--allow-empty", "-m", "init")
+		wtPath := filepath.Join(home, "calm-badger")
+		runGit(t, mainRepo, "worktree", "add", "-b", "feat/a", wtPath)
+		otherDir := filepath.Join(home, "other")
+		if err := os.MkdirAll(otherDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, mainRepo)}
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@17"}}
+		rec := postForkQuery(t, sf, e1, "@7", "where=checkout&cwd="+url.QueryEscape(wtPath))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("valid cwd: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e1.gotOpts.Where != "checkout" || e1.gotOpts.RepoRoot != wtPath {
+			t.Errorf("gotOpts = %+v, want checkout at %s", e1.gotOpts, wtPath)
+		}
+
+		e2 := &mockRiffEngine{}
+		rec = postForkQuery(t, sf, e2, "@7", "where=checkout&cwd="+url.QueryEscape(otherDir))
+		if rec.Code != http.StatusBadRequest || e2.called {
+			t.Errorf("bad cwd: status = %d called=%v body=%s", rec.Code, e2.called, rec.Body.String())
+		}
+	})
+
+	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve forkHeadCommit pin", func(t *testing.T) {
+		const pinnedSHA = "b3c1e28c0000000000000000000000000000abcd"
+		stubForkHead(t, pinnedSHA, nil)
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@18"}}
+		rec := postForkQuery(t, sf, e1, "@7", "where=worktree&worktreeNoInit=true&worktreeBranch=feat/forked")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("modifier-only: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e1.gotOpts.WorktreeBase != pinnedSHA || !e1.gotOpts.WorktreeNoInit || e1.gotOpts.WorktreeBranch != "feat/forked" {
+			t.Errorf("modifier-only gotOpts = %+v, want WorktreeBase=%s", e1.gotOpts, pinnedSHA)
+		}
+
+		e2 := &mockRiffEngine{result: riff.Result{WindowID: "@19"}}
+		rec = postForkQuery(t, sf, e2, "@7", "where=worktree&worktreeBase=HEAD")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("literal HEAD: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e2.gotOpts.WorktreeBase != pinnedSHA {
+			t.Errorf("literal HEAD gotOpts = %+v, want WorktreeBase=%s", e2.gotOpts, pinnedSHA)
+		}
+	})
+
+	t.Run("rejects conflicting query params with 400", func(t *testing.T) {
+		sf := &mockSessionFetcher{}
+		engine := &mockRiffEngine{}
+		for _, q := range []string{
+			"where=worktree&worktreeBase=origin/main&checkoutBranch=feat/a",
+			"where=worktree&worktreePr=bad!",
+			"where=checkout&worktreeBase=origin/main",
+			"where=worktree&worktreeFetch=maybe",
+		} {
+			rec := postForkQuery(t, sf, engine, "@7", q)
+			if rec.Code != http.StatusBadRequest || engine.called {
+				t.Errorf("%s: status = %d called=%v body=%s", q, rec.Code, engine.called, rec.Body.String())
+			}
+		}
+	})
 }

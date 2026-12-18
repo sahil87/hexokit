@@ -144,4 +144,17 @@ describe("useForkWindow", () => {
     expect(await screen.findByText("Failed to switch agent")).toBeInTheDocument();
     expect(useWindowStore.getState().ghosts).toEqual([]);
   });
+
+  it("forwards wtOpts to forkWindow when supplied", async () => {
+    forkWindow.mockResolvedValue({ server: "rk", session: "demo", window: "w-fork", windowId: "@5" });
+    const navigate = vi.fn();
+    const { result } = renderHook(() => useForkWindow(navigate), { wrapper });
+    await act(async () => {
+      await result.current("rk", "@2", "checkout", undefined, { cwd: "/repo.worktrees/calm-badger" });
+    });
+    expect(forkWindow).toHaveBeenCalledWith("rk", "@2", "checkout", false, undefined, {
+      cwd: "/repo.worktrees/calm-badger",
+    });
+    expect(navigate).toHaveBeenCalledWith("rk", "@5");
+  });
 });

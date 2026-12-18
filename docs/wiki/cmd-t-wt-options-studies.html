@@ -1,0 +1,2417 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>⌘T / ⌘D · Worktree (wt) Options &amp; Surface Studies</title>
+<style>
+  :root, html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --raise: #1d2230;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8690a3;
+    --tm: #5c6578;
+    --border: #384057;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.11);
+    --green-mid: rgba(34, 197, 94, 0.24);
+    --blue: #60a5fa;
+    --blue-soft: rgba(96, 165, 250, 0.13);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.13);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.12);
+    --purple: #c084fc;
+    --purple-soft: rgba(192, 132, 252, 0.13);
+    --cyan: #22d3ee;
+    --cyan-soft: rgba(34, 211, 238, 0.12);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6fa;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --raise: #f9fafc;
+    --inset: #e5e9f0;
+    --tp: #151923;
+    --ts: #535d72;
+    --tm: #7d8699;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --green: #15803d;
+    --green-soft: rgba(21, 128, 61, 0.09);
+    --green-mid: rgba(21, 128, 61, 0.20);
+    --blue: #1d4ed8;
+    --blue-soft: rgba(29, 78, 216, 0.10);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.10);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --purple: #7e22ce;
+    --purple-soft: rgba(126, 34, 206, 0.10);
+    --cyan: #0e7490;
+    --cyan-soft: rgba(14, 116, 144, 0.10);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 13.5px/1.55 var(--sans);
+    padding: 24px 28px 96px;
+  }
+  @media (max-width: 720px) { body { padding: 14px 12px 72px; } }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+
+  header.page {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.015em; font-family: var(--mono); }
+  .sub { margin: 0; color: var(--ts); font-size: 12.5px; max-width: 82ch; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .seg button, button.tb {
+    font: 11px/1.2 var(--mono);
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--ts);
+    border: 0;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+    white-space: nowrap;
+  }
+  .seg button + button { border-left: 1px solid var(--border-dim); }
+  .seg button[aria-pressed="true"], button.tb[aria-pressed="true"] {
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 600;
+  }
+  button.tb {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+  }
+  button.tb:hover, .seg button:hover { color: var(--tp); background: var(--raise); }
+  .seg button[aria-pressed="true"]:hover { color: var(--green); background: var(--green-soft); }
+
+  h2 {
+    font-size: 14.5px;
+    font-family: var(--mono);
+    margin: 38px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .num { color: var(--green); }
+  h3 {
+    font-size: 11px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ts);
+    margin: 18px 0 8px;
+  }
+  p.lead { margin: 0 0 14px; color: var(--ts); font-size: 13px; max-width: 86ch; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1.2;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    display: inline-block;
+  }
+
+  /* Control bar above live sandbox */
+  .sandbox-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    background: var(--chrome);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font: 10px/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tm);
+  }
+
+  /* Simulated HexoKit stage */
+  .stage-shell {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: visible;
+    background: var(--inset);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.28);
+  }
+  .stage-topbar {
+    height: 34px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border-dim);
+    border-radius: 7px 7px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font: 11px/1 var(--mono);
+    color: var(--ts);
+    gap: 10px;
+  }
+  .stage-topbar .left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .stage-topbar .tab-name { color: var(--tp); font-weight: 600; }
+  .stage-topbar .right { display: flex; align-items: center; gap: 8px; }
+  .pill-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+    color: var(--tp);
+    font: 10.5px/1.2 var(--mono);
+  }
+
+  .stage-canvas {
+    position: relative;
+    min-height: 550px;
+    padding: 20px 18px 28px;
+    border-radius: 0 0 7px 7px;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(34,197,94,0.04), transparent 55%),
+      var(--inset);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+  .stage-term-bg {
+    position: absolute;
+    inset: 14px;
+    font: 11.5px/1.6 var(--mono);
+    color: var(--tm);
+    opacity: 0.4;
+    pointer-events: none;
+    overflow: hidden;
+    white-space: pre;
+    user-select: none;
+  }
+  .stage-scrim {
+    position: absolute;
+    inset: 0;
+    border-radius: 0 0 7px 7px;
+    background: rgba(10, 12, 18, 0.56);
+    pointer-events: none;
+  }
+  html[data-theme="light"] .stage-scrim {
+    background: rgba(229, 233, 240, 0.62);
+  }
+
+  .target-zone {
+    position: absolute;
+    border: 2px dashed var(--green);
+    border-radius: 6px;
+    background: var(--green-soft);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: all 180ms ease;
+  }
+  .target-zone.dest-tab { inset: 12px; }
+  .target-zone.dest-split { top: 12px; bottom: 12px; right: 12px; left: 50%; }
+  .target-zone .zone-badge {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    font: 11px/1.2 var(--mono);
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(34,197,94,0.45);
+    background: var(--card);
+    color: var(--green);
+  }
+
+  /* Actual 520px TabLauncherOverlay card */
+  .launcher-card {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    max-width: 520px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    padding: 12px;
+    font-family: var(--mono);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+    outline: none;
+  }
+  .launcher-card:focus-visible {
+    box-shadow: 0 0 0 2px var(--green), 0 20px 44px rgba(0, 0, 0, 0.45);
+  }
+
+  .lc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 9px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .lc-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .lc-title { font-size: 12px; font-weight: 600; color: var(--tp); }
+  .lc-session {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--inset);
+    color: var(--ts);
+  }
+  .dest-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 10.5px/1.2 var(--mono);
+    cursor: pointer;
+  }
+  .dest-toggle:hover { color: var(--tp); border-color: var(--green); }
+  .dest-toggle .on { color: var(--green); font-weight: 600; }
+
+  /* Preset bar (shipped A2) */
+  .preset-bar {
+    position: relative;
+    margin-bottom: 9px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .a2-row { display: flex; align-items: center; gap: 5px; }
+  .a2-chips {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .p-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 10px/1.2 var(--mono);
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 130px;
+    transition: border-color 110ms, background 110ms, color 110ms;
+  }
+  .p-chip .p-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .p-chip:hover { color: var(--tp); border-color: rgba(34,197,94,0.55); background: var(--raise); }
+  .p-chip[aria-pressed="true"] {
+    border-color: var(--green);
+    background: var(--green-soft);
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .p-chip.more-btn {
+    flex-shrink: 0;
+    color: var(--ts);
+    background: var(--card);
+    padding: 4px 7px;
+    max-width: none;
+  }
+  .p-chip.more-btn[aria-expanded="true"] {
+    border-color: var(--green);
+    color: var(--green);
+    background: var(--green-soft);
+  }
+  .a2-subline {
+    margin-top: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 9.8px;
+    color: var(--ts);
+    padding: 0 2px;
+  }
+
+  /* ============ WORKTREE STRIP / TRIGGER VARIANTS ============ */
+  .wt-strip {
+    position: relative;
+    margin-bottom: 9px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .wt-lbl {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--tm);
+    flex-shrink: 0;
+    margin-right: 2px;
+  }
+  .wt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3.5px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 10px/1.2 var(--mono);
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 150px;
+    transition: border-color 110ms, background 110ms, color 110ms;
+  }
+  .wt-chip .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wt-chip:hover { color: var(--tp); border-color: rgba(96,165,250,0.65); background: var(--raise); }
+  .wt-chip[aria-pressed="true"] {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .wt-chip.is-pr[aria-pressed="true"] {
+    border-color: var(--purple);
+    background: var(--purple-soft);
+  }
+  .wt-chip.is-temp[aria-pressed="true"] {
+    border-color: var(--amber);
+    background: var(--amber-soft);
+  }
+  .wt-chip.is-existing[aria-pressed="true"] {
+    border-color: var(--cyan);
+    background: var(--cyan-soft);
+  }
+
+  /* W1: Column-2 header trigger pill */
+  .col2-hdr-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 2px;
+    min-height: 20px;
+  }
+  .wt-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    font: 9.8px/1.2 var(--mono);
+    cursor: pointer;
+    max-width: 168px;
+    transition: border-color 110ms, background 110ms, color 110ms;
+  }
+  .wt-pill-btn .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wt-pill-btn:hover, .wt-pill-btn[aria-expanded="true"] {
+    border-color: var(--blue);
+    color: var(--tp);
+    background: var(--raise);
+  }
+  .wt-pill-btn.is-custom {
+    border-color: rgba(96,165,250,0.65);
+    background: var(--blue-soft);
+    color: var(--tp);
+  }
+  .wt-pill-btn.is-pr {
+    border-color: rgba(192,132,252,0.65);
+    background: var(--purple-soft);
+    color: var(--tp);
+  }
+  .wt-pill-btn.is-temp {
+    border-color: rgba(245,158,11,0.65);
+    background: var(--amber-soft);
+    color: var(--tp);
+  }
+  .wt-pill-btn.is-existing {
+    border-color: rgba(34,211,238,0.65);
+    background: var(--cyan-soft);
+    color: var(--tp);
+  }
+
+  /* W3: Inline Column-2 mini-bar */
+  .w3-subbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-dim);
+    background: var(--inset);
+    font-size: 9.5px;
+  }
+  .w3-subbar .wt-chip { padding: 2px 5px; font-size: 9.5px; }
+
+  /* Fetch micro-toggle */
+  .fetch-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border-dim);
+    background: var(--inset);
+    color: var(--tm);
+    font: 9.5px/1.1 var(--mono);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .fetch-pill:hover { color: var(--tp); border-color: var(--border); }
+  .fetch-pill[aria-pressed="true"] {
+    border-color: rgba(96,165,250,0.5);
+    background: var(--blue-soft);
+    color: var(--blue);
+  }
+
+  /* ============ POPOVER (PRESET & WORKTREE) ============ */
+  .overlay-popover {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 86px;
+    z-index: 40;
+    border: 1px solid var(--blue);
+    border-radius: 6px;
+    background: var(--card);
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.62);
+    overflow: hidden;
+  }
+  .overlay-popover.is-preset {
+    border-color: var(--green);
+    top: 82px;
+  }
+  .wt-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border-dim);
+    background: var(--chrome);
+  }
+  .wt-mode-tab {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--ts);
+    font: 10px/1.2 var(--mono);
+    padding: 7px 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: background 110ms, color 110ms;
+  }
+  .wt-mode-tab + .wt-mode-tab { border-left: 1px solid var(--border-dim); }
+  .wt-mode-tab:hover { color: var(--tp); background: var(--raise); }
+  .wt-mode-tab[aria-selected="true"] {
+    color: var(--tp);
+    font-weight: 600;
+    background: var(--card);
+    border-bottom-color: var(--blue);
+  }
+  .wt-mode-tab[data-mode="pr"][aria-selected="true"] { border-bottom-color: var(--purple); }
+  .wt-mode-tab[data-mode="temp"][aria-selected="true"] { border-bottom-color: var(--amber); }
+
+  .pop-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border-dim);
+    background: var(--inset);
+  }
+  .pop-search {
+    flex: 1;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--tp);
+    font: 11px/1.3 var(--mono);
+  }
+  .pop-list {
+    max-height: 224px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .pop-group-hdr {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--tm);
+    padding: 5px 7px 3px;
+  }
+  .pop-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 7px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--tp);
+    font: 11px/1.25 var(--mono);
+    cursor: pointer;
+    text-align: left;
+  }
+  .pop-item:hover, .pop-item.is-hi {
+    background: var(--raise);
+    border-color: rgba(96,165,250,0.45);
+  }
+  .pop-item.is-active {
+    background: var(--blue-soft);
+    border-color: var(--blue);
+  }
+  .pop-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .pop-item-main { flex: 1; min-width: 0; }
+  .pop-item-name { font-weight: 600; color: var(--tp); display: flex; align-items: center; gap: 6px; }
+  .pop-item-sub {
+    font-size: 9.8px;
+    color: var(--ts);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-pop-extras {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 9px;
+    border-top: 1px solid var(--border-dim);
+    background: var(--chrome);
+  }
+  .wt-extra-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .wt-extra-input {
+    flex: 1;
+    min-width: 160px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--tp);
+    font: 10.5px/1.3 var(--mono);
+    outline: none;
+  }
+  .wt-extra-input:focus { border-color: var(--blue); }
+  .wt-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font: 10px/1.2 var(--mono);
+    color: var(--ts);
+    cursor: pointer;
+    user-select: none;
+  }
+  .wt-check input { accent-color: var(--blue); margin: 0; }
+  .wt-pop-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 9px;
+    border-top: 1px solid var(--border-dim);
+    background: var(--inset);
+    font-size: 9.5px;
+    color: var(--tm);
+  }
+  .btn-done {
+    padding: 3px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--blue);
+    background: var(--blue-soft);
+    color: var(--tp);
+    font: 10px/1.2 var(--mono);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-done:hover { background: rgba(96,165,250,0.24); }
+
+  /* Tags / Badges */
+  .tag {
+    font: 9px/1.1 var(--mono);
+    padding: 2px 5px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    flex-shrink: 0;
+  }
+  .tag-green  { background: var(--green-soft); color: var(--green); border-color: rgba(34,197,94,0.32); }
+  .tag-blue   { background: var(--blue-soft); color: var(--blue); border-color: rgba(96,165,250,0.32); }
+  .tag-amber  { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.32); }
+  .tag-red    { background: var(--red-soft); color: var(--red); border-color: rgba(248,113,113,0.32); }
+  .tag-purple { background: var(--purple-soft); color: var(--purple); border-color: rgba(192,132,252,0.32); }
+  .tag-cyan   { background: var(--cyan-soft); color: var(--cyan); border-color: rgba(34,211,238,0.32); }
+  .tag-dim    { background: var(--inset); color: var(--ts); border-color: var(--border-dim); }
+
+  /* CLI icon badge */
+  .cli-ic {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 9px/1 var(--mono);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .cli-claude   { background: rgba(217, 119, 87, 0.20); color: #ea8a6a; border: 1px solid rgba(217,119,87,0.4); }
+  .cli-codex    { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+  .cli-pi       { background: rgba(192, 132, 252, 0.18); color: #c084fc; border: 1px solid rgba(192,132,252,0.4); }
+  .cli-agy      { background: rgba(96, 165, 250, 0.18); color: #60a5fa; border: 1px solid rgba(96,165,250,0.4); }
+  .cli-auto     { background: var(--green-soft); color: var(--green); border: 1px solid rgba(34,197,94,0.4); }
+  html[data-theme="light"] .cli-claude { color: #b44c2b; }
+  html[data-theme="light"] .cli-codex  { color: #047857; }
+  html[data-theme="light"] .cli-pi     { color: #7e22ce; }
+  html[data-theme="light"] .cli-agy    { color: #1d4ed8; }
+
+  /* 2×3 Matrix */
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 560px) { .matrix-grid { grid-template-columns: 1fr; } }
+  .matrix-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .matrix-col-hdr {
+    font-size: 9.8px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ts);
+    padding: 0 3px;
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+  }
+  .m-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--tp);
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--mono);
+    transition: border-color 110ms, background 110ms;
+    min-width: 0;
+  }
+  .m-opt:hover:not(:disabled) {
+    border-color: rgba(34,197,94,0.65);
+    background: var(--raise);
+  }
+  .m-opt.is-selected:not(:disabled) {
+    border-color: var(--green);
+    background: var(--green-soft);
+    box-shadow: 0 0 0 1px rgba(34,197,94,0.35);
+  }
+  .m-opt:disabled {
+    opacity: 0.46;
+    cursor: not-allowed;
+    background: var(--inset);
+    border-color: var(--border-dim);
+  }
+  .m-glyph {
+    width: 15px;
+    text-align: center;
+    font-size: 12px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    color: var(--tp);
+  }
+  .m-opt.is-selected:not(:disabled) .m-glyph { color: var(--green); }
+  .m-opt:disabled .m-glyph { color: var(--ts); }
+  .m-body { flex: 1; min-width: 0; }
+  .m-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--tp);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-sub {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 9.8px;
+    color: var(--ts);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-opt:disabled .m-sub { color: var(--red); }
+
+  .lc-footer {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 9.8px;
+    color: var(--ts);
+  }
+
+  /* Receipt Inspector */
+  .receipt-box {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    padding: 12px 14px;
+    font-family: var(--mono);
+    transition: border-color 180ms;
+  }
+  .receipt-box.flash { border-color: var(--green); }
+  .receipt-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11px;
+  }
+  .receipt-hdr .title { color: var(--green); font-weight: 600; }
+  .receipt-grid {
+    display: grid;
+    grid-template-columns: 126px 1fr;
+    gap: 5px 12px;
+    font-size: 11px;
+  }
+  .receipt-grid .k { color: var(--tm); }
+  .receipt-grid .v { color: var(--tp); word-break: break-word; }
+
+  /* Side-by-side comparison */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+  .compare-card {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--chrome);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .compare-card.rec { border-color: rgba(34,197,94,0.6); }
+  .compare-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .compare-head .name { font: 12px/1.2 var(--mono); font-weight: 700; color: var(--tp); }
+  .mini-frame {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+    padding: 9px;
+    font-family: var(--mono);
+  }
+  .compare-notes {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: var(--ts);
+  }
+  .compare-notes li { margin-bottom: 4px; }
+  .compare-notes strong { color: var(--tp); }
+
+  /* Tables */
+  table.spec {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+  }
+  table.spec th, table.spec td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-dim);
+    text-align: left;
+    vertical-align: top;
+  }
+  table.spec th {
+    font: 10px/1.2 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ts);
+    background: var(--chrome);
+  }
+  table.spec tr:last-child td { border-bottom: 0; }
+
+  .callout {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 6px;
+    border: 1px solid rgba(34,197,94,0.38);
+    background: var(--green-soft);
+    font-size: 12.5px;
+  }
+  .callout strong { color: var(--green); }
+  .callout-warn {
+    margin-top: 12px;
+    padding: 11px 14px;
+    border-radius: 6px;
+    border: 1px solid rgba(245,158,11,0.42);
+    background: var(--amber-soft);
+    font-size: 12.5px;
+  }
+  .callout-warn strong { color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>⌘T / ⌘D · Worktree (<code>wt</code>) Options &amp; Surface Studies</h1>
+      <p class="sub">
+        Today <code>TabLauncherOverlay</code> gives <code>gig</code> a first-class preset strip (<code>P</code>), while
+        <code>wt</code> has zero controls — Column 2 hardcodes bare <code>wt create</code> off whatever branch the active
+        pane happens to be on. Even though <code>internal/riff</code> already supports <code>--base</code>, <code>--fetch</code>,
+        <code>--checkout</code>, <code>[branch]</code>, and <code>--name</code>, none of it is reachable from ⌘T.
+        This study prototypes three placements and the unified 4-mode <code>wt</code> popover at true 520 px scale.
+      </p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Theme">
+        <button id="theme-dark" aria-pressed="true">Dark</button>
+        <button id="theme-light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== SECTION 01 ==================== -->
+  <h2><span class="num">01</span> Interactive Live Launcher Sandbox (True 520 px Width)</h2>
+  <p class="lead">
+    Click inside the dialog or use the real keyboard loop: <kbd>↑↓←→</kbd> select card · <kbd>1</kbd>–<kbd>6</kbd> launch ·
+    <kbd>Tab</kbd> toggle New Tab / Split · <kbd>W</kbd> open Worktree (<code>wt</code>) popover · <kbd>F</kbd> toggle <code>--fetch</code> ·
+    <kbd>P</kbd> open Gig Preset popover · <kbd>Esc</kbd> close popover. Try typing <code>#1402</code> in the <code>W</code> search box
+    or picking a branch already checked out in another worktree.
+  </p>
+
+  <div class="sandbox-controls">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Placement</span>
+      <div class="seg" id="ctrl-variant">
+        <button data-v="w1" aria-pressed="true">W1 · Col-2 Header Pill (0 px)</button>
+        <button data-v="w2" aria-pressed="false">W2 · Symmetric Strip (+36 px)</button>
+        <button data-v="w3" aria-pressed="false">W3 · Col-2 Inline Bar</button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <span class="ctrl-label">Repo Context</span>
+      <div class="seg" id="ctrl-repo">
+        <button data-r="feature" aria-pressed="true">Feature WT (arctic-treefrog)</button>
+        <button data-r="main" aria-pressed="false">Main (behind 2)</button>
+        <button data-r="nongit" aria-pressed="false">Non-git (/tmp)</button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <span class="ctrl-label">Destination</span>
+      <div class="seg" id="ctrl-dest">
+        <button data-d="tab" aria-pressed="true">New Tab (⌘T)</button>
+        <button data-d="split" aria-pressed="false">Split (⌘D)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-shell">
+    <div class="stage-topbar">
+      <div class="left">
+        <span class="tab-name" id="top-tab-name">arctic-treefrog</span>
+        <span>·</span>
+        <span id="top-cwd">~/code/hexokit.worktrees/arctic-treefrog</span>
+      </div>
+      <div class="right">
+        <span class="pill-agent" id="top-branch-pill">⎇ arctic-treefrog (ahead 3)</span>
+        <span class="pill-agent"><span class="cli-ic cli-claude">cl</span> claude · opus</span>
+      </div>
+    </div>
+
+    <div class="stage-canvas">
+      <div class="stage-term-bg" id="stage-term-bg"></div>
+      <div class="stage-scrim"></div>
+      <div class="target-zone dest-tab" id="target-zone">
+        <span class="zone-badge" id="zone-badge">New Tab</span>
+      </div>
+
+      <!-- True 520px TabLauncherOverlay -->
+      <div class="launcher-card" id="launcher-card" tabindex="0" role="dialog" aria-label="New Tab Launcher">
+        <!-- Rendered dynamically by script -->
+      </div>
+    </div>
+  </div>
+
+  <div class="receipt-box" id="receipt-box">
+    <div class="receipt-hdr">
+      <span class="title" id="receipt-title">Previewing selection — press Enter or 1–6 to simulate launch</span>
+      <span id="receipt-tag" class="tag tag-blue">wt create</span>
+    </div>
+    <div class="receipt-grid" id="receipt-grid"></div>
+  </div>
+
+  <div class="callout-warn">
+    <strong>Why this matters today (hidden footgun):</strong> Switch <em>Repo Context</em> above to
+    <strong>Feature WT (arctic-treefrog)</strong> and look at the receipt under <code>HEAD</code>. Today, pressing
+    <kbd>⌘T</kbd> → <kbd>5</kbd> runs <code>wt create</code> with <strong>no <code>--base</code></strong>, silently
+    branching off <code>arctic-treefrog</code> instead of <code>origin/main</code> — and never fetching. Surfacing the
+    resolved base right in the launcher fixes both discoverability and control in one stroke.
+  </div>
+
+  <!-- ==================== SECTION 02 ==================== -->
+  <h2><span class="num">02</span> Placement Options Compared at 520 px Width</h2>
+  <p class="lead">
+    Unlike the <code>gig</code> preset strip (which drives 4 of 6 cards across both columns), <code>wt</code> options
+    only affect Column 2 (3 of 6 cards). That creates a real design tension: <strong>0 px vertical cost + column scoping</strong> (W1)
+    vs <strong>1-click <code>origin/main ↻</code> speed</strong> (W2).
+  </p>
+
+  <div class="compare-grid">
+    <!-- W1 -->
+    <div class="compare-card rec">
+      <div class="compare-head">
+        <span class="name">W1 · Column-2 Header Pill + Popover (<code>W</code>)</span>
+        <span class="tag tag-green">Chosen · 0 px</span>
+      </div>
+      <div class="mini-frame">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <div style="font-size:9.5px;color:var(--ts);text-transform:uppercase;margin-bottom:5px;min-height:20px;display:flex;align-items:center;">This directory</div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);margin-bottom:4px;">&gt;_ Start new terminal <kbd style="float:right">1</kbd></div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);">✦ Start new agent <kbd style="float:right">2</kbd></div>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:5px;min-height:20px;">
+              <span style="font-size:9.5px;color:var(--ts);text-transform:uppercase;">New worktree</span>
+              <span class="wt-pill-btn is-custom" style="pointer-events:none"><span>⎇ origin/main ↻</span><kbd>W</kbd></span>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);margin-bottom:4px;">&gt;_ Start new terminal <kbd style="float:right">4</kbd></div>
+            <div style="border:1px solid var(--green);border-radius:4px;padding:6px;font-size:10px;background:var(--green-soft);">✦ Start new agent <kbd style="float:right">5</kbd></div>
+          </div>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li><strong>Zero vertical height added</strong> — the 520 px dialog stays identical in height to today.</li>
+        <li><strong>Visually scoped to Column 2</strong> — never confuses "This directory" users into thinking base branch affects Column 1.</li>
+        <li><strong>Always shows the truth</strong> — even at rest, the pill says <code>off HEAD</code> or <code>origin/main ↻</code>, eliminating the silent-stacking surprise.</li>
+        <li><strong>Tradeoff:</strong> switching from <code>HEAD</code> to <code>origin/main</code> takes 2 steps (<kbd>W</kbd> → pick) unless paired with a quick toggle or remembering last-used base.</li>
+      </ul>
+    </div>
+
+    <!-- W2 -->
+    <div class="compare-card rec">
+      <div class="compare-head">
+        <span class="name">W2 · Symmetric Strip (<code>HEAD</code> · <code>origin/main ↻</code> · <code>More W</code>)</span>
+        <span class="tag tag-blue">Fastest 1-click · +36 px</span>
+      </div>
+      <div class="mini-frame">
+        <div style="display:flex;align-items:center;gap:4px;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--border-dim);">
+          <span class="wt-lbl">WT</span>
+          <span class="wt-chip" aria-pressed="false">HEAD</span>
+          <span class="wt-chip" aria-pressed="true">origin/main ↻</span>
+          <span class="wt-chip" aria-pressed="false">feat/api</span>
+          <span class="p-chip more-btn" style="margin-left:auto">More ▾ <kbd>W</kbd></span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);color:var(--ts);">Col 1: This directory (unaffected)</div>
+          <div style="border:1px solid var(--blue);border-radius:4px;padding:6px;font-size:10px;background:var(--blue-soft);">Col 2: New worktree · off origin/main ↻</div>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li><strong>1-click flip for the 90% case</strong> — jump straight between <code>HEAD</code>, <code>origin/main ↻</code>, and last-used branch without opening a popover.</li>
+        <li><strong>Visually mirrors the <code>gig</code> strip</strong> — <code>P</code> for presets, <code>W</code> for worktree, identical chip grammar.</li>
+        <li><strong>Tradeoff:</strong> stacks two chip bars above the matrix (+36 px), and spans across Column 1 even though it only applies to Column 2 (mitigated by a blue accent + right-aligned scope label).</li>
+      </ul>
+    </div>
+
+    <!-- W3 -->
+    <div class="compare-card">
+      <div class="compare-head">
+        <span class="name">W3 · Column-2 Inline Mini-Bar</span>
+        <span class="tag tag-dim">Asymmetric · Rejected?</span>
+      </div>
+      <div class="mini-frame">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;">
+          <div>
+            <div style="font-size:9.5px;color:var(--ts);text-transform:uppercase;margin-bottom:5px;">This directory</div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);margin-bottom:4px;">&gt;_ Start new terminal</div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);">✦ Start new agent</div>
+          </div>
+          <div>
+            <div style="font-size:9.5px;color:var(--ts);text-transform:uppercase;margin-bottom:5px;">New worktree</div>
+            <div class="w3-subbar" style="margin-bottom:5px;">
+              <span class="wt-chip" aria-pressed="true">HEAD</span>
+              <span class="wt-chip" aria-pressed="false">main ↻</span>
+              <span class="wt-chip" style="margin-left:auto">▾ <kbd>W</kbd></span>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:4px;padding:6px;font-size:10px;background:var(--bg);margin-bottom:4px;">&gt;_ Start new terminal</div>
+          </div>
+        </div>
+      </div>
+      <ul class="compare-notes">
+        <li>Keeps both 1-click chips AND strict Column-2 scoping.</li>
+        <li><strong>Tradeoff:</strong> breaks horizontal row alignment between Row 0/1/2 of Column 1 and Column 2 (cards no longer line up across columns, hurting <code>←/→</code> visual scanning), and only ~236 px wide so branch names truncate aggressively.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ==================== SECTION 03 ==================== -->
+  <h2><span class="num">03</span> Complete <code>wt</code> Surface Audit (In ⌘T vs Popover vs Elsewhere)</h2>
+  <p class="lead">
+    Every <code>wt</code> subcommand and <code>wt create</code> flag evaluated against ⌘T's keyboard-first launch budget
+    and Constitution IV (Minimal Surface Area).
+  </p>
+
+  <table class="spec">
+    <thead>
+      <tr>
+        <th style="width:190px"><code>wt</code> capability</th>
+        <th style="width:115px">In <code>internal/riff</code>?</th>
+        <th style="width:160px">Placement</th>
+        <th>Behavior &amp; Rationale</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>--base &lt;ref&gt;</code> + <code>--fetch</code></td>
+        <td><span class="tag tag-green">Already wired</span></td>
+        <td><strong>⌘T Primary</strong> (pill / strip + popover)</td>
+        <td>The #1 missing workflow: cut a new branch from <code>origin/main</code> (fetched), current <code>HEAD</code>, another feature branch, or tag/SHA. Auto-enables <code>WorktreeNoUpstream</code> for remote bases so <code>git push</code> won't target <code>origin/main</code>.</td>
+      </tr>
+      <tr>
+        <td><code>--checkout &lt;branch&gt;</code></td>
+        <td><span class="tag tag-green">Already wired</span></td>
+        <td><strong>⌘T Popover</strong> (Checkout tab)</td>
+        <td>Mutually exclusive with <code>--base</code>. Filterable list of local + remote branches. Branches already checked out in a worktree are badged (<code>in calm-badger</code>) via <code>gitinfo.ListWorktrees</code> — picking one can open directly inside that existing worktree instead of failing git's one-worktree-per-branch rule.</td>
+      </tr>
+      <tr>
+        <td><code>--pr &lt;n&gt;</code></td>
+        <td><span class="tag tag-amber">Add (~15 LOC)</span></td>
+        <td><strong>⌘T Popover</strong> (PR tab or type <code>#N</code>)</td>
+        <td>Spawns a worktree on PR <code>#N</code>'s head branch via <code>gh pr view</code>. Popover lists open repo PRs (seeded from <code>prstatus</code> cache) + free-form <code>#1402</code> entry. Fork PRs badged unsupported (matches <code>wt --pr</code> exit 2).</td>
+      </tr>
+      <tr>
+        <td><code>[branch]</code> / <code>--name</code></td>
+        <td><span class="tag tag-green">Already wired</span></td>
+        <td><strong>⌘T Popover</strong> (optional input)</td>
+        <td>Never an always-visible input (would break <code>1</code>–<code>6</code> single-key launch). Optional input at bottom of Base tab: leave blank for random adjective-noun (<code>wt</code> default), or type a new branch name (auto-sanitized).</td>
+      </tr>
+      <tr>
+        <td><code>--temp &lt;ref&gt;</code> (+ <code>--init</code>)</td>
+        <td><span class="tag tag-amber">Add (~15 LOC)</span></td>
+        <td><strong>⌘T Popover</strong> (Temp tab)</td>
+        <td>Disposable detached worktree (<code>tmp-&lt;name&gt;</code>, no branch, skips init unless toggled). Great for inspecting a tag/commit or running a clean test pass without branch clutter.</td>
+      </tr>
+      <tr>
+        <td><code>--no-init</code></td>
+        <td><span class="tag tag-amber">Add (~5 LOC)</span></td>
+        <td><strong>⌘T Popover</strong> (checkbox)</td>
+        <td>Low-frequency power flag tucked beside the optional branch name — lets you skip slow <code>WORKTREE_INIT_SCRIPT</code> when spinning up a quick shell (<code>4</code>).</td>
+      </tr>
+      <tr>
+        <td><code>wt list</code> (existing WTs)</td>
+        <td><span class="tag tag-green"><code>gitinfo</code></span></td>
+        <td><strong>Data + Checkout bridge</strong></td>
+        <td>Powers already-checked-out badges in Checkout tab (and already powers <code>NewSheet</code>). Keeps Column 2 conceptually "worktree" while preventing duplicate-checkout errors.</td>
+      </tr>
+      <tr>
+        <td><code>--reuse</code></td>
+        <td><span class="tag tag-dim">Skip</span></td>
+        <td><strong>CLI / automation only</strong></td>
+        <td>Incompatible with <code>--base</code>/<code>--fetch</code>; humans in a UI pick an existing worktree rather than typing a colliding name with <code>--reuse</code>.</td>
+      </tr>
+      <tr>
+        <td><code>wt delete</code> (<code>--stale</code>, <code>--dry-run</code>)</td>
+        <td><span class="tag tag-dim">Not in riff</span></td>
+        <td><strong>Palette / Tab-kill flow</strong></td>
+        <td>High value (worktrees pile up fast), but ⌘T is strictly additive/creation. Belongs in <code>⌘K</code> (<code>Worktree: Prune stale…</code> using <code>--dry-run</code> preview) or a tab-kill follow-up.</td>
+      </tr>
+      <tr>
+        <td><code>wt open</code> / <code>wt init</code> / <code>wt go</code></td>
+        <td><span class="tag tag-dim">Partial</span></td>
+        <td><strong>Elsewhere / Skip</strong></td>
+        <td><code>wt open</code> already powers Top Bar <code>Open ▾</code>; <code>wt init</code> fits as a "Retry init" toast button on exit 7; <code>wt go</code> is a shell-cd menu replaced by sidebar + <code>⌘K</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ==================== SECTION 04 ==================== -->
+  <h2><span class="num">04</span> Minimal Backend Contract &amp; Decisions to Lock</h2>
+  <table class="spec">
+    <thead>
+      <tr>
+        <th style="width:185px">Layer</th>
+        <th>Proposed Contract</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>New read route</strong><br><code>GET /api/git/wt-targets</code></td>
+        <td>
+          Query: <code>?server=&lt;srv&gt;&amp;session=&lt;ses&gt;</code> (derives active window's repo root, or <code>?windowId=@N</code> so focused split tiles resolve accurately).<br>
+          Returns fast, local-only JSON (~15 ms, no network):
+          <code>{ head: { branch, sha, detached, ahead, behind }, defaultBase: "origin/main", branches: [{ name, kind: "local"|"remote", sha, worktree?: { name, path } }], tags: [...], prs: [{ number, title, branch, isFork, ci }] }</code>
+          (<code>prs</code> pulled from in-memory <code>prstatus</code> cache — zero extra <code>gh</code> calls on open).
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Extend <code>POST /api/riff</code></strong></td>
+        <td>
+          Additive optional fields on the JSON body: <code>worktreeBase</code>, <code>worktreeFetch</code>, <code>worktreeBranch</code>,
+          <code>checkoutBranch</code>, <code>worktreePr</code>, <code>worktreeTemp</code>, <code>worktreeNoInit</code>, <code>worktreeInit</code>,
+          plus optional <code>cwd</code> override when targeting an already-checked-out worktree.<br>
+          Strict pre-subprocess validation (Constitution I): validate git ref/branch/PR syntax, reject mutually exclusive combinations (<code>400</code>) before calling <code>wt</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Extend <code>POST /api/windows/{id}/fork</code></strong></td>
+        <td>
+          Accept optional worktree-mode params when <code>where=worktree</code>. Default remains current pane's <code>HEAD</code> SHA (unchanged from today); explicit user override lets you fork/switch a conversation directly onto <code>origin/main</code>, an existing branch, or a PR worktree!
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Extend <code>internal/riff</code></strong></td>
+        <td>
+          <code>WorktreeBase</code>, <code>WorktreeFetch</code>, <code>WorktreeBranch</code>, <code>CheckoutBranch</code>, <code>WorktreeNoUpstream</code> already exist in <code>buildWtCreateArgs</code>. Only <code>WorktreePR</code> (<code>--pr</code>), <code>WorktreeTemp</code> (<code>--temp</code>), <code>WorktreeNoInit</code> (<code>--no-init</code>), and <code>WorktreeInit</code> (<code>--init</code>) need adding.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>Recorded Decisions (locked):</strong><br>
+    <strong>1. Placement → W1:</strong> Column-2 header pill (<code>⎇ origin/main ↻ [W]</code>) + searchable popover, 0 px extra vertical height, visually scoped to Column 2.<br>
+    <strong>2. Smart Auto Default → 1b:</strong> Fresh worktrees (<code>4</code>/<code>5</code>) default to <code>origin/&lt;default&gt;</code> with <code>--fetch</code> + <code>WorktreeNoUpstream</code> (falling back to <code>HEAD</code> if no remote default exists), while <code>fork-wt</code> (<code>6</code>) stays pinned to current checkout <code>HEAD</code> SHA unless the user explicitly overrides <code>W</code>.<br>
+    <strong>3. Already-checked-out branches → 2a:</strong> Branches with an existing worktree on disk are badged <code>in &lt;wt&gt;</code> in Checkout and seamlessly launch inside that existing worktree (<code>where: "checkout"</code> + <code>cwd</code>), avoiding git's duplicate-checkout error.<br>
+    <strong>4. Popover v1 scope → 3a:</strong> All 4 tabs in one popover (<code>New off base</code> · <code>Checkout</code> · <code>PR #</code> · <code>Temp</code>), plus optional new-branch name, <code>--fetch</code>, and <code>--no-init</code>/<code>--init</code>.
+  </div>
+</div>
+
+<script>
+(() => {
+  const REPOS = {
+    feature: {
+      inGit: true,
+      tabName: "arctic-treefrog",
+      cwd: "~/code/hexokit.worktrees/arctic-treefrog",
+      head: { branch: "arctic-treefrog", sha: "a91c4e2", ahead: 3, behind: 1, detached: false },
+      defaultBase: "origin/main",
+      termLines: [
+        "sahil@dev ~/code/hexokit.worktrees/arctic-treefrog (arctic-treefrog ↑3) $ git status -sb",
+        "## arctic-treefrog...origin/arctic-treefrog [ahead 3]",
+        " M app/frontend/src/components/tab-launcher-overlay.tsx",
+        " M app/backend/api/riff.go",
+        "",
+        "claude (opus · high) — Ready. Waiting for next instruction…",
+        "❯ _"
+      ].join("\n"),
+    },
+    main: {
+      inGit: true,
+      tabName: "hexokit",
+      cwd: "~/code/hexokit",
+      head: { branch: "main", sha: "71d0f9b", ahead: 0, behind: 2, detached: false },
+      defaultBase: "origin/main",
+      termLines: [
+        "sahil@dev ~/code/hexokit (main ↓2) $ git log -n 2 --oneline",
+        "71d0f9b feat: mid-conversation agent switching launcher UI (#1418)",
+        "4f8a21c feat: gig switch --prepare backend seam (#1415)",
+        "",
+        "claude (opus · high) — Ready.",
+        "❯ _"
+      ].join("\n"),
+    },
+    nongit: {
+      inGit: false,
+      tabName: "scratch",
+      cwd: "/tmp/scratch-notes",
+      head: null,
+      defaultBase: null,
+      termLines: [
+        "sahil@dev /tmp/scratch-notes $ ls -la",
+        "total 12",
+        "-rw-r--r-- 1 sahil sahil 412 notes.md",
+        "$ _"
+      ].join("\n"),
+    },
+  };
+
+  const BRANCHES = [
+    { name: "origin/main",        kind: "remote", sha: "c8e12a0", desc: "Default remote branch · 12m ago", worktree: null },
+    { name: "main",               kind: "local",  sha: "71d0f9b", desc: "Local main · behind origin/main by 2", worktree: { name: "hexokit", path: "~/code/hexokit" } },
+    { name: "arctic-treefrog",    kind: "local",  sha: "a91c4e2", desc: "Current worktree branch · ahead 3", worktree: { name: "arctic-treefrog", path: "~/code/hexokit.worktrees/arctic-treefrog" } },
+    { name: "feat/ws-backpressure", kind: "local", sha: "e51b309", desc: "Local branch · 2h ago", worktree: { name: "calm-badger", path: "~/code/hexokit.worktrees/calm-badger" } },
+    { name: "feat/cron-backoff-ui", kind: "local", sha: "99a4b12", desc: "Local branch · no worktree", worktree: null },
+    { name: "origin/fix/pty-resize", kind: "remote", sha: "4d22e81", desc: "Remote branch · no local checkout", worktree: null },
+    { name: "origin/release/3.26", kind: "remote", sha: "1c77f04", desc: "Release branch · 2d ago", worktree: null },
+  ];
+
+  const TAGS_REFS = [
+    { name: "v3.26.0",  desc: "Release tag · 2d ago", sha: "1c77f04" },
+    { name: "v3.25.4",  desc: "Release tag · 6d ago", sha: "88b2a19" },
+    { name: "HEAD~1",   desc: "Parent commit of current HEAD", sha: "4f8a21c" },
+    { name: "HEAD~5",   desc: "5 commits back", sha: "2e901cc" },
+  ];
+
+  const PRS = [
+    { number: 1421, title: "feat(desktop): native web-tile zoom memory", branch: "feat/web-zoom", isFork: false, ci: "pass" },
+    { number: 1419, title: "fix(tmux): preserve pane focus on split borrow", branch: "fix/borrow-focus", isFork: false, ci: "fail" },
+    { number: 1412, title: "docs: update cron wake-on schedule examples", branch: "docs/cron-wake", isFork: false, ci: "pending" },
+    { number: 1398, title: "chore: add nix flake devShell", branch: "contributor:nix-flake", isFork: true, ci: "pass" },
+  ];
+
+  const PRESETS = [
+    { name: "codex",       cli: "codex",  short: "cx", cls: "cli-codex",  sub: "gpt-6.3-astra · high" },
+    { name: "pi-gemini",   cli: "pi",     short: "π",  cls: "cli-pi",     sub: "gemini-4-neon · high" },
+    { name: "antigravity", cli: "agy",    short: "ag", cls: "cli-agy",    sub: "gemini-4-neon · high" },
+    { name: "opus-codex",  cli: "claude", short: "cl", cls: "cli-claude", sub: "opus · high" },
+  ];
+
+  const state = {
+    variant: "w1",        // w1 | w2 | w3
+    repoKey: "feature",   // feature | main | nongit
+    destination: "tab",   // tab | split
+    selectedPreset: null, // null = Auto
+    presetPopOpen: false,
+
+    // Worktree state — 4 mutually exclusive modes matching `wt create`:
+    //   wtExplicit=false (Auto, 1b): fresh 4/5 → origin/<default> + --fetch; fork 6 → source HEAD SHA
+    //   wtExplicit=true: explicit override applies across all of Column 2 (4/5/6)
+    wtExplicit: false,
+    wtMode: "base",         // base | checkout | pr | temp
+    wtBaseRef: "origin/main", // default base for fresh 4/5 (falls back to HEAD when no remote default)
+    wtFetch: true,
+    wtNewBranch: "",
+    wtNoInit: false,
+    wtCheckoutBranch: "feat/cron-backoff-ui",
+    wtCheckoutExisting: null, // { name, path } if user picked a branch already in a WT
+    wtPrNumber: "1421",
+    wtTempRef: "v3.26.0",
+    wtTempInit: false,
+
+    wtPopOpen: false,
+    wtPopTab: "base",       // base | checkout | pr | temp
+    wtSearch: "",
+
+    selCol: 1,
+    selRow: 1,
+    lastActionMsg: null,
+  };
+
+  function repo() { return REPOS[state.repoKey]; }
+
+  function sanitizeBranch(raw) {
+    return raw.trim().replace(/\s+/g, "-").replace(/[^A-Za-z0-9._/-]/g, "");
+  }
+
+  function wtSummaryLabel() {
+    const r = repo();
+    if (!r.inGit) return "not a git repo";
+    if (state.wtMode === "base") {
+      if (state.wtBaseRef === "HEAD") {
+        const b = r.head ? r.head.branch : "HEAD";
+        return `off HEAD (${b})${state.wtFetch ? " ↻" : ""}`;
+      }
+      return `off ${state.wtBaseRef}${state.wtFetch ? " ↻" : ""}`;
+    }
+    if (state.wtMode === "checkout") {
+      if (state.wtCheckoutExisting) {
+        return `in ${state.wtCheckoutExisting.name}`;
+      }
+      return `checkout ${state.wtCheckoutBranch}`;
+    }
+    if (state.wtMode === "pr") {
+      return `PR #${state.wtPrNumber || "?"}`;
+    }
+    return `temp ${state.wtTempRef}`;
+  }
+
+  function wtPillShortLabel() {
+    const r = repo();
+    if (!r.inGit) return "no repo";
+    if (state.wtMode === "base") {
+      if (state.wtBaseRef === "HEAD") return state.wtFetch ? "off HEAD ↻" : "off HEAD";
+      return `off ${state.wtBaseRef}${state.wtFetch ? " ↻" : ""}`;
+    }
+    if (state.wtMode === "checkout") {
+      return state.wtCheckoutExisting ? `in ${state.wtCheckoutExisting.name}` : `co ${state.wtCheckoutBranch}`;
+    }
+    if (state.wtMode === "pr") return `PR #${state.wtPrNumber || "?"}`;
+    return `temp ${state.wtTempRef}`;
+  }
+
+  function wtPillClass() {
+    if (!state.wtExplicit) return "";
+    if (state.wtMode === "pr") return "is-pr";
+    if (state.wtMode === "temp") return "is-temp";
+    if (state.wtMode === "checkout") return state.wtCheckoutExisting ? "is-existing" : "is-custom";
+    return "is-custom";
+  }
+
+  function col2Heading() {
+    if (!repo().inGit) return "New worktree";
+    if (state.wtMode === "checkout" && state.wtCheckoutExisting) {
+      return `Existing WT · ${state.wtCheckoutExisting.name}`;
+    }
+    return "New worktree";
+  }
+
+  function isRemoteRef(ref) {
+    return ref.startsWith("origin/") || ref.startsWith("upstream/");
+  }
+
+  function computeReceipt(col, row) {
+    const r = repo();
+    const isWtCol = col === 1;
+    const isFork = row === 2;
+    const isTerm = row === 0;
+    const preset = state.selectedPreset ? PRESETS.find((p) => p.name === state.selectedPreset) : null;
+    const dest = state.destination;
+
+    if (isWtCol && !r.inGit) {
+      return {
+        tag: "disabled",
+        tagCls: "tag-red",
+        rows: [["Reason", "Current directory is not inside a git repository."]],
+      };
+    }
+
+    if (!isWtCol) {
+      if (isTerm) {
+        return {
+          tag: "tmux new-window",
+          tagCls: "tag-dim",
+          rows: [
+            ["Endpoint", `POST /api/windows?server=hexokit`],
+            ["Body", JSON.stringify({ session: "main", cwd: r.cwd, detached: dest === "split" })],
+            ["wt command", "(none — stays in current directory)"],
+          ],
+        };
+      }
+      if (isFork) {
+        const q = new URLSearchParams({ server: "hexokit", where: "checkout" });
+        if (dest === "split") q.set("detached", "true");
+        if (preset) q.set("agent_preset", preset.name);
+        return {
+          tag: preset ? "fork / switch" : "native fork",
+          tagCls: "tag-green",
+          rows: [
+            ["Endpoint", `POST /api/windows/@4/fork?${q.toString()}`],
+            ["wt command", "(none — forks in current directory)"],
+            ["Agent", preset ? `Switch claude → ${preset.name} (${preset.cli})` : "Fork claude in place"],
+          ],
+        };
+      }
+      const body = { session: "main", where: "checkout" };
+      if (dest === "split") body.detached = true;
+      if (preset) body.agent_preset = preset.name;
+      return {
+        tag: "POST /api/riff",
+        tagCls: "tag-green",
+        rows: [
+          ["Endpoint", "POST /api/riff?server=hexokit"],
+          ["Body", JSON.stringify(body)],
+          ["wt command", "(none — opens in current directory)"],
+        ],
+      };
+    }
+
+    // Column 2: Worktree actions!
+    // Case A: User picked a branch already checked out in an existing worktree
+    if (state.wtMode === "checkout" && state.wtCheckoutExisting) {
+      const existing = state.wtCheckoutExisting;
+      if (isFork) {
+        return {
+          tag: "existing WT",
+          tagCls: "tag-cyan",
+          rows: [
+            ["Behavior", `Target branch '${state.wtCheckoutBranch}' is already checked out in '${existing.name}'`],
+            ["Endpoint", `POST /api/windows/@4/fork?server=hexokit&where=checkout&cwd=${encodeURIComponent(existing.path)}${preset ? `&agent_preset=${preset.name}` : ""}`],
+            ["wt command", "(skipped — reuses existing worktree path; avoids git duplicate-checkout error)"],
+          ],
+        };
+      }
+      const body = {
+        session: "main",
+        where: "checkout",
+        cwd: existing.path,
+        ...(isTerm ? { kind: "shell" } : {}),
+        ...(dest === "split" ? { detached: true } : {}),
+        ...(preset && !isTerm ? { agent_preset: preset.name } : {}),
+      };
+      return {
+        tag: "existing WT",
+        tagCls: "tag-cyan",
+        rows: [
+          ["Behavior", `Reuses existing worktree '${existing.name}' (${existing.path})`],
+          ["Endpoint", "POST /api/riff?server=hexokit"],
+          ["Body", JSON.stringify(body)],
+          ["wt command", "(skipped — branch already checked out; no duplicate worktree)"],
+        ],
+      };
+    }
+
+    // Build exact `wt create` argv
+    const argv = ["wt", "create"];
+    const payload = {};
+    let gitEnv = "";
+    let forkNote = "";
+
+    if (state.wtMode === "base") {
+      if (isFork && !state.wtExplicit) {
+        const sha = r.head ? r.head.sha : "HEAD";
+        argv.push("--base", sha);
+        forkNote = `Auto default (1b): fresh 4/5 use ${state.wtBaseRef} ↻, while fork-wt stays pinned to source HEAD (${sha}) unless overridden in W.`;
+        argv.push("--json", "--non-interactive", "--open", "skip");
+      } else {
+        if (state.wtBaseRef !== "HEAD") {
+          argv.push("--base", state.wtBaseRef);
+          payload.worktreeBase = state.wtBaseRef;
+          if (isRemoteRef(state.wtBaseRef)) {
+            gitEnv = "git -c branch.autoSetupMerge=false (WorktreeNoUpstream)";
+          }
+        } else if (isFork) {
+          const sha = r.head ? r.head.sha : "HEAD";
+          argv.push("--base", sha);
+          forkNote = `Explicit HEAD base: pins source HEAD (${sha}).`;
+        }
+        if (state.wtFetch) {
+          argv.push("--fetch");
+          payload.worktreeFetch = true;
+        }
+        if (state.wtNoInit) {
+          argv.push("--no-init");
+          payload.worktreeNoInit = true;
+        }
+        argv.push("--json", "--non-interactive", "--open", "skip");
+        const nb = sanitizeBranch(state.wtNewBranch);
+        if (nb) {
+          argv.push(nb);
+          payload.worktreeBranch = nb;
+        }
+      }
+    } else if (state.wtMode === "checkout") {
+      argv.push("--checkout", state.wtCheckoutBranch);
+      payload.checkoutBranch = state.wtCheckoutBranch;
+      if (state.wtNoInit) {
+        argv.push("--no-init");
+        payload.worktreeNoInit = true;
+      }
+      argv.push("--json", "--non-interactive", "--open", "skip");
+      if (isFork) forkNote = `Forks conversation into existing branch '${state.wtCheckoutBranch}' (bring chat context onto this branch).`;
+    } else if (state.wtMode === "pr") {
+      const prNum = state.wtPrNumber.replace(/^#/, "").trim() || "1421";
+      argv.push("--pr", prNum);
+      payload.worktreePr = prNum;
+      if (state.wtNoInit) {
+        argv.push("--no-init");
+        payload.worktreeNoInit = true;
+      }
+      argv.push("--json", "--non-interactive", "--open", "skip");
+      if (isFork) forkNote = `Forks conversation onto PR #${prNum}'s head branch.`;
+    } else if (state.wtMode === "temp") {
+      argv.push("--temp", state.wtTempRef);
+      payload.worktreeTemp = state.wtTempRef;
+      if (state.wtFetch && isRemoteRef(state.wtTempRef)) {
+        argv.push("--fetch");
+        payload.worktreeFetch = true;
+      }
+      if (state.wtTempInit) {
+        argv.push("--init");
+        payload.worktreeInit = true;
+      }
+      argv.push("--json", "--non-interactive", "--open", "skip");
+      if (isFork) forkNote = `Forks conversation into a throwaway detached worktree at ${state.wtTempRef} (no branch created).`;
+    }
+
+    if (isFork) {
+      const q = new URLSearchParams({ server: "hexokit", where: "worktree" });
+      if (dest === "split") q.set("detached", "true");
+      if (preset) q.set("agent_preset", preset.name);
+      Object.entries(payload).forEach(([k, v]) => q.set(k, String(v)));
+      const rows = [
+        ["wt argv", argv.join(" ")],
+        ["Endpoint", `POST /api/windows/@4/fork?${q.toString()}`],
+      ];
+      if (gitEnv) rows.push(["Git config", gitEnv]);
+      if (forkNote) rows.push(["Fork note", forkNote]);
+      return { tag: `fork + wt (${state.wtMode})`, tagCls: "tag-purple", rows };
+    }
+
+    const fullBody = {
+      session: "main",
+      where: "worktree",
+      ...(isTerm ? { kind: "shell" } : {}),
+      ...(dest === "split" ? { detached: true } : {}),
+      ...(preset && !isTerm ? { agent_preset: preset.name } : {}),
+      ...payload,
+    };
+    const rows = [
+      ["wt argv", argv.join(" ")],
+      ["Endpoint", "POST /api/riff?server=hexokit"],
+      ["Body", JSON.stringify(fullBody)],
+    ];
+    if (gitEnv) rows.push(["Git config", gitEnv]);
+    if (state.wtMode === "base" && state.wtBaseRef === "HEAD" && r.head && r.head.branch !== "main") {
+      rows.push(["Heads-up", `Cuts off current branch '${r.head.branch}' (ahead ${r.head.ahead}). Pick origin/main for a clean branch.`]);
+    }
+    return {
+      tag: `wt create (${state.wtMode})`,
+      tagCls: state.wtMode === "pr" ? "tag-purple" : state.wtMode === "temp" ? "tag-amber" : "tag-blue",
+      rows,
+    };
+  }
+
+  function renderPresetStripHtml() {
+    const sel = state.selectedPreset;
+    const presetObj = sel ? PRESETS.find((p) => p.name === sel) : null;
+    const subline = presetObj
+      ? `session: <strong style="color:var(--tp)">${presetObj.cli}</strong> · ${presetObj.sub}`
+      : `inherited: <strong style="color:var(--tp)">opus-codex</strong> (claude · opus · high)`;
+    return `
+      <div class="preset-bar">
+        <div class="a2-row">
+          <div class="a2-chips">
+            <button type="button" class="p-chip" data-preset="__auto__" aria-pressed="${sel === null}">
+              <span class="cli-ic cli-auto">●</span>
+              <span class="p-chip-label">Auto</span>
+            </button>
+            ${PRESETS.slice(0, 3).map((p) => `
+              <button type="button" class="p-chip" data-preset="${p.name}" aria-pressed="${sel === p.name}">
+                <span class="cli-ic ${p.cls}">${p.short}</span>
+                <span class="p-chip-label">${p.name}</span>
+              </button>
+            `).join("")}
+          </div>
+          <button type="button" class="p-chip more-btn" id="btn-preset-all" aria-expanded="${state.presetPopOpen}">
+            <span>All 12 ▾</span> <kbd>P</kbd>
+          </button>
+        </div>
+        <div class="a2-subline">
+          <span>${subline}</span>
+          <span class="tag tag-green">same CLI · native</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderW2StripHtml() {
+    const r = repo();
+    if (!r.inGit) return "";
+    const isHead = state.wtMode === "base" && state.wtBaseRef === "HEAD";
+    const isOriginMain = state.wtMode === "base" && state.wtBaseRef === "origin/main";
+    const isCustom = !isHead && !isOriginMain;
+    const nb = sanitizeBranch(state.wtNewBranch);
+    return `
+      <div class="wt-strip">
+        <div class="a2-row">
+          <span class="wt-lbl">WT</span>
+          <div class="a2-chips">
+            <button type="button" class="wt-chip" data-wt-quick="head" aria-pressed="${isHead}">
+              <span class="lbl">● HEAD</span>
+            </button>
+            <button type="button" class="wt-chip" data-wt-quick="origin/main" aria-pressed="${isOriginMain}">
+              <span class="lbl">origin/main ↻</span>
+            </button>
+            ${isCustom ? `
+              <button type="button" class="wt-chip ${wtPillClass()}" data-wt-open="1" aria-pressed="true">
+                <span class="lbl">${wtPillShortLabel()}</span>
+              </button>
+            ` : `
+              <button type="button" class="wt-chip" data-wt-quick="pr" aria-pressed="false" title="Jump to PR tab">
+                <span class="lbl">#PR…</span>
+              </button>
+            `}
+          </div>
+          <button type="button" class="p-chip more-btn" id="btn-wt-more" aria-expanded="${state.wtPopOpen}">
+            <span>More ▾</span> <kbd>W</kbd>
+          </button>
+        </div>
+        <div class="a2-subline">
+          <span>Col 2: <strong style="color:var(--tp)">${wtSummaryLabel()}</strong>${nb && state.wtMode === "base" ? ` → branch <code>${nb}</code>` : ""}${state.wtNoInit ? " · no-init" : ""}</span>
+          ${state.wtMode === "base" ? `
+            <button type="button" class="fetch-pill" id="btn-quick-fetch" aria-pressed="${state.wtFetch}" title="Toggle wt create --fetch (F)">
+              ↻ fetch <kbd>F</kbd>
+            </button>
+          ` : `<span class="tag ${state.wtMode === "pr" ? "tag-purple" : state.wtMode === "temp" ? "tag-amber" : "tag-cyan"}">${state.wtMode}</span>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWtPopoverHtml() {
+    if (!state.wtPopOpen || !repo().inGit) return "";
+    const r = repo();
+    const tab = state.wtPopTab;
+    const q = state.wtSearch.trim().toLowerCase();
+
+    let listHtml = "";
+    let extrasHtml = "";
+
+    if (tab === "base") {
+      const headLabel = r.head ? `HEAD (${r.head.branch})` : "HEAD";
+      const items = [
+        { ref: "HEAD", label: headLabel, sub: r.head ? `${r.head.sha} · current worktree HEAD (wt default)` : "Current HEAD", group: "Quick starts", badge: r.head && r.head.ahead ? `ahead ${r.head.ahead}` : null, badgeCls: "tag-amber" },
+        ...BRANCHES.map((b) => ({
+          ref: b.name,
+          label: b.name,
+          sub: `${b.sha} · ${b.desc}`,
+          group: b.kind === "remote" ? "Remote branches" : "Local branches",
+          badge: b.name === r.defaultBase ? "default" : b.worktree ? `in ${b.worktree.name}` : null,
+          badgeCls: b.name === r.defaultBase ? "tag-green" : "tag-dim",
+        })),
+        ...TAGS_REFS.map((t) => ({
+          ref: t.name,
+          label: t.name,
+          sub: `${t.sha} · ${t.desc}`,
+          group: "Tags & refs",
+          badge: "tag/ref",
+          badgeCls: "tag-dim",
+        })),
+      ].filter((it) => !q || it.label.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q));
+
+      let lastGrp = "";
+      listHtml = items.length ? items.map((it) => {
+        const hdr = it.group !== lastGrp ? `<div class="pop-group-hdr">${it.group}</div>` : "";
+        lastGrp = it.group;
+        const active = state.wtMode === "base" && state.wtBaseRef === it.ref;
+        return `${hdr}
+          <button type="button" class="pop-item ${active ? "is-active" : ""}" data-pick-base="${it.ref}">
+            <span class="pop-item-main">
+              <span class="pop-item-name">${it.label}</span>
+              <span class="pop-item-sub">${it.sub}</span>
+            </span>
+            ${it.badge ? `<span class="tag ${it.badgeCls}">${it.badge}</span>` : ""}
+          </button>`;
+      }).join("") : `<div style="padding:14px;text-align:center;color:var(--ts);font-size:11px">Press Enter to use custom ref <code>${state.wtSearch}</code> as --base</div>`;
+
+      extrasHtml = `
+        <div class="wt-pop-extras">
+          <div class="wt-extra-row">
+            <input type="text" class="wt-extra-input" id="inp-new-branch" value="${state.wtNewBranch.replace(/"/g, "&quot;")}" placeholder="New branch name (blank = random adjective-noun)" />
+          </div>
+          <div class="wt-extra-row">
+            <label class="wt-check"><input type="checkbox" id="chk-fetch" ${state.wtFetch ? "checked" : ""}> <span>--fetch remote first</span></label>
+            <label class="wt-check"><input type="checkbox" id="chk-no-init" ${state.wtNoInit ? "checked" : ""}> <span>--no-init (skip setup script)</span></label>
+          </div>
+        </div>
+      `;
+    } else if (tab === "checkout") {
+      const items = BRANCHES.filter((b) => !q || b.name.toLowerCase().includes(q) || b.desc.toLowerCase().includes(q));
+      listHtml = items.map((b) => {
+        const active = state.wtMode === "checkout" && state.wtCheckoutBranch === b.name;
+        const hasWt = Boolean(b.worktree);
+        return `
+          <button type="button" class="pop-item ${active ? "is-active" : ""}" data-pick-checkout="${b.name}">
+            <span class="pop-item-main">
+              <span class="pop-item-name">${b.name}</span>
+              <span class="pop-item-sub">${hasWt ? `Already checked out at ${b.worktree.path} — opens in existing WT` : b.desc}</span>
+            </span>
+            ${hasWt ? `<span class="tag tag-cyan">in ${b.worktree.name}</span>` : `<span class="tag tag-blue">${b.kind}</span>`}
+          </button>`;
+      }).join("");
+      extrasHtml = `
+        <div class="wt-pop-extras">
+          <div class="wt-extra-row">
+            <span style="font-size:10px;color:var(--ts)">Git allows one worktree per branch. Badged branches open directly inside their existing worktree.</span>
+          </div>
+        </div>
+      `;
+    } else if (tab === "pr") {
+      const prQuery = q.replace(/^#/, "");
+      const items = PRS.filter((p) => !prQuery || String(p.number).includes(prQuery) || p.title.toLowerCase().includes(prQuery) || p.branch.toLowerCase().includes(prQuery));
+      listHtml = items.map((p) => {
+        const active = state.wtMode === "pr" && state.wtPrNumber === String(p.number);
+        const ciTag = p.isFork
+          ? `<span class="tag tag-red">fork (use checkout)</span>`
+          : p.ci === "pass" ? `<span class="tag tag-green">CI pass</span>`
+          : p.ci === "fail" ? `<span class="tag tag-red">CI fail</span>`
+          : `<span class="tag tag-amber">CI pending</span>`;
+        return `
+          <button type="button" class="pop-item ${active ? "is-active" : ""}" data-pick-pr="${p.number}" ${p.isFork ? "disabled" : ""}>
+            <span class="pop-item-main">
+              <span class="pop-item-name">#${p.number} · ${p.title}</span>
+              <span class="pop-item-sub">branch: ${p.branch}</span>
+            </span>
+            ${ciTag}
+          </button>`;
+      }).join("");
+      if (prQuery && /^\d+$/.test(prQuery) && !PRS.some((p) => String(p.number) === prQuery)) {
+        listHtml = `
+          <button type="button" class="pop-item is-hi" data-pick-pr="${prQuery}">
+            <span class="pop-item-main">
+              <span class="pop-item-name">Use PR #${prQuery}</span>
+              <span class="pop-item-sub">Runs <code>wt create --pr ${prQuery}</code> via gh</span>
+            </span>
+            <span class="tag tag-purple">--pr</span>
+          </button>` + listHtml;
+      }
+      extrasHtml = `
+        <div class="wt-pop-extras">
+          <div class="wt-extra-row">
+            <label class="wt-check"><input type="checkbox" id="chk-no-init" ${state.wtNoInit ? "checked" : ""}> <span>--no-init (skip setup script)</span></label>
+            <span style="font-size:9.8px;color:var(--tm);margin-left:auto">Same-repo PRs only (wt --pr)</span>
+          </div>
+        </div>
+      `;
+    } else if (tab === "temp") {
+      const allTemp = [
+        ...TAGS_REFS,
+        ...BRANCHES.slice(0, 4).map((b) => ({ name: b.name, desc: b.desc, sha: b.sha })),
+      ].filter((t) => !q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q));
+      listHtml = allTemp.map((t) => {
+        const active = state.wtMode === "temp" && state.wtTempRef === t.name;
+        return `
+          <button type="button" class="pop-item ${active ? "is-active" : ""}" data-pick-temp="${t.name}">
+            <span class="pop-item-main">
+              <span class="pop-item-name">${t.name}</span>
+              <span class="pop-item-sub">${t.sha} · ${t.desc}</span>
+            </span>
+            <span class="tag tag-amber">detached</span>
+          </button>`;
+      }).join("");
+      extrasHtml = `
+        <div class="wt-pop-extras">
+          <div class="wt-extra-row">
+            <label class="wt-check"><input type="checkbox" id="chk-temp-init" ${state.wtTempInit ? "checked" : ""}> <span>--init (run init script; skipped by default for --temp)</span></label>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="overlay-popover" id="wt-popover">
+        <div class="wt-mode-tabs" role="tablist">
+          <button type="button" class="wt-mode-tab" data-mode="base" aria-selected="${tab === "base"}">New off base</button>
+          <button type="button" class="wt-mode-tab" data-mode="checkout" aria-selected="${tab === "checkout"}">Checkout</button>
+          <button type="button" class="wt-mode-tab" data-mode="pr" aria-selected="${tab === "pr"}">PR #</button>
+          <button type="button" class="wt-mode-tab" data-mode="temp" aria-selected="${tab === "temp"}">Temp</button>
+        </div>
+        <div class="pop-search-wrap">
+          <span style="color:var(--ts);font-size:11px">/</span>
+          <input type="text" class="pop-search" id="wt-search-inp" value="${state.wtSearch.replace(/"/g, "&quot;")}"
+            placeholder="${tab === "pr" ? "Type PR # or filter title…" : "Filter branches, refs, or type #1402 for PR…"}" autocomplete="off" />
+          <kbd>Esc</kbd>
+        </div>
+        <div class="pop-list">${listHtml}</div>
+        ${extrasHtml}
+        <div class="wt-pop-foot">
+          <span>Mode: <strong style="color:var(--tp)">${state.wtExplicit ? wtSummaryLabel() : `Auto (${wtSummaryLabel()} · fork→HEAD)`}</strong></span>
+          <span style="display:flex;gap:6px;align-items:center">
+            ${state.wtExplicit ? `<button type="button" class="fetch-pill" id="btn-wt-reset">Reset Auto</button>` : ""}
+            <button type="button" class="btn-done" id="btn-wt-done">Apply ↵</button>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPresetPopoverHtml() {
+    if (!state.presetPopOpen) return "";
+    return `
+      <div class="overlay-popover is-preset" id="preset-popover">
+        <div class="pop-list">
+          <div class="pop-group-hdr">Gig Agent Presets</div>
+          <button type="button" class="pop-item ${state.selectedPreset === null ? "is-active" : ""}" data-pop-preset="__auto__">
+            <span class="cli-ic cli-auto">●</span>
+            <span class="pop-item-main">
+              <span class="pop-item-name">Auto (inherited / same CLI)</span>
+              <span class="pop-item-sub">Fresh: opus-codex · Fork: claude</span>
+            </span>
+          </button>
+          ${PRESETS.map((p) => `
+            <button type="button" class="pop-item ${state.selectedPreset === p.name ? "is-active" : ""}" data-pop-preset="${p.name}">
+              <span class="cli-ic ${p.cls}">${p.short}</span>
+              <span class="pop-item-main">
+                <span class="pop-item-name">${p.name}</span>
+                <span class="pop-item-sub">${p.cli} · ${p.sub}</span>
+              </span>
+            </button>
+          `).join("")}
+        </div>
+        <div class="wt-pop-foot">
+          <span>Click to pick · Esc close</span>
+          <span>12 gig presets</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    const r = repo();
+    // Update topbar + background
+    document.getElementById("top-tab-name").textContent = r.tabName;
+    document.getElementById("top-cwd").textContent = r.cwd;
+    document.getElementById("stage-term-bg").textContent = r.termLines;
+    const brPill = document.getElementById("top-branch-pill");
+    if (r.inGit && r.head) {
+      const delta = r.head.ahead ? `ahead ${r.head.ahead}` : r.head.behind ? `behind ${r.head.behind}` : "clean";
+      brPill.textContent = `⎇ ${r.head.branch} (${delta})`;
+      brPill.style.display = "inline-flex";
+    } else {
+      brPill.style.display = "none";
+    }
+
+    const tz = document.getElementById("target-zone");
+    tz.className = `target-zone ${state.destination === "split" ? "dest-split" : "dest-tab"}`;
+    document.getElementById("zone-badge").textContent = state.destination === "split" ? "Split Right" : "New Tab";
+
+    if (!r.inGit && state.selCol === 1) state.selCol = 0;
+
+    const preset = state.selectedPreset ? PRESETS.find((p) => p.name === state.selectedPreset) : null;
+    const wtSubPrefix = r.inGit
+      ? (state.wtMode === "checkout" && state.wtCheckoutExisting
+          ? `In ${state.wtCheckoutExisting.name}`
+          : state.wtMode === "base" && state.wtBaseRef === "HEAD"
+            ? `Off HEAD (${r.head.branch})`
+            : wtPillShortLabel())
+      : "not a git repo";
+
+    const options = [
+      // Col 0
+      [
+        { key: "1", glyph: ">_", title: "Start new terminal", sub: "Blank shell in this folder", disabled: false },
+        { key: "2", glyph: "✦",  title: preset ? `Start ${preset.name}` : "Start new agent", sub: preset ? `${preset.cli} · ${preset.sub}` : "claude · opus · high", disabled: false },
+        { key: "3", glyph: "⑂",  title: preset ? `Switch → ${preset.name}` : "Fork claude chat", sub: preset ? `claude → ${preset.cli}` : "Branch claude chat here", disabled: !r.inGit && false },
+      ],
+      // Col 1
+      [
+        { key: "4", glyph: ">_", title: "Start new terminal", sub: r.inGit ? `${wtSubPrefix} · shell` : "not a git repo", disabled: !r.inGit },
+        { key: "5", glyph: "✦",  title: preset ? `Start ${preset.name}` : "Start new agent", sub: r.inGit ? `${wtSubPrefix} · ${preset ? preset.cli : "claude"}` : "not a git repo", disabled: !r.inGit },
+        { key: "6", glyph: "⑂",  title: preset ? `Switch → ${preset.name}` : "Fork claude chat", sub: r.inGit ? `${state.wtExplicit ? wtSubPrefix : `Off HEAD (${r.head.branch})`} · ${preset ? preset.cli : "fork"}` : "not a git repo", disabled: !r.inGit },
+      ],
+    ];
+
+    const col2HdrHtml = state.variant === "w1" && r.inGit
+      ? `<div class="col2-hdr-row">
+           <span class="matrix-col-hdr" style="padding:0">${col2Heading()}</span>
+           <button type="button" class="wt-pill-btn ${wtPillClass()}" id="btn-wt-pill" aria-expanded="${state.wtPopOpen}" title="Configure worktree base, branch, PR, or temp (W)">
+             <span class="lbl">⎇ ${wtPillShortLabel()}</span>
+             <kbd>W</kbd>
+           </button>
+         </div>`
+      : `<div class="matrix-col-hdr">${col2Heading()}</div>`;
+
+    const w3SubbarHtml = state.variant === "w3" && r.inGit
+      ? `<div class="w3-subbar">
+           <button type="button" class="wt-chip" data-wt-quick="head" aria-pressed="${state.wtMode === "base" && state.wtBaseRef === "HEAD"}">HEAD</button>
+           <button type="button" class="wt-chip" data-wt-quick="origin/main" aria-pressed="${state.wtMode === "base" && state.wtBaseRef === "origin/main"}">main ↻</button>
+           <button type="button" class="wt-chip ${wtPillClass()}" id="btn-wt-w3" style="margin-left:auto" aria-expanded="${state.wtPopOpen}">
+             <span class="lbl">${(state.wtMode !== "base" || (state.wtBaseRef !== "HEAD" && state.wtBaseRef !== "origin/main")) ? wtPillShortLabel() : "More ▾"}</span> <kbd>W</kbd>
+           </button>
+         </div>`
+      : "";
+
+    const card = document.getElementById("launcher-card");
+    card.innerHTML = `
+      <div class="lc-header">
+        <div class="lc-title-wrap">
+          <span class="lc-title">${state.destination === "split" ? "Split View — New Tab" : "New Tab"}</span>
+          <span class="lc-session">main</span>
+        </div>
+        <button type="button" class="dest-toggle" id="btn-dest-toggle">
+          <kbd>Tab</kbd>
+          <span class="${state.destination === "tab" ? "on" : ""}">New Tab</span>
+          <span>/</span>
+          <span class="${state.destination === "split" ? "on" : ""}">Split (Right)</span>
+        </button>
+      </div>
+
+      ${renderPresetStripHtml()}
+      ${state.variant === "w2" ? renderW2StripHtml() : ""}
+
+      <div class="matrix-grid">
+        <div class="matrix-col">
+          <div class="matrix-col-hdr">This directory</div>
+          ${options[0].map((o, row) => `
+            <button type="button" class="m-opt ${state.selCol === 0 && state.selRow === row ? "is-selected" : ""}" data-col="0" data-row="${row}" ${o.disabled ? "disabled" : ""}>
+              <span class="m-glyph">${o.glyph}</span>
+              <span class="m-body">
+                <span class="m-title">${o.title}</span>
+                <span class="m-sub">${o.sub}</span>
+              </span>
+              <kbd>${o.key}</kbd>
+            </button>
+          `).join("")}
+        </div>
+        <div class="matrix-col">
+          ${col2HdrHtml}
+          ${w3SubbarHtml}
+          ${options[1].map((o, row) => `
+            <button type="button" class="m-opt ${state.selCol === 1 && state.selRow === row ? "is-selected" : ""}" data-col="1" data-row="${row}" ${o.disabled ? "disabled" : ""}>
+              <span class="m-glyph">${o.glyph}</span>
+              <span class="m-body">
+                <span class="m-title">${o.title}</span>
+                <span class="m-sub">${o.sub}</span>
+              </span>
+              <kbd>${o.key}</kbd>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="lc-footer">
+        <span><kbd>↑↓←→</kbd> select · <kbd>Enter</kbd> launch · <kbd>1</kbd>–<kbd>6</kbd> instant</span>
+        <span><kbd>P</kbd> preset · ${r.inGit ? "<kbd>W</kbd> worktree · " : ""}<kbd>Esc</kbd> cancel</span>
+      </div>
+
+      ${renderPresetPopoverHtml()}
+      ${renderWtPopoverHtml()}
+    `;
+
+    // Wire events inside card
+    card.querySelector("#btn-dest-toggle")?.addEventListener("click", () => {
+      state.destination = state.destination === "tab" ? "split" : "tab";
+      syncTopControls();
+      render();
+    });
+    card.querySelectorAll("[data-preset]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const v = el.getAttribute("data-preset");
+        state.selectedPreset = v === "__auto__" ? null : v;
+        state.presetPopOpen = false;
+        render();
+      });
+    });
+    card.querySelector("#btn-preset-all")?.addEventListener("click", () => {
+      state.wtPopOpen = false;
+      state.presetPopOpen = !state.presetPopOpen;
+      render();
+    });
+    card.querySelectorAll("[data-pop-preset]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const v = el.getAttribute("data-pop-preset");
+        state.selectedPreset = v === "__auto__" ? null : v;
+        state.presetPopOpen = false;
+        render();
+      });
+    });
+
+    // Worktree triggers
+    ["#btn-wt-pill", "#btn-wt-more", "#btn-wt-w3"].forEach((sel) => {
+      card.querySelector(sel)?.addEventListener("click", () => {
+        state.presetPopOpen = false;
+        state.wtPopOpen = !state.wtPopOpen;
+        if (state.wtPopOpen) state.wtPopTab = state.wtMode;
+        render();
+        if (state.wtPopOpen) document.getElementById("wt-search-inp")?.focus();
+      });
+    });
+    card.querySelectorAll("[data-wt-open]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.presetPopOpen = false;
+        state.wtPopOpen = true;
+        state.wtPopTab = state.wtMode;
+        render();
+        document.getElementById("wt-search-inp")?.focus();
+      });
+    });
+    card.querySelectorAll("[data-wt-quick]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const k = el.getAttribute("data-wt-quick");
+        if (k === "head") {
+          state.wtMode = "base";
+          state.wtBaseRef = "HEAD";
+          state.wtFetch = false;
+          state.wtCheckoutExisting = null;
+        } else if (k === "origin/main") {
+          state.wtMode = "base";
+          state.wtBaseRef = "origin/main";
+          state.wtFetch = true;
+          state.wtCheckoutExisting = null;
+        } else if (k === "pr") {
+          state.wtPopOpen = true;
+          state.wtPopTab = "pr";
+          state.presetPopOpen = false;
+        }
+        state.selCol = 1;
+        render();
+        if (state.wtPopOpen) document.getElementById("wt-search-inp")?.focus();
+      });
+    });
+    card.querySelector("#btn-quick-fetch")?.addEventListener("click", () => {
+      state.wtFetch = !state.wtFetch;
+      render();
+    });
+
+    // Worktree popover internals
+    card.querySelectorAll(".wt-mode-tab").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.wtPopTab = el.getAttribute("data-mode");
+        state.wtSearch = "";
+        render();
+        document.getElementById("wt-search-inp")?.focus();
+      });
+    });
+    const searchInp = card.querySelector("#wt-search-inp");
+    if (searchInp) {
+      searchInp.addEventListener("input", (e) => {
+        const val = e.target.value;
+        state.wtSearch = val;
+        // Auto-switch to PR tab when typing #<digits>
+        if (/^#\d/.test(val.trim()) && state.wtPopTab !== "pr") {
+          state.wtPopTab = "pr";
+        }
+        render();
+        const inp2 = document.getElementById("wt-search-inp");
+        if (inp2) {
+          inp2.focus();
+          inp2.setSelectionRange(inp2.value.length, inp2.value.length);
+        }
+      });
+    }
+    card.querySelectorAll("[data-pick-base]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const ref = el.getAttribute("data-pick-base");
+        state.wtExplicit = true;
+        state.wtMode = "base";
+        state.wtBaseRef = ref;
+        state.wtFetch = isRemoteRef(ref);
+        state.wtCheckoutExisting = null;
+        state.selCol = 1;
+        state.wtPopOpen = false;
+        render();
+        card.focus();
+      });
+    });
+    card.querySelectorAll("[data-pick-checkout]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const br = el.getAttribute("data-pick-checkout");
+        const found = BRANCHES.find((b) => b.name === br);
+        state.wtExplicit = true;
+        state.wtMode = "checkout";
+        state.wtCheckoutBranch = br;
+        state.wtCheckoutExisting = found?.worktree ?? null;
+        state.selCol = 1;
+        state.wtPopOpen = false;
+        render();
+        card.focus();
+      });
+    });
+    card.querySelectorAll("[data-pick-pr]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.wtExplicit = true;
+        state.wtMode = "pr";
+        state.wtPrNumber = el.getAttribute("data-pick-pr");
+        state.wtCheckoutExisting = null;
+        state.selCol = 1;
+        state.wtPopOpen = false;
+        render();
+        card.focus();
+      });
+    });
+    card.querySelectorAll("[data-pick-temp]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.wtExplicit = true;
+        state.wtMode = "temp";
+        state.wtTempRef = el.getAttribute("data-pick-temp");
+        state.wtCheckoutExisting = null;
+        state.selCol = 1;
+        state.wtPopOpen = false;
+        render();
+        card.focus();
+      });
+    });
+    card.querySelector("#btn-wt-reset")?.addEventListener("click", () => {
+      state.wtExplicit = false;
+      state.wtMode = "base";
+      state.wtBaseRef = repo().defaultBase || "HEAD";
+      state.wtFetch = Boolean(repo().defaultBase);
+      state.wtNewBranch = "";
+      state.wtNoInit = false;
+      state.wtCheckoutExisting = null;
+      state.wtPopOpen = false;
+      render();
+      card.focus();
+    });
+    card.querySelector("#inp-new-branch")?.addEventListener("input", (e) => {
+      state.wtNewBranch = e.target.value;
+      if (e.target.value.trim()) state.wtExplicit = true;
+      updateReceiptOnly();
+    });
+    card.querySelector("#chk-fetch")?.addEventListener("change", (e) => {
+      state.wtFetch = e.target.checked;
+      state.wtExplicit = true;
+      updateReceiptOnly();
+    });
+    card.querySelector("#chk-no-init")?.addEventListener("change", (e) => {
+      state.wtNoInit = e.target.checked;
+      state.wtExplicit = true;
+      updateReceiptOnly();
+    });
+    card.querySelector("#chk-temp-init")?.addEventListener("change", (e) => {
+      state.wtTempInit = e.target.checked;
+      state.wtExplicit = true;
+      updateReceiptOnly();
+    });
+    card.querySelector("#btn-wt-done")?.addEventListener("click", () => {
+      if (state.wtPopTab === "base" && state.wtSearch.trim() && !BRANCHES.some((b) => b.name === state.wtSearch.trim())) {
+        state.wtExplicit = true;
+        state.wtMode = "base";
+        state.wtBaseRef = state.wtSearch.trim();
+      }
+      state.wtPopOpen = false;
+      state.selCol = 1;
+      render();
+      card.focus();
+    });
+
+    // Matrix options
+    card.querySelectorAll(".m-opt").forEach((el) => {
+      el.addEventListener("mouseenter", () => {
+        if (el.disabled) return;
+        state.selCol = Number(el.getAttribute("data-col"));
+        state.selRow = Number(el.getAttribute("data-row"));
+        card.querySelectorAll(".m-opt").forEach((b) => b.classList.remove("is-selected"));
+        el.classList.add("is-selected");
+        state.lastActionMsg = null;
+        updateReceiptOnly();
+      });
+      el.addEventListener("click", () => {
+        if (el.disabled) return;
+        state.selCol = Number(el.getAttribute("data-col"));
+        state.selRow = Number(el.getAttribute("data-row"));
+        triggerSimulatedLaunch();
+      });
+    });
+
+    updateReceiptOnly();
+  }
+
+  function updateReceiptOnly() {
+    const rec = computeReceipt(state.selCol, state.selRow);
+    const titleEl = document.getElementById("receipt-title");
+    titleEl.textContent = state.lastActionMsg || "Live preview for highlighted card — press Enter or 1–6 to simulate launch";
+    const tagEl = document.getElementById("receipt-tag");
+    tagEl.textContent = rec.tag;
+    tagEl.className = `tag ${rec.tagCls}`;
+    document.getElementById("receipt-grid").innerHTML = rec.rows
+      .map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`)
+      .join("");
+  }
+
+  function triggerSimulatedLaunch() {
+    const names = [
+      ["Start new terminal (here)", "Start new agent (here)", "Fork / Switch (here)"],
+      ["Start new terminal (worktree)", "Start new agent (worktree)", "Fork / Switch (worktree)"],
+    ];
+    state.lastActionMsg = `✓ Simulated launch: ${names[state.selCol][state.selRow]} → ${state.destination === "split" ? "Split Right" : "New Tab"}`;
+    render();
+    const box = document.getElementById("receipt-box");
+    box.classList.add("flash");
+    setTimeout(() => box.classList.remove("flash"), 500);
+  }
+
+  function syncTopControls() {
+    document.querySelectorAll("#ctrl-variant button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.v === state.variant)));
+    document.querySelectorAll("#ctrl-repo button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.r === state.repoKey)));
+    document.querySelectorAll("#ctrl-dest button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.d === state.destination)));
+  }
+
+  // External controls
+  document.querySelectorAll("#ctrl-variant button").forEach((b) => {
+    b.addEventListener("click", () => { state.variant = b.dataset.v; syncTopControls(); render(); });
+  });
+  document.querySelectorAll("#ctrl-repo button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.repoKey = b.dataset.r;
+      state.wtPopOpen = false;
+      syncTopControls();
+      render();
+    });
+  });
+  document.querySelectorAll("#ctrl-dest button").forEach((b) => {
+    b.addEventListener("click", () => { state.destination = b.dataset.d; syncTopControls(); render(); });
+  });
+
+  // Theme switch
+  document.getElementById("theme-dark").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-theme", "dark");
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "true");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "false");
+  });
+  document.getElementById("theme-light").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-theme", "light");
+    document.getElementById("theme-dark").setAttribute("aria-pressed", "false");
+    document.getElementById("theme-light").setAttribute("aria-pressed", "true");
+  });
+
+  // Keyboard loop when focused in launcher
+  document.getElementById("launcher-card").addEventListener("keydown", (e) => {
+    const tag = document.activeElement?.tagName;
+    const inInput = tag === "INPUT" || tag === "TEXTAREA";
+
+    if (e.key === "Escape") {
+      if (state.wtPopOpen || state.presetPopOpen) {
+        e.preventDefault();
+        state.wtPopOpen = false;
+        state.presetPopOpen = false;
+        render();
+        document.getElementById("launcher-card").focus();
+      }
+      return;
+    }
+    if (inInput) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("btn-wt-done")?.click();
+      }
+      return;
+    }
+
+    if (e.key === "Tab") {
+      e.preventDefault();
+      state.destination = state.destination === "tab" ? "split" : "tab";
+      syncTopControls();
+      render();
+      return;
+    }
+    if (e.key === "w" || e.key === "W") {
+      if (!repo().inGit) return;
+      e.preventDefault();
+      state.presetPopOpen = false;
+      state.wtPopOpen = !state.wtPopOpen;
+      if (state.wtPopOpen) state.wtPopTab = state.wtMode;
+      render();
+      if (state.wtPopOpen) document.getElementById("wt-search-inp")?.focus();
+      return;
+    }
+    if (e.key === "p" || e.key === "P") {
+      e.preventDefault();
+      state.wtPopOpen = false;
+      state.presetPopOpen = !state.presetPopOpen;
+      render();
+      return;
+    }
+    if ((e.key === "f" || e.key === "F") && repo().inGit && state.wtMode === "base") {
+      e.preventDefault();
+      state.wtFetch = !state.wtFetch;
+      render();
+      return;
+    }
+    if (state.wtPopOpen || state.presetPopOpen) return;
+
+    if (e.key >= "1" && e.key <= "6") {
+      const idx = Number(e.key) - 1;
+      const col = idx < 3 ? 0 : 1;
+      const row = idx % 3;
+      if (col === 1 && !repo().inGit) return;
+      e.preventDefault();
+      state.selCol = col;
+      state.selRow = row;
+      triggerSimulatedLaunch();
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      state.selRow = (state.selRow + 1) % 3;
+      state.lastActionMsg = null;
+      render();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      state.selRow = (state.selRow + 2) % 3;
+      state.lastActionMsg = null;
+      render();
+    } else if (e.key === "ArrowRight" && repo().inGit) {
+      e.preventDefault();
+      state.selCol = 1;
+      state.lastActionMsg = null;
+      render();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      state.selCol = 0;
+      state.lastActionMsg = null;
+      render();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      triggerSimulatedLaunch();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

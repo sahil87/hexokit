@@ -358,9 +358,53 @@ func TestRunWtCreate_NoUpstreamEnv(t *testing.T) {
 }
 
 func TestRunWtCreate_NoUpstreamIgnoredInCheckoutMode(t *testing.T) {
-	spec := EffectiveSpec{Where: whereCheckout, WorktreeNoUpstream: true, WorktreeFetch: true, WorktreeBase: "origin/main"}
+	spec := EffectiveSpec{
+		Where: whereCheckout, WorktreeNoUpstream: true, WorktreeFetch: true,
+		WorktreeBase: "origin/main", WorktreePR: "1421", WorktreeTemp: "v3.26.0",
+		WorktreeNoInit: true, WorktreeInit: true,
+	}
 	if got := buildWtCreateArgs(spec, nil); !reflect.DeepEqual(got, []string{"create", "--json", "--non-interactive", "--open", "skip"}) {
 		t.Errorf("argv = %v", got)
+	}
+}
+
+func TestSpawn_PRAndTempOptionsPropagate(t *testing.T) {
+	resetWtVersionGate(t)
+	dir := t.TempDir()
+	worktree := filepath.Join(t.TempDir(), "swift-fox")
+	if err := os.MkdirAll(worktree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := fmt.Sprintf(`{"ok":true,"result":{"path":%q,"name":"swift-fox","branch":null,"base_ref":null,"base_sha":null,"mode":"temp","init":"ok"}}`, worktree)
+	argvLog := filepath.Join(dir, "wt-argv.log")
+	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\ncase \"$1\" in\n  --version) echo '"+wtStubVersion+"';;\n  create) echo \"$*\" >> "+argvLog+"; printf '%s\\n' '"+doc+"';;\nesac\n")
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(filepath.Join(dir, "new-window.log")))
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
+	t.Setenv("PATH", dir)
+
+	if _, err := Spawn(context.Background(), Options{
+		RepoRoot: t.TempDir(), WorktreePR: "1421", WorktreeNoInit: true,
+	}); err != nil {
+		t.Fatalf("Spawn PR: %v", err)
+	}
+	if _, err := Spawn(context.Background(), Options{
+		RepoRoot: t.TempDir(), WorktreeTemp: "v3.26.0", WorktreeInit: true, WorktreeFetch: true,
+	}); err != nil {
+		t.Fatalf("Spawn Temp: %v", err)
+	}
+	raw, err := os.ReadFile(argvLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d wt calls, want 2: %q", len(lines), string(raw))
+	}
+	if !strings.Contains(lines[0], "--pr 1421 --no-init --json") {
+		t.Errorf("PR argv = %q, want --pr 1421 --no-init --json", lines[0])
+	}
+	if !strings.Contains(lines[1], "--temp v3.26.0 --fetch --init --json") {
+		t.Errorf("Temp argv = %q, want --temp v3.26.0 --fetch --init --json", lines[1])
 	}
 }
 
