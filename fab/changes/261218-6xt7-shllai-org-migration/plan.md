@@ -81,30 +81,30 @@ All missing-`gig` CLI error and doctor hint strings (`app/backend/cmd/xk/doctor_
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `desktop.DefaultRepo` is `"shllai/hexokit"`, `push.vapidSubscriber` is `"https://github.com/shllai/hexokit"`, `scripts/ensure-pinned-tmux.sh` defaults `RK_TMUX_DOWNLOAD_BASE_URL` to `"https://github.com/shllai/tmux/releases/download"`, `app/desktop/package.json` `homepage` is `"https://github.com/shllai/hexokit"`, and pinned-tmux comments reference `shllai/tmux`
-- [ ] A-002 R2: `doctor_gig.go`, `gigfacts/events.go`, and `gigfacts/hint.go` emit `shll install gig (https://shll.ai/install)` with no `brew install sahil87/tap/gig` string; `riff.go` references `https://github.com/shllai/wt`; `operator_hooks.go` references `--repo shllai/hexokit`
-- [ ] A-003 R3: `NOTIFICATIONS_HELP_URL`, `STATUS_DOT_DOCS_URL`, `row-flyout.spec.ts`, and `archive.html` point to `https://github.com/shllai/hexokit/...`; `docs/whats-new/4.0/index.html` uses `https://shll.ai/link`
-- [ ] A-004 R4: `README.md`, `docs/site/*.md`, `fab/project/constitution.md`, and `fab/project/context.md` use `shllai/*` (`shllai/shll-cli` for `shll`, `shllai/tmux` for `tmux`) and direct `shll` / `https://shll.ai/install` prose without directing new installs to `brew install sahil87/tap/...`
+- [x] A-001 R1: `desktop.DefaultRepo` is `"shllai/hexokit"`, `push.vapidSubscriber` is `"https://github.com/shllai/hexokit"`, `scripts/ensure-pinned-tmux.sh` defaults `RK_TMUX_DOWNLOAD_BASE_URL` to `"https://github.com/shllai/tmux/releases/download"`, `app/desktop/package.json` `homepage` is `"https://github.com/shllai/hexokit"`, and pinned-tmux comments reference `shllai/tmux`
+- [x] A-002 R2: `doctor_gig.go`, `gigfacts/events.go`, and `gigfacts/hint.go` emit `shll install gig (https://shll.ai/install)` with no `brew install sahil87/tap/gig` string; `riff.go` references `https://github.com/shllai/wt`; `operator_hooks.go` references `--repo shllai/hexokit`
+- [x] A-003 R3: `NOTIFICATIONS_HELP_URL`, `STATUS_DOT_DOCS_URL`, `row-flyout.spec.ts`, and `archive.html` point to `https://github.com/shllai/hexokit/...`; `docs/whats-new/4.0/index.html` uses `https://shll.ai/link`
+- [x] A-004 R4: `README.md`, `docs/site/*.md`, `fab/project/constitution.md`, and `fab/project/context.md` use `shllai/*` (`shllai/shll-cli` for `shll`, `shllai/tmux` for `tmux`) and direct `shll` / `https://shll.ai/install` prose without directing new installs to `brew install sahil87/tap/...`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: `desktop` release unit tests verify `/repos/shllai/hexokit/releases/latest` and `/repos/shllai/hexokit/releases/tags/v3.13.0`; `just test-pinned-tmux` passes
-- [ ] A-006 R2: `doctor_test.go`, `gig_facts_test.go`, `gigfacts_test.go`, and `events_test.go` pass against the updated `shll install gig (https://shll.ai/install)` hint format
-- [ ] A-007 R5: `selfpath.BrewFormula` remains `"sahil87/tap/hexokit"`, `go.mod`/`go.sum`/Go imports keep `github.com/sahil87/shll/src/telemetry v0.2.1`, `electron-builder.yml` keeps `appId: ai.shll.run-kit`, and `app/desktop/src/` is untouched
+- [x] A-005 R1: `desktop` release unit tests verify `/repos/shllai/hexokit/releases/latest` and `/repos/shllai/hexokit/releases/tags/v3.13.0`; `just test-pinned-tmux` passes
+- [x] A-006 R2: `doctor_test.go`, `gig_facts_test.go`, `gigfacts_test.go`, and `events_test.go` pass against the updated `shll install gig (https://shll.ai/install)` hint format
+- [x] A-007 R5: `selfpath.BrewFormula` remains `"sahil87/tap/hexokit"`, `go.mod`/`go.sum`/Go imports keep `github.com/sahil87/shll/src/telemetry v0.2.1`, `electron-builder.yml` keeps `appId: ai.shll.run-kit`, and `app/desktop/src/` is untouched
 
 ### Scenario Coverage
 
-- [ ] A-008 R5: `just lint`, `just test-backend-race`, `just test-pinned-tmux`, `just test-frontend`, and `just build` all succeed
-- [ ] A-009 R5: `app/backend/tests/demo/shllai-org-migration.demo` runs cleanly under `just demo shllai-org-migration --before` showing Before (`sahil87/*`, `brew install sahil87/tap/gig`) vs After (`shllai/*`, `shll install gig (https://shll.ai/install)`)
+- [x] A-008 R5: `just lint`, `just test-backend-race`, `just test-pinned-tmux`, `just test-frontend`, and `just build` all succeed
+- [x] A-009 R5: `app/backend/tests/demo/shllai-org-migration.demo` runs cleanly under `just demo shllai-org-migration --before` showing Before (`sahil87/*`, `brew install sahil87/tap/gig`) vs After (`shllai/*`, `shll install gig (https://shll.ai/install)`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R4: Legacy formula migration note in `docs/site/install.md` retains historical `sahil87/tap/{rk,run-kit,hexokit}` keg identifiers (not falsely renamed to `shllai/tap/*`) while pointing reinstalls to `https://shll.ai/install`
+- [x] A-010 R4: Legacy formula migration note in `docs/site/install.md` retains historical `sahil87/tap/{rk,run-kit,hexokit}` keg identifiers (not falsely renamed to `shllai/tap/*`) while pointing reinstalls to `https://shll.ai/install`
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: All edits follow existing file formatting, Go/TS/shell style, and concise comment conventions without comment narration
-- [ ] A-012 No unnecessary duplication: No new helper abstractions or unrelated fixture churn introduced
+- [x] A-011 Pattern consistency: All edits follow existing file formatting, Go/TS/shell style, and concise comment conventions without comment narration
+- [x] A-012 No unnecessary duplication: No new helper abstractions or unrelated fixture churn introduced
 
 ## Notes
 
