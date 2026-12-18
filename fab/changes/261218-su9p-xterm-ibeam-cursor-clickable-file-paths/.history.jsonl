@@ -31,3 +31,4 @@
 {"action":"start","cli":"pi","effort":"low","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-3.8-flash","run":"2aafa08e","rung":"pane","stage":"ship","ts":"2026-12-18T17:04:08Z"}
 {"cmd":"git-pr","event":"command","ts":"2026-12-18T17:04:26Z"}
 {"action":"exit","driver":"git-pr","duration_s":198,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-18T17:06:38Z"}
+{"action":"end","cli":"pi","duration_s":166,"effort":"low","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-3.8-flash","run":"2aafa08e","rung":"pane","stage":"ship","state":"done","ts":"2026-12-18T17:06:54Z"}
