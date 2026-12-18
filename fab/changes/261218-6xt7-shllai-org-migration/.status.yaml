@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-18T06:21:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:32:25Z", first_started_at: "2026-12-18T06:21:50Z", active_s: 635}
     review: {started_at: "2026-12-18T06:32:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:40:10Z", first_started_at: "2026-12-18T06:32:25Z", active_s: 465}
     hydrate: {started_at: "2026-12-18T06:40:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:41:33Z", first_started_at: "2026-12-18T06:40:10Z", active_s: 83}
-    ship: {started_at: "2026-12-18T06:41:33Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T06:41:33Z"}
-prs: []
+    ship: {started_at: "2026-12-18T06:41:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:42:31Z", first_started_at: "2026-12-18T06:41:33Z", active_s: 58}
+prs:
+    - https://github.com/shllai/hexokit/pull/1480
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 412
-    deleted: 60
-    net: 352
+    added: 450
+    deleted: 94
+    net: 356
     excluding:
         added: 48
         deleted: 40
@@ -49,9 +50,9 @@ true_impact:
         added: 7
         deleted: 7
         net: 0
-    computed_at: "2026-12-18T06:41:33Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T06:42:31Z"
+    computed_at_stage: ship
 summary: Migrate HexoKit runtime, pinned-tmux, CLI hints, UI/archive links, and docs from sahil87/* to shllai/* and shll.ai/*
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T06:41:33Z
+last_updated: 2026-12-18T06:42:31Z
