@@ -2659,7 +2659,7 @@ func TestGigVersionCheck(t *testing.T) {
 		note    string
 		hint    string
 	}{
-		{name: "missing", err: riff.ErrGigMissing, hint: "install gig with shll install (brew install sahil87/tap/gig)"},
+		{name: "missing", err: riff.ErrGigMissing, hint: "install gig with shll install gig (https://shll.ai/install)"},
 		{name: "older", version: "v0.5.16", hint: "v0.5.17"},
 		{name: "minimum", version: "v0.5.17", ok: true},
 		{name: "build metadata", version: "v0.5.17+local-build", ok: true},

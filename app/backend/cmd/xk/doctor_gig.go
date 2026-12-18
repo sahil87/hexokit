@@ -86,7 +86,7 @@ func gigMeetsFloor(version string) bool {
 func gigVersionProblem(version string, err error) error {
 	if err != nil {
 		if errors.Is(err, gigsettings.ErrNotInstalled) {
-			return errors.New("gig is not installed — install it with shll install (brew install sahil87/tap/gig)")
+			return errors.New("gig is not installed — install it with shll install gig (https://shll.ai/install)")
 		}
 		return fmt.Errorf("gig --version failed: %w", err)
 	}
@@ -108,7 +108,7 @@ func gigVersionCheck() (doctorCheck, string, error) {
 	if errors.Is(err, gigsettings.ErrNotInstalled) {
 		return doctorCheck{
 			Name: name, failLabel: name + " not installed",
-			Hint: "install gig with shll install (brew install sahil87/tap/gig)",
+			Hint: "install gig with shll install gig (https://shll.ai/install)",
 		}, version, err
 	}
 	if err != nil {

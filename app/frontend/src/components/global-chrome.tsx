@@ -17,7 +17,7 @@ export const HELP_URL = "https://hexokit.com/docs/";
  *  settings dialog's Notifications row — the canonical "it says sent but
  *  nothing shows" guide. */
 export const NOTIFICATIONS_HELP_URL =
-  "https://github.com/sahil87/hexokit/blob/main/docs/site/notifications.md";
+  "https://github.com/shllai/hexokit/blob/main/docs/site/notifications.md";
 
 /** Question-mark help glyph — the retired top-bar HelpLink's SVG. */
 export function HelpIcon() {

@@ -10,7 +10,7 @@ Install via the [shll toolkit](https://shll.ai) bootstrap:
 curl -fsSL https://shll.ai/install | sh
 ```
 
-This installs the whole toolkit — HexoKit, its sibling tools (`wt` for the riff worktree flow, fab-kit, and the rest), and the shll meta-CLI — via Homebrew, handling tap trust automatically, then wires shell completion and agent hooks. It puts the `hexokit` binary on your `PATH`; the formula also installs `xk` as a fully interchangeable short alias (`rk` and `run-kit` are aliases too), so every command below works the same whether you type `hexokit`, `xk`, or `rk`. To install only HexoKit and shll, run `curl -fsSL https://shll.ai/install | sh -s -- hexokit` instead (add siblings later with `shll install <tool>`).
+This installs the whole toolkit — HexoKit, its sibling tools (`wt` for the riff worktree flow, fab-kit, and the rest), and the shll meta-CLI — directly from GitHub Releases with zero Homebrew or `sudo` prerequisite, then wires shell completion and agent hooks. It puts the `hexokit` binary on your `PATH`, along with `xk` as a fully interchangeable short alias (`rk` and `run-kit` are aliases too), so every command below works the same whether you type `hexokit`, `xk`, or `rk`. To install only HexoKit and shll, run `curl -fsSL https://shll.ai/install | sh -s -- hexokit` instead (add siblings later with `shll install <tool>`).
 
 Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `xk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
 
@@ -34,7 +34,7 @@ On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door
 
 The last step also needs your agent CLI on `PATH` — see [Prerequisites](#prerequisites) below.
 
-`shll setup agent` (which delegates to `xk agent setup`, and runs automatically at the end of a toolkit install) installs agent-harness hooks into your user-global agent configs — Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Kimi Code, OpenCode, and Antigravity CLI, each wired when its binary is on `PATH` — so windows running an agent report live **active/waiting/idle** state in the dashboard. It shows the diff and asks before writing; re-running is idempotent, and `xk agent setup --uninstall` removes exactly the HexoKit-owned entries. Codex additionally needs its native trust review (`/hooks` inside `codex`) before its hooks run. Until the setup has run (and agent sessions are restarted so new sessions pick up the hooks), agent state shows `—`. The same setup places the `/operator` skill (`~/.agents/skills/operator/`, plus `~/.claude/skills/operator/` when `claude` is on `PATH`) — a pointer to `xk skill operator` that `xk operator` types into the operator agent. See the [agent hook integrations](agent-hooks.md) page for the per-harness capability matrix and [Agent state in the README](https://github.com/sahil87/hexokit/blob/main/README.md#agent-state) for how the hooks work.
+`shll setup agent` (which delegates to `xk agent setup`, and runs automatically at the end of a toolkit install) installs agent-harness hooks into your user-global agent configs — Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Kimi Code, OpenCode, and Antigravity CLI, each wired when its binary is on `PATH` — so windows running an agent report live **active/waiting/idle** state in the dashboard. It shows the diff and asks before writing; re-running is idempotent, and `xk agent setup --uninstall` removes exactly the HexoKit-owned entries. Codex additionally needs its native trust review (`/hooks` inside `codex`) before its hooks run. Until the setup has run (and agent sessions are restarted so new sessions pick up the hooks), agent state shows `—`. The same setup places the `/operator` skill (`~/.agents/skills/operator/`, plus `~/.claude/skills/operator/` when `claude` is on `PATH`) — a pointer to `xk skill operator` that `xk operator` types into the operator agent. See the [agent hook integrations](agent-hooks.md) page for the per-harness capability matrix and [Agent state in the README](https://github.com/shllai/hexokit/blob/main/README.md#agent-state) for how the hooks work.
 
 ## tmux version (≥ 3.4)
 
@@ -82,11 +82,11 @@ xk daemon autostart off         # remove the registration; the running daemon an
 xk update
 ```
 
-`xk update` pulls the latest version via Homebrew and restarts the daemon so the new binary takes effect immediately. It covers the CLI and daemon only — the desktop app updates separately, via `xk desktop update` or the app's **Restart to Update** menu item (see [Desktop app](#desktop-app)).
+`xk update` delegates to `shll update hexokit` and restarts the daemon so the new binary takes effect immediately. It covers the CLI and daemon only — the desktop app updates separately, via `xk desktop update` or the app's **Restart to Update** menu item (see [Desktop app](#desktop-app)).
 
 > **Upgrading from an earlier HexoKit?** Older installs had the agent-hook *logic* inlined in `~/.claude/settings.json`. Run `xk agent setup` once more to swap in the new delegating wrapper, then restart your agent sessions. Future hook fixes ship in the binary and track `xk update` with no re-setup.
 
-> **Coming from an older formula name?** HexoKit was published as `sahil87/tap/rk`, then `sahil87/tap/run-kit`, and is now `sahil87/tap/hexokit`; the tap's rename map carries `brew upgrade` across both renames. If brew warns that `sahil87/tap/rk` or `sahil87/tap/run-kit` `was renamed to` a newer name, you have a keg installed under the old name — remove it with a benign `brew uninstall` of that old name (your config and the `xk` / `rk` commands are unaffected), then `brew install sahil87/tap/hexokit` if `xk` is no longer on your `PATH`.
+> **Coming from an older formula name?** HexoKit was previously published on Homebrew as `sahil87/tap/rk`, then `sahil87/tap/run-kit`, and `sahil87/tap/hexokit` (now frozen). If brew warns that `sahil87/tap/rk` or `sahil87/tap/run-kit` `was renamed to` a newer name, you have a legacy keg installed — remove it with a benign `brew uninstall` of that old name (your config and the `xk` / `rk` commands are unaffected), then run `curl -fsSL https://shll.ai/install | sh` if `xk` is no longer on your `PATH`.
 
 ## Desktop app
 
@@ -109,7 +109,7 @@ xk desktop install                            # installs the app
 
 `xk desktop install` downloads the AppImage for your architecture, verifies its release digest (a release without one is refused), extracts it once into `~/.local/state/hexokit/desktop/<version>/` with an atomically-flipped `current` symlink, and writes a launcher entry, the icon, and a `hexokit-desktop` symlink in `~/.local/bin`. Updates arrive via `xk desktop update` or the app's **Restart to Update** menu item — the running app is quit gracefully, swapped, and relaunched. `xk desktop uninstall` removes the install and its desktop integration (your app settings under `~/.config/HexoKit` are kept).
 
-Without the CLI on Linux, the fallback is manual: download the AppImage for your architecture (`x86_64` or `arm64`) from [GitHub Releases](https://github.com/sahil87/hexokit/releases), `chmod +x` it, and run it — with `./hexokit-desktop-<version>-<arch>.AppImage --appimage-extract-and-run` when libfuse2 is missing. The manual path gets no launcher entry and no update notice. On macOS without the CLI: download the DMG, drag **HexoKit.app** into Applications, and clear quarantine via System Settings → Privacy & Security → **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/HexoKit.app"`) — repeated on every manual update.
+Without the CLI on Linux, the fallback is manual: download the AppImage for your architecture (`x86_64` or `arm64`) from [GitHub Releases](https://github.com/shllai/hexokit/releases), `chmod +x` it, and run it — with `./hexokit-desktop-<version>-<arch>.AppImage --appimage-extract-and-run` when libfuse2 is missing. The manual path gets no launcher entry and no update notice. On macOS without the CLI: download the DMG, drag **HexoKit.app** into Applications, and clear quarantine via System Settings → Privacy & Security → **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/HexoKit.app"`) — repeated on every manual update.
 
 Inside the app, the welcome page offers two ways to connect, in descending order of "already have it here": **This Mac** / **This Machine** (detects the local install and daemon state; one **Start & connect** button starts the daemon when needed — post-connect control lives under **Hosts → Local Daemon** in the menu) and **a URL** (any reachable `xk serve` instance, e.g. the Tailscale HTTPS endpoint below). The app never starts or stops the daemon on its own — every daemon action is an explicit click, and your tmux sessions survive all of them.
 
@@ -126,7 +126,7 @@ It binds loopback-only on `RK_PORT+2`; set `RK_CODE_SERVER_PORT` only to point H
 `xk riff` requires:
 
 - A running tmux session (`$TMUX` set).
-- [`wt`](https://github.com/sahil87/wt) on your `PATH` — included with the [toolkit one-liner](https://shll.ai); after a minimal HexoKit-only install, add it with `shll install wt`.
+- [`wt`](https://github.com/shllai/wt) on your `PATH` — included with the [toolkit one-liner](https://shll.ai); after a minimal HexoKit-only install, add it with `shll install wt`.
 - The launcher (default `claude --dangerously-skip-permissions`) available.
 - Optional — the GUI tile (the host's desktop in the dashboard) needs a VNC X server and a window manager: `sudo apt install --no-install-recommends tigervnc-standalone-server icewm` on Debian/Ubuntu; `xk gui status` prints the line for your package manager. Desktops, resolution, and troubleshooting: the [GUI guide](gui.md). See the [GUI guide](gui.md).
 

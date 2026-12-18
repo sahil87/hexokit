@@ -1,6 +1,6 @@
 # Status Dot — Lobe CLI Icons & 4-State Presence Pip
 
-> [← Back to the README](https://github.com/sahil87/hexokit/blob/main/README.md#status-dots--read-every-window-at-a-glance)
+> [← Back to the README](https://github.com/shllai/hexokit/blob/main/README.md#status-dots--read-every-window-at-a-glance)
 
 > The single status indicator reused on the sidebar window row, the dashboard window cards, the
 > status bar, the `tty` tile header, and the pane-panel header. It pairs an inbuilt
@@ -25,7 +25,7 @@ Implementation: `app/frontend/src/components/status-dot.tsx` (rendering) +
 `app/frontend/src/components/pr-status-model.ts` (`statusDotState` / `PIP_COLOR` /
 `prOwnsGlyph` / `prGlyphColor`) + `app/frontend/src/lib/tab-unread.ts` (per-viewer unread store).
 Design authority:
-[`docs/specs/status-pyramid.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/status-pyramid.md)
+[`docs/specs/status-pyramid.md`](https://github.com/shllai/hexokit/blob/main/docs/specs/status-pyramid.md)
 and [`docs/wiki/tab-cli-and-status-studies.html`](../wiki/tab-cli-and-status-studies.html).
 
 ## Precedence — which input drives the dot (two families joined at the top)
@@ -69,7 +69,7 @@ here.**
 
 ## The four legend strips
 
-![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/status-dot-reference.svg)
+![StatusDot compositional reference](https://raw.githubusercontent.com/shllai/hexokit/main/docs/img/status-dot-reference.svg)
 
 ### 1 · Core hue = journey (4)
 

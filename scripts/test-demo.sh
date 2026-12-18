@@ -127,7 +127,7 @@ for flag in --desktop-only --mobile-only; do
   grep -Fq 'require a web spec' flags.err || fail "Missing web-only flag diagnostic"
 done
 
-# Verify default demo.sh invocation prepends the pinned sahil87/tmux bin dir
+# Verify default demo.sh invocation prepends the pinned shllai/tmux bin dir
 # ahead of /usr/bin:/bin (overriding both /usr/bin/tmux and any ambient shim).
 env -u RK_TEST_STOCK_TMUX just demo test-cli > pinned.out
 transcript=.demo/test-cli-cli.md

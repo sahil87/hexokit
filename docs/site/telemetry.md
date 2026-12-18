@@ -2,7 +2,7 @@
 
 HexoKit is one of the shll tools (shll, hexokit, fab-kit, gig, wt, idea, tu, hop). Each of them reports that it was used on a UTC day, to one collector, under one random install ID per machine that all the tools share. A command-line tool is counted with one small ping on a day it is used: the tool records the use in a local file, and `shll` or the HexoKit daemon sends the ping for it. HexoKit sends its own ping when a client first connects that day. Once the collector has answered for the day, it sends again only when a kind of client connects that it has not reported that day, and each ping carries the whole body. The numbers are public at [telemetry.hexokit.com](https://telemetry.hexokit.com).
 
-The HexoKit daemon sends through the toolkit's shared [sender](https://github.com/sahil87/shll/tree/main/src/telemetry), the same code `shll` sends with. The request body and the collector's answers are fixed by the [telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md).
+The HexoKit daemon sends through the toolkit's shared [sender](https://github.com/shllai/shll-cli/tree/main/src/telemetry), the same code `shll` sends with. The request body and the collector's answers are fixed by the [telemetry contract](https://github.com/shllai/shll-cli/blob/main/src/telemetry/contract-v1.md).
 
 ## What HexoKit sends
 

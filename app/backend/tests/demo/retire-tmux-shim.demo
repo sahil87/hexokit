@@ -1,4 +1,4 @@
-# Pinned sahil87/tmux carries the native bare-kill-server guard (3.8a-hk5).
+# Pinned shllai/tmux carries the native bare-kill-server guard (3.8a-hk5).
 tmux -V
 # Doctor reports the built-in tmux guard directly when no shim is present.
 xk doctor 2>&1 | grep -E 'tmux(-guard| guard)'

@@ -145,7 +145,7 @@ func TestFactsDependentVerbStopsWithoutGig(t *testing.T) {
 	if err == nil {
 		t.Fatal("mux process ran with no gig")
 	}
-	const want = "gig is required for xk mux process: install it with shll install (brew install sahil87/tap/gig)"
+	const want = "gig is required for xk mux process: install it with shll install gig (https://shll.ai/install)"
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %q, want the install hint %q", err, want)
 	}

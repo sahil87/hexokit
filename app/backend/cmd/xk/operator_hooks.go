@@ -133,7 +133,7 @@ Flags:
   --port    port of the local receiver (default: the port policy's gh-hooks port)
 
 Examples:
-  xk operator hooks forward --repo sahil87/hexokit
+  xk operator hooks forward --repo shllai/hexokit
 
 Exit codes:
   0  stopped by a signal

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "HexoKit desktop viewer shell — loads an existing HexoKit URL (client only, never spawns or supervises the daemon)",
-  "homepage": "https://github.com/sahil87/hexokit",
+  "homepage": "https://github.com/shllai/hexokit",
   "main": "dist/main.js",
   "engines": {
     "node": ">=22.12.0"

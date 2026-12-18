@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the full Go backend suite under -race with pinned sahil87/tmux prepended
+# Run the full Go backend suite under -race with pinned shllai/tmux prepended
 # to PATH (skipped when RK_TEST_STOCK_TMUX=1).
 set -euo pipefail
 

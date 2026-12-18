@@ -1,12 +1,12 @@
-# <img src="https://raw.githubusercontent.com/sahil87/hexokit/main/assets/logo.svg" alt="HexoKit logo" width="32" height="32"> HexoKit
+# <img src="https://raw.githubusercontent.com/shllai/hexokit/main/assets/logo.svg" alt="HexoKit logo" width="32" height="32"> HexoKit
 
 > Part of [HexoKit](https://hexokit.com) — see all projects there.
 
-[![Latest release](https://img.shields.io/github/v/release/sahil87/hexokit)](https://github.com/sahil87/hexokit/releases) [![Downloads](https://img.shields.io/github/downloads/sahil87/hexokit/total)](https://github.com/sahil87/hexokit/releases) [![Stars](https://img.shields.io/github/stars/sahil87/hexokit?style=social)](https://github.com/sahil87/hexokit/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/shllai/hexokit)](https://github.com/shllai/hexokit/releases) [![Downloads](https://img.shields.io/github/downloads/shllai/hexokit/total)](https://github.com/shllai/hexokit/releases) [![Stars](https://img.shields.io/github/stars/shllai/hexokit?style=social)](https://github.com/shllai/hexokit/stargazers)
 
 **Your tmux, in the browser and on your phone.** HexoKit is a remote console for the machine you actually work on — every tmux session and pane as a live terminal, in a sidebar, from your desk or your couch. It's the modern, terminal-native answer to the old server web-console: nothing to configure, no database, state read straight from tmux.
 
-What makes it so good right now is what tends to run in those panes: **AI coding agents, many at once.** `xk riff` spawns each one in its own [git worktree](https://github.com/sahil87/wt), and the dashboard lets you watch the whole fleet. But HexoKit never wraps the agent — a pane is just a pane. It's equally a build, a REPL, an ssh session, `htop`. **The agent is one of the things you run, not the thing HexoKit is.** That's the point: when the agent tooling churns underneath you (and it does, monthly), the terminal layer stays put.
+What makes it so good right now is what tends to run in those panes: **AI coding agents, many at once.** `xk riff` spawns each one in its own [git worktree](https://github.com/shllai/wt), and the dashboard lets you watch the whole fleet. But HexoKit never wraps the agent — a pane is just a pane. It's equally a build, a REPL, an ssh session, `htop`. **The agent is one of the things you run, not the thing HexoKit is.** That's the point: when the agent tooling churns underneath you (and it does, monthly), the terminal layer stays put.
 
 ## Install
 
@@ -14,7 +14,7 @@ What makes it so good right now is what tends to run in those panes: **AI coding
 curl -fsSL https://shll.ai/install | sh
 ```
 
-Installs the entire HexoKit toolkit via Homebrew, handling tap trust automatically. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. The formula installs the `hexokit` command with `xk` as its fully interchangeable short name (`rk` and `run-kit` are aliases too) — every command here works with any of them.
+Installs the entire HexoKit toolkit directly from GitHub Releases via `shll`, with zero Homebrew or `sudo` prerequisite. HexoKit relies on its sibling tools (`wt` for the riff worktree flow), so the full-toolkit install is the supported path. It installs the `hexokit` command with `xk` as its fully interchangeable short name (`rk` and `run-kit` are aliases too) — every command here works with any of them.
 
 Install your agent CLI (Claude Code, Codex, …) before HexoKit, or run `xk agent setup` after installing one — the install wires dashboard hooks only for agent CLIs already on your `PATH`.
 
@@ -45,7 +45,7 @@ Two optional extras:
 - `shll setup agent` (once per machine; run automatically at the end of a toolkit install) makes agent panes report live **busy/waiting/idle** state in the dashboard — see [Agent state](#agent-state).
 - The [desktop app](#desktop-app) is an alternative front door on macOS and Linux: `xk desktop install`, then one **Start & connect** click replaces the `daemon start` + `open` steps.
 
-To upgrade later, `xk update` pulls the latest version via Homebrew and restarts the daemon. Coming from the old `rk` Homebrew formula, or something failing? See the [install & access guide](docs/site/install.md) and `xk doctor`.
+To upgrade later, `xk update` delegates to `shll update hexokit` and restarts the daemon. Coming from an older Homebrew install, or something failing? See the [install & access guide](docs/site/install.md) and `xk doctor`.
 
 ## Why HexoKit?
 
@@ -57,13 +57,13 @@ To upgrade later, `xk update` pulls the latest version via Homebrew and restarts
 - **One command per parallel agent** — `xk riff` creates a worktree, opens a tmux window in it, and launches your agent. `xk riff -N 3` spawns three workspaces in parallel; failures roll back cleanly.
 - **Watch a whole fleet, from anywhere** — every tmux session and pane shows up in a sidebar. Click for a live browser terminal; pin several into a [board](#boards--watch-many-panes-at-once); open the same dashboard on your phone over Tailscale.
 - **Mobile-first, keyboard-first** — `Cmd+K` command palette is the primary discovery surface. Touch targets are tuned for mobile so you can steer a session from your phone while away from your desk.
-- **The dashboard layer over [`fab-kit`](https://github.com/sahil87/fab-kit) and [`wt`](https://github.com/sahil87/wt)** — `xk riff --skill /fab-fff` launches a full fab-kit pipeline in an isolated worktree. Reach for HexoKit when you have more parallel changes than one terminal can hold.
+- **The dashboard layer over [`fab-kit`](https://github.com/shllai/fab-kit) and [`wt`](https://github.com/shllai/wt)** — `xk riff --skill /fab-fff` launches a full fab-kit pipeline in an isolated worktree. Reach for HexoKit when you have more parallel changes than one terminal can hold.
 
 ## Screenshots
 
 <img alt="Desktop — terminal session with sidebar (servers, sessions, panes) and host stats" src="https://github.com/user-attachments/assets/fbbe6171-e265-424a-b3fa-1a3194de3a09" />
 
-<img alt="Desktop — driving an AI coding agent from the dashboard: boards and sessions in the sidebar, a live agent pane mid-task, host stats" src="https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/dashboard-agent-session.webp" />
+<img alt="Desktop — driving an AI coding agent from the dashboard: boards and sessions in the sidebar, a live agent pane mid-task, host stats" src="https://raw.githubusercontent.com/shllai/hexokit/main/docs/img/dashboard-agent-session.webp" />
 
 <p>
   <img width="32%" alt="Mobile menu — drawer with servers, sessions, and panes" src="https://github.com/user-attachments/assets/1326355e-6031-4620-9ce9-355b82bf8313" />
@@ -100,7 +100,7 @@ xk riff --skill /fab-fff --cmd "just dev"       # 2 panes (agent + dev server)
 xk riff discuss -N 3                            # 3 parallel 'discuss' riff preset workspaces
 ```
 
-**Prerequisites:** must be inside a tmux session and a git repository (or pass `--repo <path>`), with [`wt`](https://github.com/sahil87/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. The launcher is resolved through [`gig`](https://github.com/sahil87/gig) (`gig who session --json`), which owns the agent CLI definitions, roles and presets — point it at any agent CLI it defines.
+**Prerequisites:** must be inside a tmux session and a git repository (or pass `--repo <path>`), with [`wt`](https://github.com/shllai/wt) and the launcher (default `claude --dangerously-skip-permissions`) on `PATH`. The launcher is resolved through [`gig`](https://github.com/shllai/gig) (`gig who session --json`), which owns the agent CLI definitions, roles and presets — point it at any agent CLI it defines.
 
 See the [riff guide](docs/site/workflows.md) for the full reference.
 
@@ -128,7 +128,7 @@ Each window in the sidebar, dashboard, and pane panel carries a single **status 
 - **Overlays = additive flags**: a small **red center** flags a failed review/review-pr — inside the ring at rest, or as a **bullseye** (dark gap ring) over a solid while a rework agent is live; a **yellow halo** means an agent is waiting on you; a neutral **underbar** beneath the dot (sidebar row only) means the window is on the fab operator's watchlist.
 - **PR glyph** (right edge): the branch's PR on GitHub — green open · yellow checks running · red failing · purple merged · gray draft. The dot never renders PR state.
 
-![StatusDot compositional reference](https://raw.githubusercontent.com/sahil87/hexokit/main/docs/img/status-dot-reference.svg)
+![StatusDot compositional reference](https://raw.githubusercontent.com/shllai/hexokit/main/docs/img/status-dot-reference.svg)
 
 See the [status dot reference](docs/site/status-dot.md) for the full legend, the per-state rendering, and the design rationale.
 
@@ -146,7 +146,7 @@ It delegates the hook install to `xk agent setup`, which asks `gig events instal
 
 The setup installs agent-harness hooks into your user-global agent configs, for every agent CLI gig knows and finds installed (Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Kimi Code, OpenCode, Antigravity CLI, and any the toolkit adds later) — that stamp a `@rk_pane_agent_state` tmux pane option on lifecycle events. Each hook is a thin wrapper delegating to `xk agent hook`, so hook fixes ship in the binary and track `xk update` — no settings changes, no session restarts. Hooks work for any session, in any repo, under any workflow; re-running the setup is idempotent and never touches your other hooks. Until it's run (and agent sessions are restarted), agent state shows `—`. Codex additionally needs its native trust review: open `codex` and trust the HexoKit entries via `/hooks`.
 
-Which native event each CLI reports — verified versions, event mappings, honest gaps — is gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) table; what the hooks write is in the [agent hook integrations guide](docs/site/agent-hooks.md); the cross-repo convention is documented in [`docs/specs/agent-state.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/agent-state.md); upgrading from an older hook generation is covered in the [install & access guide](docs/site/install.md#upgrade).
+Which native event each CLI reports — verified versions, event mappings, honest gaps — is gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) table; what the hooks write is in the [agent hook integrations guide](docs/site/agent-hooks.md); the cross-repo convention is documented in [`docs/specs/agent-state.md`](https://github.com/shllai/hexokit/blob/main/docs/specs/agent-state.md); upgrading from an older hook generation is covered in the [install & access guide](docs/site/install.md#upgrade).
 
 ## The operator — one agent to run the server
 
@@ -238,7 +238,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `xk tab` | Drive a tab's UI state — layout, web tabs, code root, sidebar signals (`color`/`mark`/`note`/`flair`/`owner`) — from the shell. |
 | `xk board` | List and manage pinned boards across workspaces (`show`/`pin`/`unpin`/`reorder`). Pin and reorder reserve `conductors` and `operators`. Needs the daemon running. |
 | `xk role` | Mark or unmark the current window as the server's operator. |
-| `xk update` | Upgrade via Homebrew and restart the daemon. |
+| `xk update` | Upgrade via `shll update hexokit` and restart the daemon. |
 | `xk desktop` | Install/update the desktop app on macOS and Linux (`install`, `update`, `status`, `uninstall`). |
 | `xk remote` | Use SSH-only machines as HexoKit hosts (`add`, `connect`, `list`, `status`, `disconnect`, `remove`). |
 | `xk completion` | Generate shell completion scripts (or use `xk shell-init` for eval-safe output). |
