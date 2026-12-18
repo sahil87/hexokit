@@ -18,6 +18,9 @@ import { onShellPowerChanged } from "./shell";
 
 /** A live pane stream on the mux. Returned by openStream. */
 export type RelayStream = {
+  /** True when the latest `opened` control frame reported `mux: true`
+   *  (tmux binary stream-mux active, supporting in-place cross-session switch). */
+  readonly mux: boolean;
   /** Send a keystroke / input payload as a binary data frame for this stream. */
   send: (data: string | ArrayBufferView | ArrayBuffer) => void;
   /** Send a resize control op for this stream. */
@@ -29,6 +32,9 @@ export type RelayStream = {
    *  NOW — not the stale open-time one (which would make the server
    *  SelectWindowInSession the old window and yank the pane back). */
   setWindowId: (windowId: string) => void;
+  /** Retarget a live stream in place via the `/ws/terminals` `switch` control
+   *  op (updating stored reconnect opts even when suspended). */
+  switchWindow: (opts: SwitchStreamOpts) => void;
   /** Close this stream (sends a close control op) and detach its callbacks. */
   close: () => void;
   /** Register the inbound-data callback (binary payloads for this stream). */
@@ -59,9 +65,20 @@ export type OpenStreamOpts = {
   isolate?: boolean;
 };
 
+export type SwitchStreamOpts = {
+  windowId: string;
+  cols: number;
+  rows: number;
+  isolate?: boolean;
+  noSelect?: boolean;
+};
+
 type StreamState = {
   id: number;
   opts: OpenStreamOpts;
+  // True once the server's `opened` control frame reports `mux: true`
+  // (binary stream-mux active). Reset on socket drop and suspension.
+  mux: boolean;
   // Hidden-page suspension (change 260903-xj0w): a suspended stream has been
   // closed server-side (attach client + PTY torn down) but stays in the mux
   // map with its current opts so the `visible` transition — and ONLY that
@@ -131,11 +148,19 @@ export const SERVER_LIVENESS_TIMEOUT_MS = 90000;
 // fire). Only /ws/terminals holds attach clients — /ws/state is untouched.
 export const HIDDEN_RELEASE_GRACE_MS = 60000;
 
+function hasLegacyRelayParam(): boolean {
+  const search = typeof window !== "undefined" ? window.location?.search : undefined;
+  if (typeof search !== "string" || !search) return false;
+  return new URLSearchParams(search).get("relay") === "legacy";
+}
+
 /** Build the `/ws/terminals` URL from the current origin (ws/wss per protocol),
- *  mirroring state-socket.ts's stateSocketURL(). */
-function terminalsSocketURL(): string {
+ *  mirroring state-socket.ts's stateSocketURL(). Forwards `?relay=legacy` when
+ *  requested for dev/benchmark A/B comparison. */
+function terminalsSocketURL(forceLegacy: boolean): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/ws/terminals`;
+  const query = forceLegacy ? "?relay=legacy" : "";
+  return `${proto}//${window.location.host}/ws/terminals${query}`;
 }
 
 /** RelayMux owns one WebSocket to `/ws/terminals`. Each openStream allocates a
@@ -153,6 +178,10 @@ export class RelayMux {
   private backoff = RECONNECT_BASE_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  // Latched once `?relay=legacy` is observed on this instance so in-app
+  // navigation (which clears `search: {}`) cannot silently flip a legacy A/B
+  // tab back to stream-mux on a later WebSocket reconnect.
+  private relayLegacy = false;
   // Liveness (260723-rma2), mirroring state-socket.ts: `outstandingPingSince`
   // is set when a ping goes out with no prior ping outstanding and cleared by
   // ANY inbound frame; outstanding ≥ LIVENESS_TIMEOUT_MS ⇒ forceClose() into
@@ -220,6 +249,7 @@ export class RelayMux {
     const state: StreamState = {
       id,
       opts,
+      mux: false,
       suspended: this.systemSuspended,
       closeEchoPending: false,
       hasOpened: false,
@@ -248,7 +278,11 @@ export class RelayMux {
       }
     }
 
+    const streams = this.streams;
     return {
+      get mux(): boolean {
+        return streams.get(id)?.mux ?? false;
+      },
       send: (data) => this.sendData(id, data),
       resize: (cols, rows) => {
         const s = this.streams.get(id);
@@ -266,6 +300,7 @@ export class RelayMux {
           s.opts = { ...s.opts, windowId };
         }
       },
+      switchWindow: (switchOpts) => this.switchStream(id, switchOpts),
       close: () => this.closeStream(id),
       onData: (cb) => {
         const s = this.streams.get(id);
@@ -316,7 +351,10 @@ export class RelayMux {
     ) {
       return;
     }
-    const ws = new WebSocket(terminalsSocketURL());
+    if (hasLegacyRelayParam()) {
+      this.relayLegacy = true;
+    }
+    const ws = new WebSocket(terminalsSocketURL(this.relayLegacy));
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
@@ -346,6 +384,9 @@ export class RelayMux {
     };
 
     ws.onclose = () => {
+      for (const s of this.streams.values()) {
+        s.mux = false;
+      }
       this.stopHeartbeat();
       this.scheduleReconnect();
     };
@@ -417,6 +458,7 @@ export class RelayMux {
     for (const s of this.streams.values()) {
       if (s.suspended) continue;
       s.suspended = true;
+      s.mux = false;
       // The echo shield arms only when the close op actually goes out — a
       // close dropped on a non-OPEN socket produces no echo (the server-side
       // stream dies with the socket), and a stale pending mark would wrongly
@@ -618,6 +660,29 @@ export class RelayMux {
     });
   }
 
+  private switchStream(id: number, opts: SwitchStreamOpts): void {
+    const s = this.streams.get(id);
+    if (!s) return;
+    s.opts = {
+      ...s.opts,
+      windowId: opts.windowId,
+      cols: opts.cols,
+      rows: opts.rows,
+      ...(opts.isolate !== undefined ? { isolate: opts.isolate } : {}),
+    };
+    if (s.suspended) return;
+    this.sendControl({
+      op: "switch",
+      id: s.id,
+      server: s.opts.server,
+      windowId: s.opts.windowId,
+      cols: s.opts.cols,
+      rows: s.opts.rows,
+      ...(s.opts.isolate ? { isolate: true } : {}),
+      ...(opts.noSelect ? { noSelect: true } : {}),
+    });
+  }
+
   private closeStream(id: number): void {
     const s = this.streams.get(id);
     if (!s) return;
@@ -657,7 +722,7 @@ export class RelayMux {
   }
 
   private handleControl(raw: string): void {
-    let msg: { op?: string; id?: number; code?: number; reason?: string };
+    let msg: { op?: string; id?: number; mux?: boolean; code?: number; reason?: string };
     try {
       msg = JSON.parse(raw);
     } catch {
@@ -677,6 +742,7 @@ export class RelayMux {
         // the echo was lost with a dead socket — retire it so it cannot
         // swallow a later genuine PTY-EOF 1000.
         s.closeEchoPending = false;
+        s.mux = msg.mux === true;
         s.onOpened?.();
         break;
       case "closed": {
