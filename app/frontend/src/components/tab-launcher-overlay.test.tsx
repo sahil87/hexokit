@@ -508,18 +508,38 @@ describe("TabLauncherOverlay", () => {
     });
 
     expect(fetchWtTargets).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
-    expect(screen.getByTestId("launcher-option-agent-wt")).toHaveTextContent("origin/main ↻");
-    expect(screen.getByTestId("launcher-option-fork-wt")).toHaveTextContent("Off HEAD (arctic-treefrog)");
+    const pill = screen.getByTestId("launcher-wt-pill");
+    expect(pill).toHaveTextContent("HEAD (arctic-treefrog)");
+    expect(pill).toHaveAttribute("title", "HEAD (arctic-treefrog) — Worktree target options (W)");
+    expect(screen.getByTestId("launcher-option-term-wt")).toHaveTextContent("HEAD (arctic-treefrog)");
+    expect(screen.getByTestId("launcher-option-agent-wt")).toHaveTextContent("HEAD (arctic-treefrog)");
+    expect(screen.getByTestId("launcher-option-fork-wt")).toHaveTextContent("HEAD (arctic-treefrog)");
+    // Footer omits F fetch while on HEAD, and pressing F is a no-op on HEAD.
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("F fetch");
+    act(() => {
+      fireEvent.keyDown(window, { key: "f" });
+    });
+    expect(pill).toHaveTextContent("HEAD (arctic-treefrog)");
+    expect(pill).not.toHaveTextContent("↻");
 
-    // F toggles fetch and switches to explicit override.
+    // Picking origin/main in W enables origin/main ↻ and exposes F fetch toggle.
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-item-base-origin/main"));
+    });
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
+    expect(screen.getByRole("dialog")).toHaveTextContent("F fetch");
+
+    // F toggles fetch off on non-HEAD base ref.
     act(() => {
       fireEvent.keyDown(window, { key: "f" });
     });
     expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main");
     expect(screen.getByTestId("launcher-wt-pill")).not.toHaveTextContent("↻");
 
-    // Launching 5 sends explicit worktreeBase without fetch; launching 6 also gets explicit base.
+    // Launching 5 sends explicit worktreeBase without fetch.
     act(() => {
       fireEvent.keyDown(window, { key: "5" });
     });
@@ -627,7 +647,7 @@ describe("TabLauncherOverlay", () => {
     act(() => {
       fireEvent.click(screen.getByTestId("launcher-wt-reset-auto"));
     });
-    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("HEAD (main)");
 
     // Pick Checkout existing WT again and launch key 5 -> checkout + cwd.
     act(() => {
@@ -657,7 +677,7 @@ describe("TabLauncherOverlay", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("off HEAD");
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("HEAD");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -775,7 +795,14 @@ describe("TabLauncherOverlay", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    // Auto has fetch: true from origin/main.
+    // Auto starts on HEAD (main); pick origin/main first so fetch is true before Temp resets it.
+    expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("HEAD (main)");
+    act(() => {
+      fireEvent.keyDown(window, { key: "w" });
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("launcher-wt-item-base-origin/main"));
+    });
     expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
 
     // Pick local Temp ref (HEAD~1) -> fetch must reset to false and omit worktreeFetch on launch.

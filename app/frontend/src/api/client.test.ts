@@ -1402,6 +1402,7 @@ describe("POST verb migration + /options contract", () => {
       }),
     );
     await spawnRiff("s", "a", {
+      windowId: "@4",
       worktreeBase: "origin/main",
       worktreeFetch: true,
       worktreeBranch: "feat/x",
@@ -1413,6 +1414,7 @@ describe("POST verb migration + /options contract", () => {
     });
     expect(bodies[0]).toEqual({
       session: "a",
+      windowId: "@4",
       worktreeBase: "origin/main",
       worktreeFetch: true,
       worktreeBranch: "feat/x",

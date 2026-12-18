@@ -113,17 +113,19 @@ test.beforeEach(async ({ page }) => {
 
 test.describe("tab launcher W1 worktree options", () => {
   /**
-   * Proves: Under Smart Auto (1b), fresh worktrees (`4`/`5`) default to
-   * `origin/main` with `--fetch`, while `fork-wt` (`6`) stays pinned to source
-   * `HEAD` unless explicitly overridden.
+   * Proves: Under Auto, all Column-2 worktree launches (`4`/`5`/`6`) default
+   * uniformly to current checkout `HEAD` (`HEAD (arctic-treefrog)`), sending
+   * `windowId` and omitting `worktreeBase`/`worktreeFetch`, while `origin/main`
+   * stays one pick away inside `W`.
    *
    * Steps:
    * 1. Mock git targets inside feature worktree `arctic-treefrog` with `defaultBase: "origin/main"`.
-   * 2. Open `Tab: New Tab Launcher`; verify pill shows `origin/main ↻`, card `5` shows `origin/main ↻`, and card `6` shows `Off HEAD (arctic-treefrog)`.
-   * 3. Press `5` → verify `POST /api/riff` sends `worktreeBase: "origin/main"` and `worktreeFetch: true`.
-   * 4. Reopen launcher and press `6` → verify `POST /api/windows/@1/fork` uses `where=worktree` with no explicit `worktreeBase` override.
+   * 2. Open `Tab: New Tab Launcher`; verify pill, card `4`, card `5`, and card `6` all show `HEAD (arctic-treefrog)` and pill `title` carries the full untruncated label.
+   * 3. Press `5` → verify `POST /api/riff` sends `session: "dev"` and `windowId: "@1"` with no `worktreeBase` or `worktreeFetch`.
+   * 4. Reopen launcher, open `W`, pick `origin/main`, verify pill switches to `origin/main ↻`, and press `5` → verify `POST /api/riff` sends `worktreeBase: "origin/main"` and `worktreeFetch: true`.
+   * 5. Reopen launcher and press `6` → verify `POST /api/windows/@1/fork` uses `where=worktree` with no explicit `worktreeBase` override.
    */
-  test("Smart Auto splits fresh worktrees onto origin/main ↻ while keeping fork-wt on source HEAD", async ({
+  test("Auto defaults all worktrees to current checkout HEAD (<branch>) and lets W override to origin/main ↻", async ({
     page,
   }) => {
     const { riffBodies, forkUrls } = await setupWtLauncherMocks(page, true);
@@ -131,20 +133,35 @@ test.describe("tab launcher W1 worktree options", () => {
     await expect(page.getByText("arctic-treefrog").first()).toBeVisible();
 
     await openTabLauncherFromPalette(page);
-    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
-    await expect(page.getByTestId("launcher-option-agent-wt")).toContainText("origin/main ↻");
-    await expect(page.getByTestId("launcher-option-fork-wt")).toContainText("Off HEAD (arctic-treefrog)");
+    const pill = page.getByTestId("launcher-wt-pill");
+    await expect(pill).toContainText("HEAD (arctic-treefrog)");
+    await expect(pill).toHaveAttribute("title", "HEAD (arctic-treefrog) — Worktree target options (W)");
+    await expect(page.getByTestId("launcher-option-term-wt")).toContainText("HEAD (arctic-treefrog)");
+    await expect(page.getByTestId("launcher-option-agent-wt")).toContainText("HEAD (arctic-treefrog)");
+    await expect(page.getByTestId("launcher-option-fork-wt")).toContainText("HEAD (arctic-treefrog)");
 
     await page.keyboard.press("5");
     await expect.poll(() => riffBodies.length).toBe(1);
-    expect(riffBodies[0]).toMatchObject({
+    expect(riffBodies[0]).toEqual({
       session: "dev",
+      windowId: "@1",
+    });
+
+    await openTabLauncherFromPalette(page);
+    await page.keyboard.press("w");
+    await page.getByTestId("launcher-wt-item-base-origin/main").click();
+    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
+    await page.keyboard.press("5");
+    await expect.poll(() => riffBodies.length).toBe(2);
+    expect(riffBodies[1]).toMatchObject({
+      session: "dev",
+      windowId: "@1",
       worktreeBase: "origin/main",
       worktreeFetch: true,
     });
 
     await openTabLauncherFromPalette(page);
-    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
+    await expect(page.getByTestId("launcher-wt-pill")).toContainText("HEAD (arctic-treefrog)");
     await page.keyboard.press("6");
     await expect.poll(() => forkUrls.length).toBe(1);
     expect(forkUrls[0]).toContain("where=worktree");
@@ -154,13 +171,13 @@ test.describe("tab launcher W1 worktree options", () => {
   /**
    * Proves: Pressing `W` opens the 4-tab searchable popover, typing `#<digits>`
    * auto-switches to `PR #`, fork PRs render disabled, `Reset Auto` restores
-   * the default, and `Esc` closes the popover before dismissing the launcher.
+   * `HEAD (<branch>)`, and `Esc` closes the popover before dismissing the launcher.
    *
    * Steps:
    * 1. Open launcher; press `W` → verify `launcher-wt-popover` opens with search focused and all 4 tabs visible.
    * 2. Switch to `PR #` tab → verify fork PR `#1398` is disabled with `fork (use checkout)`.
    * 3. Switch back to `New off base`, type `#1500` in search → verify auto-switch to `PR #`, press `Enter` → pill shows `PR #1500`.
-   * 4. Reopen `W`, click `Reset Auto` → pill restores `origin/main ↻`; reopen `W`, press `Esc` once → popover closes while launcher stays open; press `Esc` again → launcher closes.
+   * 4. Reopen `W`, click `Reset Auto` → pill restores `HEAD (arctic-treefrog)`; reopen `W`, press `Esc` once → popover closes while launcher stays open; press `Esc` again → launcher closes.
    */
   test("4-tab W popover supports #N auto-switch, fork-PR guard, Reset Auto, and two-step Esc", async ({
     page,
@@ -170,7 +187,7 @@ test.describe("tab launcher W1 worktree options", () => {
     await expect(page.getByText("arctic-treefrog").first()).toBeVisible();
 
     await openTabLauncherFromPalette(page);
-    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
+    await expect(page.getByTestId("launcher-wt-pill")).toContainText("HEAD (arctic-treefrog)");
 
     await page.keyboard.press("w");
     await expect(page.getByTestId("launcher-wt-popover")).toBeVisible();
@@ -194,7 +211,7 @@ test.describe("tab launcher W1 worktree options", () => {
     await page.keyboard.press("w");
     await expect(page.getByTestId("launcher-wt-reset-auto")).toBeVisible();
     await page.getByTestId("launcher-wt-reset-auto").click();
-    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
+    await expect(page.getByTestId("launcher-wt-pill")).toContainText("HEAD (arctic-treefrog)");
 
     await page.keyboard.press("w");
     await expect(page.getByTestId("launcher-wt-popover")).toBeVisible();
@@ -248,6 +265,7 @@ test.describe("tab launcher W1 worktree options", () => {
     await expect.poll(() => riffBodies.length).toBe(1);
     expect(riffBodies[0]).toEqual({
       session: "dev",
+      windowId: "@1",
       where: "checkout",
       cwd: "/home/user/repo.worktrees/calm-badger",
     });

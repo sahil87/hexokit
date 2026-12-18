@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-18T17:50:18Z"}
+{"args":"Default new worktrees in TabLauncherOverlay to current checkout HEAD (HEAD (\u003cbranch\u003e) in W pill) and resolve HEAD to commit SHA in POST /api/riff","cmd":"fab-proceed","event":"command","ts":"2026-12-18T17:50:18Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-18T17:52:52Z"}
+{"action":"exit","duration_s":163,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-18T17:53:01Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-18T17:53:53Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-18T17:55:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-18T17:55:22Z"}
+{"action":"exit","driver":"fab-fff","duration_s":814,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-18T18:08:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-18T18:08:56Z"}

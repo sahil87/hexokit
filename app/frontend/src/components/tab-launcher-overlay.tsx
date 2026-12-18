@@ -31,6 +31,7 @@ import {
   buildWtLaunchPayload,
   computeSplitPreview,
   disabledReasonForOption,
+  formatHeadLabel,
   formatPresetSession,
   initialMatrixSelection,
   initialWtState,
@@ -487,10 +488,7 @@ export function TabLauncherOverlay({
       const presetName = selectedPresetNameRef.current ?? undefined;
       const isCol2 = opt.col === 1;
       const curWtState = wtStateRef.current;
-      const curWtTargets = wtTargetsRef.current;
-      const wtPayload = isCol2
-        ? buildWtLaunchPayload(curWtState, curWtTargets, opt.id === "fork-wt")
-        : undefined;
+      const wtPayload = isCol2 ? buildWtLaunchPayload(curWtState) : undefined;
       const hasWtPayload =
         wtPayload !== undefined &&
         (wtPayload.where === "checkout" || Object.keys(wtPayload.opts).length > 0);
@@ -719,11 +717,7 @@ export function TabLauncherOverlay({
 
     if (wtPopTab === "base") {
       const items: WtPopItem[] = [];
-      const headLabel = gitData?.head
-        ? gitData.head.detached
-          ? `HEAD (${gitData.head.sha || "detached"})`
-          : `HEAD (${gitData.head.branch || gitData.head.sha || "HEAD"})`
-        : "HEAD";
+      const headLabel = formatHeadLabel(gitData);
       const abBits = gitData?.head
         ? [
             gitData.head.ahead > 0 ? `↑${gitData.head.ahead}` : "",
@@ -1169,7 +1163,11 @@ export function TabLauncherOverlay({
           setWtPopOpen(true);
           return;
         }
-        if ((e.key === "f" || e.key === "F") && wtStateRef.current.mode === "base") {
+        if (
+          (e.key === "f" || e.key === "F") &&
+          wtStateRef.current.mode === "base" &&
+          (wtStateRef.current.baseRef || "HEAD") !== "HEAD"
+        ) {
           e.preventDefault();
           e.stopPropagation();
           setWtState((prev) => ({
@@ -2075,7 +2073,9 @@ export function TabLauncherOverlay({
 
                 <div className="flex items-center justify-between gap-2 border-t border-border bg-bg-card px-2.5 py-1.5 text-[9.5px] text-text-secondary">
                   <span className="min-w-0 truncate">
-                    {wtState.explicit ? `Override: ${wtPillLabel(wtState)}` : `Auto: ${wtPillLabel(wtState)}`}
+                    {wtState.explicit
+                      ? `Override: ${wtPillLabel(wtState, wtTargets)}`
+                      : `Auto: ${wtPillLabel(wtState, wtTargets)}`}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {wtState.explicit && (
@@ -2109,37 +2109,40 @@ export function TabLauncherOverlay({
                     <span className="truncate">
                       {col === 1 && inGitRepo ? wtColumn2Header(wtState) : TAB_LAUNCHER_COLUMNS[col]}
                     </span>
-                    {col === 1 && inGitRepo && (
-                      <button
-                        type="button"
-                        data-testid="launcher-wt-pill"
-                        aria-expanded={wtPopOpen}
-                        title="Worktree target options (W)"
-                        onClick={() => {
-                          if (wtPopOpen) {
-                            closeWtPopover();
-                          } else {
-                            setPopoverOpen(false);
-                            setSearch("");
-                            setPopIndex(0);
-                            wtPopNavigatedRef.current = false;
-                            setWtPopTab(wtState.mode);
-                            setWtPopIndex(0);
-                            setWtPopOpen(true);
-                          }
-                        }}
-                        className={`inline-flex max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] normal-case tracking-normal transition-colors ${wtPillClasses(
-                          wtState,
-                          wtPopOpen,
-                        )}`}
-                      >
-                        <span aria-hidden="true">⎇</span>
-                        <span className="truncate">{wtPillLabel(wtState)}</span>
-                        <kbd className="rounded border border-border bg-bg-card px-1 text-[9px] text-text-secondary">
-                          W
-                        </kbd>
-                      </button>
-                    )}
+                    {col === 1 && inGitRepo && (() => {
+                      const pillLabel = wtPillLabel(wtState, wtTargets);
+                      return (
+                        <button
+                          type="button"
+                          data-testid="launcher-wt-pill"
+                          aria-expanded={wtPopOpen}
+                          title={`${pillLabel} — Worktree target options (W)`}
+                          onClick={() => {
+                            if (wtPopOpen) {
+                              closeWtPopover();
+                            } else {
+                              setPopoverOpen(false);
+                              setSearch("");
+                              setPopIndex(0);
+                              wtPopNavigatedRef.current = false;
+                              setWtPopTab(wtState.mode);
+                              setWtPopIndex(0);
+                              setWtPopOpen(true);
+                            }
+                          }}
+                          className={`inline-flex max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] normal-case tracking-normal transition-colors ${wtPillClasses(
+                            wtState,
+                            wtPopOpen,
+                          )}`}
+                        >
+                          <span aria-hidden="true">⎇</span>
+                          <span className="truncate">{pillLabel}</span>
+                          <kbd className="rounded border border-border bg-bg-card px-1 text-[9px] text-text-secondary">
+                            W
+                          </kbd>
+                        </button>
+                      );
+                    })()}
                   </div>
                   {([0, 1, 2] as const).map((row) => {
                     const opt = optionAt(col, row)!;
@@ -2210,7 +2213,11 @@ export function TabLauncherOverlay({
               <span>
                 {[
                   hasPresets ? "[/] preset · P" : null,
-                  inGitRepo ? "W wt · F fetch" : null,
+                  inGitRepo
+                    ? wtState.mode === "base" && (wtState.baseRef || "HEAD") !== "HEAD"
+                      ? "W wt · F fetch"
+                      : "W wt"
+                    : null,
                   "Tab tab/split · Esc dismiss",
                 ]
                   .filter(Boolean)

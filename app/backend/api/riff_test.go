@@ -93,6 +93,7 @@ func postRiff(t *testing.T, ops *mockTmuxOps, engine RiffEngine, body string) *h
 // {server, session, window, windowId} and feeds the engine the derived repo root.
 func TestRiffSpawnSuccess(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{
 		Server:     "work",
@@ -137,6 +138,7 @@ func TestRiffSpawnSuccess(t *testing.T) {
 // at the handler, so the engine always sees an explicit mode (mockup-v2 R5).
 func TestRiffSpawnDefaultsWhereWorktree(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
 	rec := postRiff(t, ops, engine, `{"session":"s"}`)
@@ -172,6 +174,7 @@ func TestRiffSpawnCheckoutRoleForwarded(t *testing.T) {
 // TestRiffSpawnWorktreeNameForwarded: a worktree-mode name reaches the engine.
 func TestRiffSpawnWorktreeNameForwarded(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-my-agent", WindowID: "@4"}}
 	rec := postRiff(t, ops, engine, `{"session":"s","where":"worktree","worktreeName":"my-agent"}`)
@@ -188,6 +191,7 @@ func TestRiffSpawnWorktreeNameForwarded(t *testing.T) {
 // resolves an unknown role as a worker) and reaches the engine verbatim.
 func TestRiffSpawnRoleAnyRepo(t *testing.T) {
 	repo := gitRepoDir(t) // git repo, no fab config
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@2"}}
 	rec := postRiff(t, ops, engine, `{"session":"s","role":"not-registered_1"}`)
@@ -205,6 +209,7 @@ func TestRiffSpawnRoleAnyRepo(t *testing.T) {
 // The fab-era tier field is gone: it no longer reaches the engine as a role.
 func TestRiffSpawnIgnoresTheRetiredTierField(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@2"}}
 	rec := postRiff(t, ops, engine, `{"session":"s","tier":"doing"}`)
@@ -257,6 +262,7 @@ func TestRiffSpawnNewFieldValidation(t *testing.T) {
 // mangle it).
 func TestRiffSpawnTaskWithSingleQuote(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
 
@@ -309,6 +315,7 @@ func TestRiffSpawnNonRepoCwd(t *testing.T) {
 // guard for the deriveRepoRoot pane-cwd override bug.
 func TestRiffSpawnEmptyPaneCwdFallsBackToWorktreePath(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	windows := []tmux.WindowInfo{
 		{
 			Index:          0,
@@ -361,6 +368,7 @@ func TestRiffSpawnSessionReadError(t *testing.T) {
 // for an unknown riff preset; the handler maps it to 400.
 func TestRiffSpawnUnknownPreset(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{err: riff.ValidationErr("run-kit riff: unknown riff preset %q (defined: %s)", "nope", "blank, discuss, incognito")}
 	rec := postRiff(t, ops, engine, `{"riff_preset":"nope","session":"mysess"}`)
@@ -386,6 +394,7 @@ func TestRiffSpawnRiffPresetBodyField(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := gitRepoDir(t)
+			stubForkHead(t, testForkHead, nil)
 			ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 			engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "mysess", WindowName: "riff-x", WindowID: "@7"}}
 			rec := postRiff(t, ops, engine, tc.body)
@@ -419,6 +428,7 @@ func TestRiffSpawnPresetDisagreement(t *testing.T) {
 // TestRiffSpawnSubprocessError: a subprocess-class engine failure maps to 500.
 func TestRiffSpawnSubprocessError(t *testing.T) {
 	repo := gitRepoDir(t)
+	stubForkHead(t, testForkHead, nil)
 	ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 	engine := &mockRiffEngine{err: riff.SubprocessErr("run-kit riff: wt create failed")}
 	rec := postRiff(t, ops, engine, `{"session":"mysess"}`)
@@ -602,6 +612,7 @@ func TestRiffPresetsNonRepoCwd(t *testing.T) {
 func TestRiffSpawnAgentPreset(t *testing.T) {
 	t.Run("valid pick reaches the engine, membership read in the repo root", func(t *testing.T) {
 		repo := gitRepoDir(t)
+		stubForkHead(t, testForkHead, nil)
 		dirs := stubAgentPresets(t, testAgentPresets, nil)
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
@@ -619,6 +630,7 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 
 	t.Run("none is accepted", func(t *testing.T) {
 		repo := gitRepoDir(t)
+		stubForkHead(t, testForkHead, nil)
 		stubAgentPresets(t, testAgentPresets, nil)
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
@@ -629,6 +641,7 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 
 	t.Run("absent pick sends nothing and never consults fab", func(t *testing.T) {
 		repo := gitRepoDir(t)
+		stubForkHead(t, testForkHead, nil)
 		dirs := stubAgentPresets(t, testAgentPresets, nil)
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
@@ -642,6 +655,7 @@ func TestRiffSpawnAgentPreset(t *testing.T) {
 
 	t.Run("gig unable to list: the pick is accepted unchecked and the engine runs", func(t *testing.T) {
 		repo := gitRepoDir(t)
+		stubForkHead(t, testForkHead, nil)
 		stubAgentPresets(t, nil, errors.New("gig preset ls failed"))
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-x", WindowID: "@1"}}
@@ -771,6 +785,7 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 func TestRiffSpawnShellKindAndDetached(t *testing.T) {
 	t.Run("shell kind + detached forwarded", func(t *testing.T) {
 		repo := gitRepoDir(t)
+		stubForkHead(t, testForkHead, nil)
 		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
 		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-wt", WindowID: "@9"}}
 		rec := postRiff(t, ops, engine, `{"session":"s","where":"worktree","kind":"shell","detached":true}`)
@@ -936,6 +951,172 @@ func TestHandleRiffSpawn_WorktreeOptionsAndValidation(t *testing.T) {
 		rec = postRiff(t, ops, e2, string(bodyBad))
 		if rec.Code != http.StatusBadRequest || e2.called {
 			t.Errorf("non-wt cwd: code=%d called=%v body=%s", rec.Code, e2.called, rec.Body.String())
+		}
+	})
+}
+
+func TestHandleRiffSpawn_HeadCommitResolution(t *testing.T) {
+	t.Run("default worktree and explicit HEAD pin resolved commit SHA", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		gotDir := stubForkHead(t, testForkHead, nil)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+
+		e1 := &mockRiffEngine{result: riff.Result{WindowID: "@1"}}
+		rec := postRiff(t, ops, e1, `{"session":"s","where":"worktree"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("default worktree: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if *gotDir != repo || e1.gotOpts.WorktreeBase != testForkHead {
+			t.Errorf("default worktree: gotDir=%q WorktreeBase=%q, want dir=%q sha=%q", *gotDir, e1.gotOpts.WorktreeBase, repo, testForkHead)
+		}
+
+		*gotDir = ""
+		e2 := &mockRiffEngine{result: riff.Result{WindowID: "@2"}}
+		rec = postRiff(t, ops, e2, `{"session":"s","where":"worktree","worktreeBase":"HEAD","worktreeBranch":"feat/from-head","worktreeNoInit":true}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("explicit HEAD: status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if *gotDir != repo || e2.gotOpts.WorktreeBase != testForkHead || e2.gotOpts.WorktreeBranch != "feat/from-head" || !e2.gotOpts.WorktreeNoInit {
+			t.Errorf("explicit HEAD: gotDir=%q opts=%+v, want dir=%q sha=%q", *gotDir, e2.gotOpts, repo, testForkHead)
+		}
+	})
+
+	t.Run("linked git worktree resolves its own HEAD SHA rather than main repo HEAD", func(t *testing.T) {
+		if _, err := exec.LookPath("git"); err != nil {
+			t.Skip("git not installed")
+		}
+		baseDir := t.TempDir()
+		mainRepo := filepath.Join(baseDir, "proj")
+		if err := os.MkdirAll(mainRepo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, mainRepo, "init", "-b", "main")
+		runGit(t, mainRepo, "commit", "--allow-empty", "-m", "main commit")
+		mainSHAOut, err := exec.Command("git", "-C", mainRepo, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		mainSHA := strings.TrimSpace(string(mainSHAOut))
+
+		wtPath := filepath.Join(baseDir, "arctic-treefrog")
+		runGit(t, mainRepo, "worktree", "add", "-b", "arctic-treefrog", wtPath)
+		runGit(t, wtPath, "commit", "--allow-empty", "-m", "worktree commit")
+		wtSHAOut, err := exec.Command("git", "-C", wtPath, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wtSHA := strings.TrimSpace(string(wtSHAOut))
+		if wtSHA == mainSHA {
+			t.Fatalf("expected distinct SHAs for main (%s) and linked worktree (%s)", mainSHA, wtSHA)
+		}
+
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(wtPath)}
+		engine := &mockRiffEngine{result: riff.Result{WindowID: "@9"}}
+		rec := postRiff(t, ops, engine, `{"session":"s","where":"worktree"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.gotOpts.WorktreeBase != wtSHA {
+			t.Errorf("WorktreeBase = %q, want linked worktree SHA %q (main SHA is %q)", engine.gotOpts.WorktreeBase, wtSHA, mainSHA)
+		}
+	})
+
+	t.Run("resolveHeadCommit failure returns 500 without spawning", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		stubForkHead(t, "", errors.New("rev-parse HEAD failed"))
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{}
+
+		rec := postRiff(t, ops, engine, `{"session":"s","where":"worktree"}`)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called after resolveHeadCommit failed")
+		}
+	})
+
+	t.Run("explicit start points and checkout mode skip resolveHeadCommit", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		gotDir := stubForkHead(t, "", errors.New("must not be called"))
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+
+		for _, body := range []string{
+			`{"session":"s","where":"checkout"}`,
+			`{"session":"s","where":"worktree","worktreeBase":"origin/main","worktreeFetch":true}`,
+			`{"session":"s","where":"worktree","checkoutBranch":"feat/existing"}`,
+			`{"session":"s","where":"worktree","worktreePr":"1421"}`,
+			`{"session":"s","where":"worktree","worktreeTemp":"v3.26.0"}`,
+		} {
+			*gotDir = ""
+			engine := &mockRiffEngine{result: riff.Result{WindowID: "@3"}}
+			rec := postRiff(t, ops, engine, body)
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s: status = %d, want 200; body=%s", body, rec.Code, rec.Body.String())
+			}
+			if *gotDir != "" {
+				t.Errorf("%s: resolveHeadCommit was called with %q, want skipped", body, *gotDir)
+			}
+		}
+	})
+}
+
+func TestHandleRiffSpawn_WindowIDTargeting(t *testing.T) {
+	t.Run("windowId selects target window repoRoot over active window", func(t *testing.T) {
+		repoActive := gitRepoDir(t)
+		repoTarget := gitRepoDir(t)
+		gotDir := stubForkHead(t, testForkHead, nil)
+		ops := &mockTmuxOps{
+			listWindowsResult: []tmux.WindowInfo{
+				{
+					Index:          0,
+					WindowID:       "@1",
+					Name:           "active",
+					WorktreePath:   repoActive,
+					IsActiveWindow: true,
+					Panes:          []tmux.PaneInfo{{PaneID: "%1", PaneIndex: 0, Cwd: repoActive, IsActive: true}},
+				},
+				{
+					Index:          1,
+					WindowID:       "@2",
+					Name:           "focused-split",
+					WorktreePath:   repoTarget,
+					IsActiveWindow: false,
+					Panes:          []tmux.PaneInfo{{PaneID: "%2", PaneIndex: 0, Cwd: repoTarget, IsActive: true}},
+				},
+			},
+		}
+		engine := &mockRiffEngine{result: riff.Result{WindowID: "@5"}}
+
+		rec := postRiff(t, ops, engine, `{"session":"s","windowId":"@2","where":"worktree"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.gotOpts.RepoRoot != repoTarget || *gotDir != repoTarget {
+			t.Errorf("RepoRoot=%q headDir=%q, want @2 repo %q", engine.gotOpts.RepoRoot, *gotDir, repoTarget)
+		}
+
+		// Unknown windowId falls back to IsActiveWindow.
+		*gotDir = ""
+		e2 := &mockRiffEngine{result: riff.Result{WindowID: "@6"}}
+		rec = postRiff(t, ops, e2, `{"session":"s","windowId":"@99","where":"worktree"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("fallback status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if e2.gotOpts.RepoRoot != repoActive || *gotDir != repoActive {
+			t.Errorf("fallback RepoRoot=%q headDir=%q, want active @1 repo %q", e2.gotOpts.RepoRoot, *gotDir, repoActive)
+		}
+	})
+
+	t.Run("invalid windowId returns 400 before tmux or spawn", func(t *testing.T) {
+		ops := &mockTmuxOps{listWindowsErr: errors.New("should not call tmux")}
+		engine := &mockRiffEngine{}
+		rec := postRiff(t, ops, engine, `{"session":"s","windowId":"bad-id"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called on invalid windowId")
 		}
 	})
 }

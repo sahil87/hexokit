@@ -64,13 +64,12 @@ export type TabLauncherWtPayload =
 
 export function initialWtState(targets?: WtTargetsResponse | null): TabLauncherWtState {
   const inGit = targets?.inGitRepo === true;
-  const defaultBase = inGit ? targets.defaultBase : "";
   const firstTag = inGit ? targets.tags[0]?.name : undefined;
   return {
     explicit: false,
     mode: "base",
-    baseRef: defaultBase || "HEAD",
-    fetch: Boolean(defaultBase),
+    baseRef: "HEAD",
+    fetch: false,
     newBranch: "",
     noInit: false,
     checkoutBranch: "",
@@ -79,6 +78,16 @@ export function initialWtState(targets?: WtTargetsResponse | null): TabLauncherW
     tempRef: firstTag || "HEAD~1",
     tempInit: false,
   };
+}
+
+export function formatHeadLabel(targets?: WtTargetsResponse | null): string {
+  if (targets?.inGitRepo && targets.head) {
+    const detail = targets.head.detached
+      ? targets.head.sha
+      : targets.head.branch || targets.head.sha;
+    if (detail) return `HEAD (${detail})`;
+  }
+  return "HEAD";
 }
 
 export function sanitizeNewBranchName(raw: string): string {
@@ -101,11 +110,14 @@ export function parsePrQuery(raw: string): string | null {
   return m ? m[1] : null;
 }
 
-export function wtPillLabel(state: TabLauncherWtState): string {
+export function wtPillLabel(
+  state: TabLauncherWtState,
+  targets?: WtTargetsResponse | null,
+): string {
   switch (state.mode) {
     case "base": {
       const ref = state.baseRef || "HEAD";
-      const label = ref === "HEAD" ? "off HEAD" : ref;
+      const label = ref === "HEAD" ? formatHeadLabel(targets) : ref;
       return `${label}${state.fetch ? " ↻" : ""}`;
     }
     case "checkout":
@@ -128,23 +140,12 @@ export function wtColumn2Header(state?: TabLauncherWtState): string {
 
 export function wtSubtitlePrefix(
   state: TabLauncherWtState,
-  targets: WtTargetsResponse | null | undefined,
-  actionId: "term-wt" | "agent-wt" | "fork-wt",
+  targets?: WtTargetsResponse | null,
 ): string {
-  if (!state.explicit && actionId === "fork-wt") {
-    if (targets?.inGitRepo && targets.head) {
-      const headLabel = targets.head.detached
-        ? targets.head.sha || "detached"
-        : targets.head.branch || targets.head.sha || "HEAD";
-      return `Off HEAD (${headLabel})`;
-    }
-    return "Off HEAD";
-  }
-
   switch (state.mode) {
     case "base": {
       const ref = state.baseRef || "HEAD";
-      const base = ref === "HEAD" ? "off HEAD" : ref;
+      const base = ref === "HEAD" ? formatHeadLabel(targets) : ref;
       const fetchMark = state.fetch ? " ↻" : "";
       const br = sanitizeNewBranchName(state.newBranch);
       return br ? `${base}${fetchMark} → ${br}` : `${base}${fetchMark}`;
@@ -160,22 +161,8 @@ export function wtSubtitlePrefix(
   }
 }
 
-export function buildWtLaunchPayload(
-  state: TabLauncherWtState,
-  targets: WtTargetsResponse | null | undefined,
-  isFork: boolean,
-): TabLauncherWtPayload {
+export function buildWtLaunchPayload(state: TabLauncherWtState): TabLauncherWtPayload {
   if (!state.explicit) {
-    if (isFork) {
-      return { where: "worktree", opts: {} };
-    }
-    const defaultBase = targets?.inGitRepo ? targets.defaultBase : "";
-    if (defaultBase) {
-      return {
-        where: "worktree",
-        opts: { worktreeBase: defaultBase, worktreeFetch: true },
-      };
-    }
     return { where: "worktree", opts: {} };
   }
 
@@ -435,7 +422,7 @@ export function subtitleForOption(
     ctx.inGitRepo &&
     ctx.wtState &&
     (option.id === "term-wt" || option.id === "agent-wt" || option.id === "fork-wt")
-      ? wtSubtitlePrefix(ctx.wtState, ctx.wtTargets, option.id)
+      ? wtSubtitlePrefix(ctx.wtState, ctx.wtTargets)
       : null;
 
   if (option.id === "term-wt" && wtPrefix) {

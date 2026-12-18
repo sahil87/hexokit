@@ -1982,17 +1982,16 @@ describe("desktop operator route and role boards", () => {
       openTabLauncher?.onSelect();
     });
     await waitFor(() => {
-      expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("origin/main ↻");
+      expect(screen.getByTestId("launcher-wt-pill")).toHaveTextContent("HEAD (feat/x)");
     });
 
-    // Launch key 5 under Auto -> origin/main + fetch.
+    // Launch key 5 under Auto -> current checkout HEAD (resolved server-side via windowId).
     act(() => {
       fireEvent.keyDown(window, { key: "5" });
     });
     expect(apiSpies.spawnRiff).toHaveBeenCalledWith("srv", "alpha", {
       where: "worktree",
-      worktreeBase: "origin/main",
-      worktreeFetch: true,
+      windowId: "@0",
     });
 
     // Reopen, pick existing worktree branch in Checkout, launch key 6 -> forkWindow checkout + cwd.

@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,6 +15,30 @@ import (
 )
 
 const wtOptionGitTimeout = 3 * time.Second
+
+// headCommitTimeout bounds the `git rev-parse HEAD` that resolves a worktree's
+// start point.
+const headCommitTimeout = 5 * time.Second
+
+// headCommitRe is the full-SHA shape `git rev-parse HEAD` prints (SHA-1 or
+// SHA-256 object format).
+var headCommitRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// resolveHeadCommit resolves the commit the checkout at dir is on. Package var
+// so handler tests can stub it without a real repo.
+var resolveHeadCommit = func(parent context.Context, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, headCommitTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve HEAD of %q for the worktree: %w", dir, err)
+	}
+	sha := strings.TrimSpace(string(out))
+	if !headCommitRe.MatchString(sha) {
+		return "", fmt.Errorf("unexpected HEAD %q in %q", sha, dir)
+	}
+	return sha, nil
+}
 
 type wtSpawnParams struct {
 	WorktreeBase   string

@@ -402,17 +402,17 @@ func postForkWhere(t *testing.T, sf SessionFetcher, engine RiffEngine, windowID,
 	return rec
 }
 
-// stubForkHead replaces forkHeadCommit for one test, recording the directory it
+// stubForkHead replaces resolveHeadCommit for one test, recording the directory it
 // was asked about.
 func stubForkHead(t *testing.T, sha string, err error) *string {
 	t.Helper()
 	var gotDir string
-	orig := forkHeadCommit
-	forkHeadCommit = func(_ context.Context, dir string) (string, error) {
+	orig := resolveHeadCommit
+	resolveHeadCommit = func(_ context.Context, dir string) (string, error) {
 		gotDir = dir
 		return sha, err
 	}
-	t.Cleanup(func() { forkHeadCommit = orig })
+	t.Cleanup(func() { resolveHeadCommit = orig })
 	return &gotDir
 }
 
@@ -568,12 +568,12 @@ func TestForkHeadCommitRealRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := forkHeadCommit(context.Background(), dir)
+	got, err := resolveHeadCommit(context.Background(), dir)
 	if err != nil {
-		t.Fatalf("forkHeadCommit: %v", err)
+		t.Fatalf("resolveHeadCommit: %v", err)
 	}
 	if got != strings.TrimSpace(string(want)) {
-		t.Errorf("forkHeadCommit = %q, want %q", got, want)
+		t.Errorf("resolveHeadCommit = %q, want %q", got, want)
 	}
 }
 

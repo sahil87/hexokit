@@ -4419,6 +4419,7 @@ function AppShell() {
       const isCheckoutReuse = wtPayload?.where === "checkout";
       const wtOpts = wtPayload?.where === "worktree" ? wtPayload.opts : undefined;
       const hasWtOpts = wtOpts !== undefined && Object.keys(wtOpts).length > 0;
+      const windowIdOpt = curWin?.windowId ? { windowId: curWin.windowId } : {};
 
       if (destination === "tab") {
         switch (actionId) {
@@ -4448,8 +4449,8 @@ function AppShell() {
               server,
               targetSession,
               isCheckoutReuse
-                ? { where: "checkout", kind: "shell", cwd: wtPayload.cwd }
-                : { where: "worktree", kind: "shell", ...(wtOpts ?? {}) },
+                ? { where: "checkout", kind: "shell", cwd: wtPayload.cwd, ...windowIdOpt }
+                : { where: "worktree", kind: "shell", ...windowIdOpt, ...(wtOpts ?? {}) },
             )
               .then((res) => {
                 if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
@@ -4474,10 +4475,12 @@ function AppShell() {
                 ? {
                     where: "checkout",
                     cwd: wtPayload.cwd,
+                    ...windowIdOpt,
                     ...(agentPreset ? { agentPreset } : {}),
                   }
                 : {
                     where: "worktree",
+                    ...windowIdOpt,
                     ...(agentPreset ? { agentPreset } : {}),
                     ...(wtOpts ?? {}),
                   },
@@ -4563,8 +4566,8 @@ function AppShell() {
             server,
             targetSession,
             isCheckoutReuse
-              ? { where: "checkout", kind: "shell", detached: true, cwd: wtPayload.cwd }
-              : { where: "worktree", kind: "shell", detached: true, ...(wtOpts ?? {}) },
+              ? { where: "checkout", kind: "shell", detached: true, cwd: wtPayload.cwd, ...windowIdOpt }
+              : { where: "worktree", kind: "shell", detached: true, ...windowIdOpt, ...(wtOpts ?? {}) },
           )
             .then((res) => {
               if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
@@ -4590,11 +4593,13 @@ function AppShell() {
                   where: "checkout",
                   detached: true,
                   cwd: wtPayload.cwd,
+                  ...windowIdOpt,
                   ...(agentPreset ? { agentPreset } : {}),
                 }
               : {
                   where: "worktree",
                   detached: true,
+                  ...windowIdOpt,
                   ...(agentPreset ? { agentPreset } : {}),
                   ...(wtOpts ?? {}),
                 },

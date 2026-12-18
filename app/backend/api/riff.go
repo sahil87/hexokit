@@ -41,11 +41,12 @@ import (
 const riffRepoRootTimeout = 5 * time.Second
 
 // deriveRepoRoot resolves the git repo root for a target session by inspecting
-// its active-pane cwd: ListWindows(session) → the active window (IsActiveWindow,
-// else the first window) → that window's active pane (PaneInfo.IsActive, else
-// the first pane) → Cwd → config.FindGitRoot. It returns both the repo root and
-// the inspected cwd (so a non-repo caller can name the offending directory in
-// its 400):
+// a window's active-pane cwd: ListWindows(session) → the requested windowID
+// when supplied and present, else the active window (IsActiveWindow), else the
+// first window → that window's active pane (PaneInfo.IsActive, else the first
+// pane) → Cwd → config.FindGitRoot. It returns both the repo root and the
+// inspected cwd (so a non-repo caller can name the offending directory in its
+// 400):
 //
 //   - (root, cwd, nil)  — cwd is inside a git repo (root is a dir containing .git)
 //   - ("", cwd, nil)    — a cwd was derived but is NOT inside a git repo
@@ -53,7 +54,7 @@ const riffRepoRootTimeout = 5 * time.Second
 //     (nonexistent/empty session — the real ListWindows swallows its tmux error
 //     into an empty result, so this is the practical nonexistent-session path)
 //   - ("", "",  err)    — the tmux read itself failed (infrastructure error)
-func deriveRepoRoot(ctx context.Context, ops TmuxOps, server, session string) (string, string, error) {
+func deriveRepoRoot(ctx context.Context, ops TmuxOps, server, session, windowID string) (string, string, error) {
 	windows, err := ops.ListWindows(ctx, session, server)
 	if err != nil {
 		return "", "", err
@@ -62,12 +63,25 @@ func deriveRepoRoot(ctx context.Context, ops TmuxOps, server, session string) (s
 		return "", "", nil
 	}
 
-	// Pick the active window, else the first.
+	// Pick the requested window when supplied and found, else the active window,
+	// else the first.
 	win := windows[0]
-	for _, w := range windows {
-		if w.IsActiveWindow {
-			win = w
-			break
+	matched := false
+	if windowID != "" {
+		for _, w := range windows {
+			if w.WindowID == windowID {
+				win = w
+				matched = true
+				break
+			}
+		}
+	}
+	if !matched {
+		for _, w := range windows {
+			if w.IsActiveWindow {
+				win = w
+				break
+			}
 		}
 	}
 
@@ -132,6 +146,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		RiffPreset     string `json:"riff_preset"`
 		LegacyPreset   string `json:"preset"`
 		Session        string `json:"session"`
+		WindowID       string `json:"windowId"`
 		Where          string `json:"where"`
 		WorktreeName   string `json:"worktreeName"`
 		WorktreeBase   string `json:"worktreeBase"`
@@ -155,6 +170,12 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	if errMsg := validate.ValidateName(body.Session, "Session name"); errMsg != "" {
 		writeError(w, http.StatusBadRequest, errMsg)
 		return
+	}
+	if body.WindowID != "" {
+		if errMsg := validate.ValidateWindowID(body.WindowID, "Window ID"); errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
 	}
 	riffPreset := body.RiffPreset
 	if riffPreset == "" {
@@ -224,7 +245,7 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), riffRepoRootTimeout)
-	repoRoot, cwd, err := deriveRepoRoot(ctx, s.tmux, server, body.Session)
+	repoRoot, cwd, err := deriveRepoRoot(ctx, s.tmux, server, body.Session, body.WindowID)
 	cancel()
 	if err != nil {
 		// A tmux read failure for a named session is most likely a
@@ -286,6 +307,17 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	if where == "worktree" {
 		applyWtSpawnParams(engineCtx, repoRoot, &opts, wtParams)
+		if !wtParams.hasExplicitStartPoint() {
+			// Branch the new worktree from the commit the source checkout is on, so
+			// launching from a linked worktree cuts off that worktree's HEAD rather
+			// than whatever HEAD wt might resolve against the main repo.
+			base, err := resolveHeadCommit(engineCtx, repoRoot)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			opts.WorktreeBase = base
+		}
 	}
 	res, err := s.riff.Spawn(engineCtx, opts)
 	if err != nil {
@@ -335,7 +367,7 @@ func (s *Server) handleRiffPresets(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), riffRepoRootTimeout)
-	repoRoot, cwd, err := deriveRepoRoot(ctx, s.tmux, server, session)
+	repoRoot, cwd, err := deriveRepoRoot(ctx, s.tmux, server, session, "")
 	cancel()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, riffSessionReadErrorMsg(session, err))

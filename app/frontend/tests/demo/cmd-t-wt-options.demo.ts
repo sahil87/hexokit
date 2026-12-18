@@ -1,8 +1,8 @@
 /**
  * Demo: W1 Column-2 Worktree (`wt`) Options Pill & 4-Tab Searchable Popover in
- * `TabLauncherOverlay` (`⌘T` / `⌘D`), demonstrating Smart Auto (`origin/main ↻`
- * for fresh `4`/`5` vs `Off HEAD` for `fork-wt` `6`), `#N` PR auto-switch, and
- * seamless existing-worktree reuse in Checkout.
+ * `TabLauncherOverlay` (`⌘T` / `⌘D`), demonstrating the uniform `HEAD (<branch>)`
+ * default across fresh and forked worktrees (`4`/`5`/`6`), overriding via `W`
+ * (`origin/main ↻`, `#N` PR auto-switch), and existing-worktree reuse in Checkout.
  *
  * Runs under `just demo cmd-t-wt-options --desktop-only` (desktop-only surface
  * because `TabLauncherOverlay` is mounted only when `!isMobile`).
@@ -76,13 +76,13 @@ function sessionsJson() {
 test.describe("cmd-t-wt-options demo", () => {
   /**
    * Proves: On desktop, `TabLauncherOverlay` renders the W1 Column-2 header
-   * pill (`origin/main ↻ [W]`), differentiates Smart Auto fresh worktrees vs
-   * `Off HEAD` fork, supports 4-tab `W` navigation including `#N` PR entry and
+   * pill (`HEAD (arctic-treefrog) [W]`) uniformly across fresh and forked
+   * worktrees, supports 4-tab `W` navigation including `#N` PR entry and
    * existing-worktree reuse, and launches with the chosen worktree options.
    *
    * Steps:
    * 1. Skip on mobile (`TabLauncherOverlay` is desktop-only). Stub routes and load `/default/1`.
-   * 2. Open `Tab: New Tab Launcher` from the palette; pause on Smart Auto (`origin/main ↻` vs `Off HEAD (arctic-treefrog)`).
+   * 2. Open `Tab: New Tab Launcher` from the palette; pause on the `HEAD (arctic-treefrog)` default across the pill and cards `4`/`5`/`6`.
    * 3. Press `W` to open the 4-tab popover, type `#1421` to demonstrate PR auto-switch, inspect `Checkout` (`in calm-badger`), pick it, and press `5` to launch.
    */
   test("desktop W1 worktree pill and 4-tab popover flow", async ({ page }, testInfo) => {
@@ -118,7 +118,7 @@ test.describe("cmd-t-wt-options demo", () => {
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Tab: New Tab Launcher");
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("launcher-wt-pill")).toContainText("origin/main ↻");
+    await expect(page.getByTestId("launcher-wt-pill")).toContainText("HEAD (arctic-treefrog)");
     await beat(page, 900);
 
     await page.keyboard.press("w");
@@ -144,6 +144,7 @@ test.describe("cmd-t-wt-options demo", () => {
     await expect.poll(() => riffBodies.length).toBe(1);
     expect(riffBodies[0]).toEqual({
       session: "dev",
+      windowId: "@1",
       where: "checkout",
       cwd: "/home/user/hexokit.worktrees/calm-badger",
     });

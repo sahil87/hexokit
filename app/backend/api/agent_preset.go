@@ -49,7 +49,7 @@ func validateOptionalPresetName(value string) string {
 // groupPresetDir is the directory whose preset list applies to a group: the
 // session's derived repo root, else the machine view.
 func (s *Server) groupPresetDir(ctx context.Context, server, session string) string {
-	if root, _, err := deriveRepoRoot(ctx, s.tmux, server, session); err == nil && root != "" {
+	if root, _, err := deriveRepoRoot(ctx, s.tmux, server, session, ""); err == nil && root != "" {
 		return root
 	}
 	return machinePresetDir()
