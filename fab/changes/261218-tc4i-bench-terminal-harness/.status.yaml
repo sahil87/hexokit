@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-18T16:12:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:35:33Z", first_started_at: "2026-12-18T16:12:30Z", active_s: 1383}
     review: {started_at: "2026-12-18T16:35:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:45:45Z", first_started_at: "2026-12-18T16:35:33Z", active_s: 612}
     hydrate: {started_at: "2026-12-18T16:45:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:47:43Z", first_started_at: "2026-12-18T16:45:45Z", active_s: 118}
-    ship: {started_at: "2026-12-18T16:47:43Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T16:47:43Z"}
-prs: []
+    ship: {started_at: "2026-12-18T16:47:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:49:16Z", first_started_at: "2026-12-18T16:47:43Z", active_s: 93}
+prs:
+    - https://github.com/shllai/hexokit/pull/1482
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 3167
-    deleted: 290
-    net: 2877
+    added: 3206
+    deleted: 292
+    net: 2914
     excluding:
         added: 2621
         deleted: 290
@@ -49,9 +50,9 @@ true_impact:
         added: 1154
         deleted: 287
         net: 867
-    computed_at: "2026-12-18T16:47:43Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T16:49:16Z"
+    computed_at_stage: ship
 summary: Add unified just bench-terminal benchmark harness, Schema v1 JSON/Markdown reporter, and PR-body benchmark contract
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T16:47:43Z
+last_updated: 2026-12-18T16:49:16Z
