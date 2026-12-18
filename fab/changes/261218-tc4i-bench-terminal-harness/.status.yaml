@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-18T16:08:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-18T16:12:30Z", first_started_at: "2026-12-18T16:08:23Z", active_s: 166}
     apply: {started_at: "2026-12-18T16:12:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:35:33Z", first_started_at: "2026-12-18T16:12:30Z", active_s: 1383}
     review: {started_at: "2026-12-18T16:35:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:45:45Z", first_started_at: "2026-12-18T16:35:33Z", active_s: 612}
-    hydrate: {started_at: "2026-12-18T16:45:45Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T16:45:45Z"}
+    hydrate: {started_at: "2026-12-18T16:45:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:47:43Z", first_started_at: "2026-12-18T16:45:45Z", active_s: 118}
+    ship: {started_at: "2026-12-18T16:47:43Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T16:47:43Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 3167
+    deleted: 290
+    net: 2877
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 2621
+        deleted: 290
+        net: 2331
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-18T16:35:33Z"
-    computed_at_stage: apply
+        added: 1154
+        deleted: 287
+        net: 867
+    computed_at: "2026-12-18T16:47:43Z"
+    computed_at_stage: hydrate
+summary: Add unified just bench-terminal benchmark harness, Schema v1 JSON/Markdown reporter, and PR-body benchmark contract
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T16:45:45Z
+last_updated: 2026-12-18T16:47:43Z
