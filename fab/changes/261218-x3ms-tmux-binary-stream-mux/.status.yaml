@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-18T19:53:44Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-18T20:05:24Z", first_started_at: "2026-12-18T17:47:34Z", active_s: 7147}
     review: {started_at: "2026-12-18T20:05:24Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-18T20:17:21Z", first_started_at: "2026-12-18T19:35:01Z", active_s: 1840}
     hydrate: {started_at: "2026-12-18T20:17:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T20:20:19Z", first_started_at: "2026-12-18T20:17:21Z", active_s: 178}
-    ship: {started_at: "2026-12-18T20:20:19Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T20:20:19Z"}
-prs: []
+    ship: {started_at: "2026-12-18T20:20:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T20:21:58Z", first_started_at: "2026-12-18T20:20:19Z", active_s: 99}
+prs:
+    - https://github.com/shllai/hexokit/pull/1485
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 4249
-    deleted: 70
-    net: 4179
+    added: 4295
+    deleted: 90
+    net: 4205
     excluding:
         added: 3637
         deleted: 70
@@ -49,9 +50,9 @@ true_impact:
         added: 1859
         deleted: 13
         net: 1846
-    computed_at: "2026-12-18T20:20:19Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T20:21:58Z"
+    computed_at_stage: ship
 summary: Add binary tmux stream-mux client pool, feature probe, credit backpressure, in-place switch, and virtual-client viewer attribution
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T20:20:19Z
+last_updated: 2026-12-18T20:21:58Z
