@@ -1,15 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,6 +27,7 @@ import (
 	"hexokit/internal/sessions"
 	"hexokit/internal/testutil"
 	"hexokit/internal/tmux"
+	"hexokit/internal/tmuxmux"
 )
 
 // payload returns the frame's wire bytes regardless of tier — a test-only
@@ -779,13 +783,18 @@ func TestPeerFromRequest(t *testing.T) {
 // stays kind "tty").
 func TestAttachRegistryNilSafe(t *testing.T) {
 	var r *attachRegistry
-	if _, ok := r.Lookup(1); ok {
+	if _, ok := r.Lookup(1, "mux-1-1"); ok {
 		t.Error("nil registry Lookup must resolve nothing")
 	}
-	r.register(1, sessions.AttachMeta{}) // must not panic
-	r.unregister(1)                      // must not panic
+	r.register(1, sessions.AttachMeta{})       // must not panic
+	r.unregister(1)                            // must not panic
+	r.registerName("x", sessions.AttachMeta{}) // must not panic
+	r.unregisterName("x")                      // must not panic
 	if r.snapshot() != nil {
 		t.Error("nil registry snapshot must be nil")
+	}
+	if r.snapshotNames() != nil {
+		t.Error("nil registry snapshotNames must be nil")
 	}
 }
 
@@ -827,9 +836,9 @@ func TestAttachRegistryLifecycle(t *testing.T) {
 	for p := range snap {
 		pid = p
 	}
-	meta, ok := registry.Lookup(pid)
+	meta, ok := registry.Lookup(pid, "")
 	if !ok {
-		t.Fatalf("Lookup(%d) = false after publish", pid)
+		t.Fatalf("Lookup(%d, \"\") = false after publish", pid)
 	}
 	if meta.Peer != "100.64.0.12" || meta.Device != "phone" {
 		t.Errorf("meta = %+v, want the conn's peer/device", meta)
@@ -839,8 +848,8 @@ func TestAttachRegistryLifecycle(t *testing.T) {
 	}
 
 	st.teardown()
-	if _, ok := registry.Lookup(pid); ok {
-		t.Errorf("Lookup(%d) = true after teardown — the entry must die with the attach", pid)
+	if _, ok := registry.Lookup(pid, ""); ok {
+		t.Errorf("Lookup(%d, \"\") = true after teardown — the entry must die with the attach", pid)
 	}
 }
 
@@ -1276,5 +1285,609 @@ func TestAttachStream_NoSelectMissingWindowCloses4004(t *testing.T) {
 		}
 	default:
 		t.Fatal("expected closed 4004 frame for missing window with noSelect:true")
+	}
+}
+
+// --- Binary stream-mux relay tests (T009) ---
+
+func TestParseTerminalMuxMode(t *testing.T) {
+	cases := []struct {
+		raw    string
+		want   TerminalMuxMode
+		wantOK bool
+	}{
+		{"", TerminalMuxAuto, true},
+		{"auto", TerminalMuxAuto, true},
+		{"AUTO", TerminalMuxAuto, true},
+		{"mux", TerminalMuxMux, true},
+		{" MUX ", TerminalMuxMux, true},
+		{"legacy", TerminalMuxLegacy, true},
+		{"Legacy", TerminalMuxLegacy, true},
+		{"bogus", TerminalMuxAuto, false},
+	}
+	for _, tc := range cases {
+		got, ok := ParseTerminalMuxMode(tc.raw)
+		if got != tc.want || ok != tc.wantOK {
+			t.Errorf("ParseTerminalMuxMode(%q) = (%q, %v), want (%q, %v)", tc.raw, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}
+
+func TestUseStreamMux_SelectionAndFallback(t *testing.T) {
+	enabledPool := tmuxmux.NewPool()
+	enabledPool.Enable()
+	disabledPool := tmuxmux.NewPool()
+
+	hasMux := func(context.Context) tmux.Features { return tmux.Features{StreamMux: true} }
+	noMux := func(context.Context) tmux.Features { return tmux.Features{} }
+	srvMux := func(context.Context, string) tmux.Features { return tmux.Features{StreamMux: true} }
+	srvNoMux := func(context.Context, string) tmux.Features { return tmux.Features{} }
+
+	tests := []struct {
+		name       string
+		envMode    string
+		legacyQP   bool
+		pool       *tmuxmux.Pool
+		probeFn    func(context.Context) tmux.Features
+		serverFn   func(context.Context, string) tmux.Features
+		wantUse    bool
+		wantReason bool
+	}{
+		{"auto + pool disabled falls back", "auto", false, disabledPool, hasMux, srvMux, false, false},
+		{"auto + binary lacks stream-mux falls back", "auto", false, enabledPool, noMux, srvMux, false, false},
+		{"auto + server lacks stream-mux falls back", "auto", false, enabledPool, hasMux, srvNoMux, false, false},
+		{"auto + enabled + stream-mux selects mux", "auto", false, enabledPool, hasMux, srvMux, true, false},
+		{"auto + ?relay=legacy forces legacy", "auto", true, enabledPool, hasMux, srvMux, false, false},
+		{"legacy env forces legacy", "legacy", false, enabledPool, hasMux, srvMux, false, false},
+		{"mux env + unsupported server fails closed", "mux", false, disabledPool, hasMux, srvNoMux, false, true},
+		{"mux env + supported server auto-enables pool", "mux", false, tmuxmux.NewPool(), hasMux, srvMux, true, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RK_TERMINAL_MUX", tt.envMode)
+			tc := &terminalsConn{
+				forceLegacy: tt.legacyQP,
+				s: &Server{
+					tmuxMuxPool:           tt.pool,
+					probeBinaryFeaturesFn: tt.probeFn,
+					serverFeaturesFn:      tt.serverFn,
+				},
+			}
+			use, reason := tc.useStreamMux(context.Background(), "srv")
+			if use != tt.wantUse {
+				t.Errorf("useStreamMux() use = %v, want %v (reason=%q)", use, tt.wantUse, reason)
+			}
+			if (reason != "") != tt.wantReason {
+				t.Errorf("useStreamMux() reason = %q, wantReason=%v", reason, tt.wantReason)
+			}
+		})
+	}
+}
+
+func TestAttachRegistry_DualNameAndPIDLookup(t *testing.T) {
+	r := &attachRegistry{
+		byPID:  map[int]sessions.AttachMeta{},
+		byName: map[string]sessions.AttachMeta{},
+	}
+	r.registerName("mux-500-1", sessions.AttachMeta{Peer: "100.64.0.1", Device: "phone"})
+	r.registerName("mux-500-2", sessions.AttachMeta{Peer: "100.64.0.2", Device: "desktop"})
+	r.register(777, sessions.AttachMeta{Peer: "100.64.0.3", Device: "tablet"})
+
+	if m, ok := r.Lookup(500, "mux-500-1"); !ok || m.Device != "phone" || m.Peer != "100.64.0.1" {
+		t.Fatalf("Lookup(500, mux-500-1) = (%+v, %v)", m, ok)
+	}
+	if m, ok := r.Lookup(500, "mux-500-2"); !ok || m.Device != "desktop" || m.Peer != "100.64.0.2" {
+		t.Fatalf("Lookup(500, mux-500-2) = (%+v, %v)", m, ok)
+	}
+	if _, ok := r.Lookup(500, ""); ok {
+		t.Fatal("Lookup(500, \"\") must not match name-registered virtual clients")
+	}
+	if m, ok := r.Lookup(777, ""); !ok || m.Device != "tablet" {
+		t.Fatalf("Lookup(777, \"\") = (%+v, %v)", m, ok)
+	}
+
+	r.unregisterName("mux-500-1")
+	if _, ok := r.Lookup(500, "mux-500-1"); ok {
+		t.Fatal("Lookup after unregisterName must return false")
+	}
+	if m, ok := r.Lookup(500, "mux-500-2"); !ok || m.Device != "desktop" {
+		t.Fatalf("sibling virtual client must remain registered: (%+v, %v)", m, ok)
+	}
+}
+
+func testMuxWriteFrame(w io.Writer, op uint8, sid uint32, payload []byte) error {
+	buf := make([]byte, tmuxmux.FrameHeaderSize+len(payload))
+	buf[0] = op
+	binary.BigEndian.PutUint32(buf[1:5], sid)
+	binary.BigEndian.PutUint32(buf[5:9], uint32(len(payload)))
+	copy(buf[tmuxmux.FrameHeaderSize:], payload)
+	_, err := w.Write(buf)
+	return err
+}
+
+func testMuxReadFrame(r io.Reader) (uint8, uint32, []byte, error) {
+	var hdr [tmuxmux.FrameHeaderSize]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return 0, 0, nil, err
+	}
+	op := hdr[0]
+	sid := binary.BigEndian.Uint32(hdr[1:5])
+	plen := binary.BigEndian.Uint32(hdr[5:9])
+	var payload []byte
+	if plen > 0 {
+		payload = make([]byte, plen)
+		if _, err := io.ReadFull(r, payload); err != nil {
+			return 0, 0, nil, err
+		}
+	}
+	return op, sid, payload, nil
+}
+
+func TestTerminalsWS_FakeMuxOpenAndInPlaceSwitch(t *testing.T) {
+	var openCount, switchCount atomic.Int32
+	var writeMu sync.Mutex
+
+	pool := tmuxmux.NewPool(tmuxmux.WithDialer(func(ctx context.Context, server string) (*tmuxmux.Transport, error) {
+		c2pR, c2pW := io.Pipe()
+		p2cR, p2cW := io.Pipe()
+		send := func(op uint8, sid uint32, payload []byte) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			return testMuxWriteFrame(p2cW, op, sid, payload)
+		}
+		go func() {
+			hello, _ := json.Marshal(tmuxmux.HelloInfo{V: 1, PID: 100, MuxPID: 200, Features: []string{"stream-mux"}})
+			_ = send(tmuxmux.OpHello, 0, hello)
+			for {
+				op, sid, payload, err := testMuxReadFrame(c2pR)
+				if err != nil {
+					return
+				}
+				switch op {
+				case tmuxmux.OpOpen:
+					openCount.Add(1)
+					var req struct {
+						WindowID string `json:"window_id"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: fmt.Sprintf("mux-200-%d", sid)})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("WIN_ONE_DATA"))
+				case tmuxmux.OpSwitch:
+					switchCount.Add(1)
+					var req struct {
+						WindowID string `json:"window_id"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "other", WindowID: req.WindowID, ClientName: fmt.Sprintf("mux-200-%d", sid)})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("WIN_TWO_DATA"))
+				case tmuxmux.OpDataIn:
+					_ = send(tmuxmux.OpDataOut, sid, append([]byte("ECHO:"), payload...))
+				case tmuxmux.OpClose:
+					closed, _ := json.Marshal(tmuxmux.ClosedInfo{Code: 1000, Reason: "closed"})
+					_ = send(tmuxmux.OpClosed, sid, closed)
+				}
+			}
+		}()
+		return &tmuxmux.Transport{
+			Stdin:  c2pW,
+			Stdout: p2cR,
+			Close: func() error {
+				_ = c2pW.Close()
+				_ = c2pR.Close()
+				_ = p2cW.Close()
+				_ = p2cR.Close()
+				return nil
+			},
+		}, nil
+	}))
+	pool.Enable()
+	defer pool.CloseAll()
+
+	registry := &attachRegistry{
+		byPID:  map[int]sessions.AttachMeta{},
+		byName: map[string]sessions.AttachMeta{},
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	router, s := NewTestRouterAndServer(logger, &mockSessionFetcher{}, &mockTmuxOps{}, "test-host")
+	s.attachRegistry = registry
+	s.tmuxMuxPool = pool
+	s.probeBinaryFeaturesFn = func(context.Context) tmux.Features { return tmux.Features{StreamMux: true} }
+	s.serverFeaturesFn = func(_ context.Context, server string) tmux.Features {
+		if server == "unsupported" {
+			return tmux.Features{}
+		}
+		return tmux.Features{StreamMux: true}
+	}
+
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	t.Run("auto mode opens with mux:true, echoes input, and switches in place", func(t *testing.T) {
+		t.Setenv("RK_TERMINAL_MUX", "auto")
+		conn := dialTerminals(t, ts)
+		defer conn.Close()
+
+		openStream(t, conn, 7, "muxsrv", "@1", 100, 30)
+
+		// Expect opened with mux:true strictly before WIN_ONE_DATA.
+		var sawOpenedMux bool
+		var dataBuf bytes.Buffer
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && !bytes.Contains(dataBuf.Bytes(), []byte("WIN_ONE_DATA")) {
+			conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			mt, msg, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("ReadMessage: %v", err)
+			}
+			if mt == websocket.TextMessage {
+				var f openedFrame
+				if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 7 {
+					if !f.Mux {
+						t.Fatalf("opened frame missing mux:true: %s", msg)
+					}
+					sawOpenedMux = true
+				}
+			} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 7 {
+				if !sawOpenedMux {
+					t.Fatalf("received binary data before opened(mux:true)")
+				}
+				dataBuf.Write(msg[4:])
+			}
+		}
+		if !sawOpenedMux || !bytes.Contains(dataBuf.Bytes(), []byte("WIN_ONE_DATA")) {
+			t.Fatalf("sawOpenedMux=%v data=%q", sawOpenedMux, dataBuf.String())
+		}
+
+		// Virtual client registered by client_name.
+		if snap := registry.snapshotNames(); len(snap) != 1 {
+			t.Fatalf("snapshotNames = %v, want 1 virtual client", snap)
+		}
+
+		// Send binary input frame -> expect echo.
+		inFrame := make([]byte, 4+len("hi"))
+		binary.BigEndian.PutUint32(inFrame[:4], 7)
+		copy(inFrame[4:], "hi")
+		if err := conn.WriteMessage(websocket.BinaryMessage, inFrame); err != nil {
+			t.Fatalf("write input: %v", err)
+		}
+		got := readStreamUntilContains(t, conn, 7, "ECHO:hi", 2*time.Second)
+		if !bytes.Contains(got, []byte("ECHO:hi")) {
+			t.Fatalf("missing ECHO:hi in %q", got)
+		}
+
+		// Send in-place switch op -> expect opened(mux:true) strictly before WIN_TWO_DATA,
+		// with zero additional OP_OPEN frames.
+		swBody, _ := json.Marshal(openOp{Op: "switch", ID: 7, Server: "muxsrv", WindowID: "@2", Cols: 110, Rows: 35})
+		if err := conn.WriteMessage(websocket.TextMessage, swBody); err != nil {
+			t.Fatalf("write switch: %v", err)
+		}
+		sawSwitchOpened := false
+		var swBuf bytes.Buffer
+		swDeadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(swDeadline) && !bytes.Contains(swBuf.Bytes(), []byte("WIN_TWO_DATA")) {
+			conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			mt, msg, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("ReadMessage during switch: %v", err)
+			}
+			if mt == websocket.TextMessage {
+				var cf closedFrame
+				if json.Unmarshal(msg, &cf) == nil && cf.Op == "closed" {
+					t.Fatalf("unexpected closed frame during in-place switch: %s", msg)
+				}
+				var f openedFrame
+				if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 7 && f.Mux {
+					sawSwitchOpened = true
+				}
+			} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 7 {
+				if !sawSwitchOpened {
+					t.Fatalf("received post-switch data %q before opened(mux:true)", msg[4:])
+				}
+				swBuf.Write(msg[4:])
+			}
+		}
+		if !sawSwitchOpened || !bytes.Contains(swBuf.Bytes(), []byte("WIN_TWO_DATA")) {
+			t.Fatalf("sawSwitchOpened=%v swBuf=%q", sawSwitchOpened, swBuf.String())
+		}
+		if openCount.Load() != 1 || switchCount.Load() != 1 {
+			t.Fatalf("openCount=%d switchCount=%d, want 1 and 1", openCount.Load(), switchCount.Load())
+		}
+	})
+
+	t.Run("pinned window with isolate:false auto-isolates on mux", func(t *testing.T) {
+		t.Setenv("RK_TERMINAL_MUX", "auto")
+		var gotOpenIsolate, gotSwitchIsolate atomic.Bool
+
+		pinPool := tmuxmux.NewPool(tmuxmux.WithDialer(func(ctx context.Context, server string) (*tmuxmux.Transport, error) {
+			c2pR, c2pW := io.Pipe()
+			p2cR, p2cW := io.Pipe()
+			send := func(op uint8, sid uint32, payload []byte) error {
+				return testMuxWriteFrame(p2cW, op, sid, payload)
+			}
+			go func() {
+				hello, _ := json.Marshal(tmuxmux.HelloInfo{V: 1, PID: 100, MuxPID: 200, Features: []string{"stream-mux"}})
+				_ = send(tmuxmux.OpHello, 0, hello)
+				for {
+					op, sid, payload, err := testMuxReadFrame(c2pR)
+					if err != nil {
+						return
+					}
+					switch op {
+					case tmuxmux.OpOpen:
+						var req struct {
+							WindowID string `json:"window_id"`
+							Isolate  bool   `json:"isolate"`
+						}
+						_ = json.Unmarshal(payload, &req)
+						gotOpenIsolate.Store(req.Isolate)
+						opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: "mux-200-1"})
+						_ = send(tmuxmux.OpOpened, sid, opened)
+					case tmuxmux.OpSwitch:
+						var req struct {
+							WindowID string `json:"window_id"`
+							Isolate  bool   `json:"isolate"`
+						}
+						_ = json.Unmarshal(payload, &req)
+						gotSwitchIsolate.Store(req.Isolate)
+						opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: "mux-200-1"})
+						_ = send(tmuxmux.OpOpened, sid, opened)
+					case tmuxmux.OpClose:
+						closed, _ := json.Marshal(tmuxmux.ClosedInfo{Code: 1000, Reason: "closed"})
+						_ = send(tmuxmux.OpClosed, sid, closed)
+					}
+				}
+			}()
+			return &tmuxmux.Transport{
+				Stdin:  c2pW,
+				Stdout: p2cR,
+				Close: func() error {
+					_ = c2pW.Close()
+					_ = c2pR.Close()
+					_ = p2cW.Close()
+					_ = p2cR.Close()
+					return nil
+				},
+			}, nil
+		}))
+		pinPool.Enable()
+		defer pinPool.CloseAll()
+
+		ops := &mockTmuxOps{hasSessionNames: map[string]bool{"_rk-pin-11": true, "_rk-pin-12": true}}
+		pinRouter, pinSrv := NewTestRouterAndServer(logger, &mockSessionFetcher{}, ops, "test-host")
+		pinSrv.tmuxMuxPool = pinPool
+		pinSrv.probeBinaryFeaturesFn = func(context.Context) tmux.Features { return tmux.Features{StreamMux: true} }
+		pinSrv.serverFeaturesFn = func(context.Context, string) tmux.Features { return tmux.Features{StreamMux: true} }
+		pinTS := httptest.NewServer(pinRouter)
+		defer pinTS.Close()
+
+		conn := dialTerminals(t, pinTS)
+		defer conn.Close()
+
+		openStream(t, conn, 1, "muxsrv", "@11", 80, 24)
+		if _, ok := awaitOpened(t, conn, 1, 2*time.Second); !ok {
+			t.Fatal("timed out waiting for pinned mux opened")
+		}
+		if !gotOpenIsolate.Load() {
+			t.Error("OP_OPEN for pinned window must set isolate:true")
+		}
+
+		swBody, _ := json.Marshal(openOp{Op: "switch", ID: 1, Server: "muxsrv", WindowID: "@12", Cols: 80, Rows: 24})
+		if err := conn.WriteMessage(websocket.TextMessage, swBody); err != nil {
+			t.Fatalf("write switch: %v", err)
+		}
+		if _, ok := awaitOpened(t, conn, 1, 2*time.Second); !ok {
+			t.Fatal("timed out waiting for pinned mux switch opened")
+		}
+		if !gotSwitchIsolate.Load() {
+			t.Error("OP_SWITCH to pinned window must set isolate:true")
+		}
+	})
+
+	t.Run("explicit mux mode fails closed (4001) on unsupported server", func(t *testing.T) {
+		t.Setenv("RK_TERMINAL_MUX", "mux")
+		conn := dialTerminals(t, ts)
+		defer conn.Close()
+
+		openStream(t, conn, 8, "unsupported", "@1", 80, 24)
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			mt, msg, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("ReadMessage: %v", err)
+			}
+			if mt == websocket.TextMessage {
+				var cf closedFrame
+				if json.Unmarshal(msg, &cf) == nil && cf.Op == "closed" && cf.ID == 8 {
+					if cf.Code != closeAttachFailed {
+						t.Fatalf("closed code = %d, want %d", cf.Code, closeAttachFailed)
+					}
+					return
+				}
+			}
+		}
+		t.Fatal("timed out waiting for closed(4001) on unsupported server in mux mode")
+	})
+}
+
+func TestTerminalsWS_LegacyRelayQueryAndSwitchFallback(t *testing.T) {
+	server, _, win0ID, win1ID := withTerminalsTmux(t)
+	ts := terminalsServerWithProdTmux(t)
+	defer ts.Close()
+
+	httpURL, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("parse URL: %v", err)
+	}
+	wsURL := url.URL{Scheme: "ws", Host: httpURL.Host, Path: "/ws/terminals", RawQuery: "relay=legacy"}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL.String(), nil)
+	if err != nil {
+		t.Fatalf("dial ?relay=legacy: %v", err)
+	}
+	defer conn.Close()
+
+	openStream(t, conn, 1, server, win0ID, 80, 24)
+	sawOpened := false
+	var buf0 bytes.Buffer
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !bytes.Contains(buf0.Bytes(), []byte("WINDOW_ZERO")) {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			continue
+		}
+		if mt == websocket.TextMessage {
+			var f openedFrame
+			if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 1 {
+				if f.Mux {
+					t.Fatalf("?relay=legacy must not emit mux:true: %s", msg)
+				}
+				sawOpened = true
+			}
+		} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 1 {
+			buf0.Write(msg[4:])
+		}
+	}
+	if !sawOpened || !bytes.Contains(buf0.Bytes(), []byte("WINDOW_ZERO")) {
+		t.Fatalf("legacy open failed: sawOpened=%v buf=%q", sawOpened, buf0.String())
+	}
+
+	// Switch on legacy PTY stream tears down and re-attaches cleanly under same ID.
+	swBody, _ := json.Marshal(openOp{Op: "switch", ID: 1, Server: server, WindowID: win1ID, Cols: 80, Rows: 24})
+	if err := conn.WriteMessage(websocket.TextMessage, swBody); err != nil {
+		t.Fatalf("write switch: %v", err)
+	}
+	sawSwitchOpened := false
+	var buf1 bytes.Buffer
+	swDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(swDeadline) && !bytes.Contains(buf1.Bytes(), []byte("WINDOW_ONE")) {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			continue
+		}
+		if mt == websocket.TextMessage {
+			var f openedFrame
+			if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 1 && !f.Mux {
+				sawSwitchOpened = true
+			}
+		} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 1 {
+			buf1.Write(msg[4:])
+		}
+	}
+	if !sawSwitchOpened || !bytes.Contains(buf1.Bytes(), []byte("WINDOW_ONE")) {
+		t.Fatalf("legacy switch failed: sawSwitchOpened=%v buf=%q", sawSwitchOpened, buf1.String())
+	}
+}
+
+func TestIntegration_TerminalsWS_LiveStreamMux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available — skipping live stream-mux test")
+	}
+	probeCtx, probeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer probeCancel()
+	if !tmux.ProbeFeatures(probeCtx).StreamMux {
+		t.Skip("tmux binary does not advertise stream-mux — skipping live stream-mux WS test")
+	}
+
+	server, _, win0ID, win1ID := withTerminalsTmux(t)
+	tmuxmux.DefaultPool.Enable()
+	t.Cleanup(tmuxmux.DefaultPool.Disable)
+
+	registry := &attachRegistry{
+		byPID:  map[int]sessions.AttachMeta{},
+		byName: map[string]sessions.AttachMeta{},
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	router, s := NewTestRouterAndServer(logger, &prodSessionFetcher{resolver: registry.Lookup}, &prodTmuxOps{}, "test-host")
+	s.attachRegistry = registry
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	conn := dialTerminals(t, ts)
+	defer conn.Close()
+
+	openStream(t, conn, 1, server, win0ID, 80, 24)
+	sawOpenedMux := false
+	var buf0 bytes.Buffer
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !bytes.Contains(buf0.Bytes(), []byte("WINDOW_ZERO")) {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			continue
+		}
+		if mt == websocket.TextMessage {
+			var f openedFrame
+			if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 1 && f.Mux {
+				sawOpenedMux = true
+			}
+		} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 1 {
+			if !sawOpenedMux {
+				t.Fatalf("received binary data before opened(mux:true)")
+			}
+			buf0.Write(msg[4:])
+		}
+	}
+	if !sawOpenedMux || !bytes.Contains(buf0.Bytes(), []byte("WINDOW_ZERO")) {
+		t.Fatalf("live mux open failed: sawOpenedMux=%v buf=%q", sawOpenedMux, buf0.String())
+	}
+
+	// Verify virtual client attribution in attachRegistry and FetchSessions.
+	if names := registry.snapshotNames(); len(names) != 1 {
+		t.Fatalf("snapshotNames = %v, want 1 virtual client", names)
+	}
+	sessCtx, sessCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer sessCancel()
+	fetched, err := s.sessions.FetchSessions(sessCtx, server)
+	if err != nil {
+		t.Fatalf("FetchSessions: %v", err)
+	}
+	if len(fetched) == 0 || len(fetched[0].Viewers) != 1 || fetched[0].Viewers[0].Kind != "rk" {
+		t.Fatalf("expected 1 rk viewer in FetchSessions, got %+v", fetched)
+	}
+
+	// Switch to win1ID in place.
+	swBody, _ := json.Marshal(openOp{Op: "switch", ID: 1, Server: server, WindowID: win1ID, Cols: 90, Rows: 28})
+	if err := conn.WriteMessage(websocket.TextMessage, swBody); err != nil {
+		t.Fatalf("write switch: %v", err)
+	}
+	sawSwitchOpened := false
+	var buf1 bytes.Buffer
+	swDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(swDeadline) && !bytes.Contains(buf1.Bytes(), []byte("WINDOW_ONE")) {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			continue
+		}
+		if mt == websocket.TextMessage {
+			var f openedFrame
+			if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.ID == 1 && f.Mux {
+				sawSwitchOpened = true
+			}
+		} else if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 1 {
+			if !sawSwitchOpened {
+				t.Fatalf("received post-switch data before opened(mux:true)")
+			}
+			buf1.Write(msg[4:])
+		}
+	}
+	if !sawSwitchOpened || !bytes.Contains(buf1.Bytes(), []byte("WINDOW_ONE")) {
+		t.Fatalf("live mux switch failed: sawSwitchOpened=%v buf=%q", sawSwitchOpened, buf1.String())
+	}
+
+	// Close stream and confirm registry unregisters.
+	closeBody, _ := json.Marshal(controlIn{Op: "close", ID: 1})
+	if err := conn.WriteMessage(websocket.TextMessage, closeBody); err != nil {
+		t.Fatalf("write close: %v", err)
+	}
+	if !testutil.WaitUntil(t, 3*time.Second, func() bool {
+		return len(registry.snapshotNames()) == 0
+	}) {
+		t.Fatalf("virtual client still in attachRegistry after close: %v", registry.snapshotNames())
 	}
 }

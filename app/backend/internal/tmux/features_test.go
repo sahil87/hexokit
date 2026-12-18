@@ -18,6 +18,8 @@ func TestParseFeatures(t *testing.T) {
 		{"empty (stock tmux)", "", Features{}},
 		{"whitespace only", "  \n\t ", Features{}},
 		{"all three", "option-notify,no-target,no-pty\n", Features{OptionNotify: true, NoTarget: true, NoPTY: true}},
+		{"all four with stream-mux", "option-notify,no-target,no-pty,stream-mux\n", Features{OptionNotify: true, NoTarget: true, NoPTY: true, StreamMux: true}},
+		{"stream-mux standalone", "stream-mux", Features{StreamMux: true}},
 		{"subset with spaces", " option-notify , no-pty ", Features{OptionNotify: true, NoPTY: true}},
 		{"unknown tokens ignored", "future-flag,no-target,other", Features{NoTarget: true}},
 		{"unknown only", "something-else", Features{}},

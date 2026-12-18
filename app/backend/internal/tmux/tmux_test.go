@@ -4622,11 +4622,19 @@ func clientLine(tty string, width, height int, session, group, groupList, flags 
 	}, listDelim)
 }
 
-// clientLine11 builds the full 11-field clientFormat line.
+// clientLine11 builds an 11-field clientFormat line (without trailing #{client_name}).
 func clientLine11(tty string, width, height int, session, group, groupList, flags, pid, created, activity, termname string) string {
 	return strings.Join([]string{
 		tty, strconv.Itoa(width), strconv.Itoa(height), session, group, groupList, flags,
 		pid, created, activity, termname,
+	}, listDelim)
+}
+
+// clientLine12 builds the full 12-field clientFormat line including #{client_name}.
+func clientLine12(tty string, width, height int, session, group, groupList, flags, pid, created, activity, termname, name string) string {
+	return strings.Join([]string{
+		tty, strconv.Itoa(width), strconv.Itoa(height), session, group, groupList, flags,
+		pid, created, activity, termname, name,
 	}, listDelim)
 }
 
@@ -4715,6 +4723,15 @@ func TestParseClients(t *testing.T) {
 			},
 		},
 		{
+			name: "parses the 12-field line including client_name",
+			lines: []string{
+				clientLine12("mux-1234-7", 144, 91, "main", "", "", "attached,focused", "1234", "1757500000", "1757500300", "xterm-256color", " mux-1234-7 "),
+			},
+			want: []ClientInfo{
+				{TTY: "mux-1234-7", Width: 144, Height: 91, SessionName: "main", Flags: []string{"attached", "focused"}, PID: 1234, Created: time.Unix(1757500000, 0), Activity: time.Unix(1757500300, 0), TermName: "xterm-256color", Name: "mux-1234-7"},
+			},
+		},
+		{
 			name: "control-mode on an 11-field line is still dropped",
 			lines: []string{
 				clientLine11("/dev/pts/11", 80, 24, "runKit", "", "", "attached,control-mode", "4242", "1757500000", "1757500300", "xterm-256color"),
@@ -4729,6 +4746,51 @@ func TestParseClients(t *testing.T) {
 				t.Errorf("parseClients() = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestKillServerHookInvokedBeforeKill(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "tmux-calls.log")
+	stubPath := filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\necho \"$*\" >> " + strconv.Quote(logPath) + "\nexit 0\n"
+	if err := os.WriteFile(stubPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub tmux: %v", err)
+	}
+	t.Setenv("PATH", dir)
+
+	killServerHooksMu.Lock()
+	origHooks := slices.Clone(killServerHooks)
+	killServerHooks = nil
+	killServerHooksMu.Unlock()
+	t.Cleanup(func() {
+		killServerHooksMu.Lock()
+		killServerHooks = origHooks
+		killServerHooksMu.Unlock()
+	})
+
+	var events []string
+	RegisterKillServerHook(nil)
+	RegisterKillServerHook(func(server string) {
+		// Verify kill-server subprocess has NOT executed yet when hook runs.
+		_, err := os.Stat(logPath)
+		events = append(events, fmt.Sprintf("hook:%s:logExists=%v", server, err == nil))
+	})
+
+	if err := KillServer("rk-test-hook-srv"); err != nil {
+		t.Fatalf("KillServer error: %v", err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read stub log: %v", err)
+	}
+	if !strings.Contains(string(raw), "-L rk-test-hook-srv kill-server") {
+		t.Errorf("stub log = %q, want -L rk-test-hook-srv kill-server", string(raw))
+	}
+	wantEvents := []string{"hook:rk-test-hook-srv:logExists=false"}
+	if !reflect.DeepEqual(events, wantEvents) {
+		t.Errorf("events = %v, want %v", events, wantEvents)
 	}
 }
 

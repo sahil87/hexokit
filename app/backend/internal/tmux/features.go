@@ -14,6 +14,7 @@ const (
 	featureOptionNotify = "option-notify"
 	featureNoTarget     = "no-target"
 	featureNoPTY        = "no-pty"
+	featureStreamMux    = "stream-mux"
 
 	featureProbeTimeout = 3 * time.Second
 )
@@ -25,6 +26,7 @@ type Features struct {
 	OptionNotify bool
 	NoTarget     bool
 	NoPTY        bool
+	StreamMux    bool
 }
 
 // ParseFeatures parses the comma-separated output of #{hexokit_features}.
@@ -40,6 +42,8 @@ func ParseFeatures(raw string) Features {
 			f.NoTarget = true
 		case featureNoPTY:
 			f.NoPTY = true
+		case featureStreamMux:
+			f.StreamMux = true
 		}
 	}
 	return f
