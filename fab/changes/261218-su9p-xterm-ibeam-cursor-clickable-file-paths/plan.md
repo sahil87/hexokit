@@ -126,29 +126,29 @@
 ## Acceptance
 
 ### Functional Completeness
-- [ ] A-001 R1: `.xterm.enable-mouse-events` resolves to `cursor: text` in `app/frontend/src/globals.css`, while `.xterm-cursor-pointer` resolves to `cursor: pointer` and `.column-select.focus` resolves to `cursor: crosshair`
-- [ ] A-002 R2: `app/frontend/src/lib/terminal-file-links.ts` detects absolute, `~/`, `./`, `../`, slash-qualified relative paths, known extensionless filenames, and bare `file.ext:line[:col]` across `:line`, `:line:col`, `(line)`, and `(line,col)` formats including wrapped buffer rows
-- [ ] A-003 R3: `TerminalClient` registers `createFilePathLinkProvider` after `WebLinksAddon`, disposes it on cleanup, and handles file links through capture-phase click ownership, desktop `TerminalLinkCard` (`Open in Code` + `Copy`, no `Open ↗`), and mobile `TerminalLinkBar` (`Open in Code` + `Copy`, no `Open ↗`)
-- [ ] A-004 R4: `app/code-bridge/` registers `rk.openFile`, opens the document, clamps 1-based `line`/`col` via a pure tested helper, focuses the editor, and reveals the selection range in the viewport
-- [ ] A-005 R5: `POST /api/windows/{windowId}/code-open` resolves paths via pane `cwd` → `@rk_win_code_root` → `gitRoot` (plus `~/` and `a/`/`b/` git-diff fallback), verifies file existence, checks code-server/bridge availability, polls up to clamped `waitMs` without tmux subprocesses inside the loop, calls `rk.openFile`, and falls back to `vscode.open` on `ErrKindUnknownCommand`
-- [ ] A-006 R6: `openFileInCode` and `app.tsx` execute the two-phase file-open flow (`waitMs: 0` before expanding a closed `code` tile, then expand + `waitMs: 10000` on `editor_not_ready`), auto-expand on LRU-retained hits, and support non-terminal-route mounts with `Show` toasts
+- [x] A-001 R1: `.xterm.enable-mouse-events` resolves to `cursor: text` in `app/frontend/src/globals.css`, while `.xterm-cursor-pointer` resolves to `cursor: pointer` and `.column-select.focus` resolves to `cursor: crosshair`
+- [x] A-002 R2: `app/frontend/src/lib/terminal-file-links.ts` detects absolute, `~/`, `./`, `../`, slash-qualified relative paths, known extensionless filenames, and bare `file.ext:line[:col]` across `:line`, `:line:col`, `(line)`, and `(line,col)` formats including wrapped buffer rows
+- [x] A-003 R3: `TerminalClient` registers `createFilePathLinkProvider` after `WebLinksAddon`, disposes it on cleanup, and handles file links through capture-phase click ownership, desktop `TerminalLinkCard` (`Open in Code` + `Copy`, no `Open ↗`), and mobile `TerminalLinkBar` (`Open in Code` + `Copy`, no `Open ↗`)
+- [x] A-004 R4: `app/code-bridge/` registers `rk.openFile`, opens the document, clamps 1-based `line`/`col` via a pure tested helper, focuses the editor, and reveals the selection range in the viewport
+- [x] A-005 R5: `POST /api/windows/{windowId}/code-open` resolves paths via pane `cwd` → `@rk_win_code_root` → `gitRoot` (plus `~/` and `a/`/`b/` git-diff fallback), verifies file existence, checks code-server/bridge availability, polls up to clamped `waitMs` without tmux subprocesses inside the loop, calls `rk.openFile`, and falls back to `vscode.open` on `ErrKindUnknownCommand`
+- [x] A-006 R6: `openFileInCode` and `app.tsx` execute the two-phase file-open flow (`waitMs: 0` before expanding a closed `code` tile, then expand + `waitMs: 10000` on `editor_not_ready`), auto-expand on LRU-retained hits, and support non-terminal-route mounts with `Show` toasts
 
 ### Behavioral Correctness & Scenario Coverage
-- [ ] A-007 R2: URLs (`http://localhost:3000/app/foo.ts:42`, `https://github.com/org/repo/blob/main/src/app.tsx`, `git@host:org/repo`), emails, timestamps, semver strings, IPv4+port, date/ratio slashes, and bare extensionless branch tokens never match as file paths
-- [ ] A-008 R3: Both plain left-click and `Cmd/Ctrl+Click` on a desktop file link dispatch `{ kind: "file", ... }` to open in Code; unhandled file events do not invoke `window.open`
-- [ ] A-009 R3: Option A adaptive hover-card header omits the URI header row for single-line file paths and displays the chip + full path header for wrapped multi-line file paths
+- [x] A-007 R2: URLs (`http://localhost:3000/app/foo.ts:42`, `https://github.com/org/repo/blob/main/src/app.tsx`, `git@host:org/repo`), emails, timestamps, semver strings, IPv4+port, date/ratio slashes, and bare extensionless branch tokens never match as file paths
+- [x] A-008 R3: Both plain left-click and `Cmd/Ctrl+Click` on a desktop file link dispatch `{ kind: "file", ... }` to open in Code; unhandled file events do not invoke `window.open`
+- [x] A-009 R3: Option A adaptive hover-card header omits the URI header row for single-line file paths and displays the chip + full path header for wrapped multi-line file paths
 
 ### Edge Cases & Error Handling
-- [ ] A-010 R5: `POST /api/windows/{windowId}/code-open` rejects invalid `windowId`, invalid `?server=`, empty/overlong/NUL `path`, or invalid `line`/`col` with `400`; returns `404` (`not_found`) for missing files, `422` (`is_directory`) for directories, and `503` (`code_server_unavailable`, `bridge_not_installed`, `editor_not_ready`) for unavailable states
-- [ ] A-011 R6: Missing files, directories, and unreachable code-server leave a closed `code` tile unexpanded and surface a toast with a `Copy` action; uninstalled bridge expands `code` (when available) with an `xk code-server update` info toast and `Copy` action
-- [ ] A-012 R4: Out-of-range `line`/`col` values passed to `rk.openFile` clamp safely to document/line bounds without throwing
+- [x] A-010 R5: `POST /api/windows/{windowId}/code-open` rejects invalid `windowId`, invalid `?server=`, empty/overlong/NUL `path`, or invalid `line`/`col` with `400`; returns `404` (`not_found`) for missing files, `422` (`is_directory`) for directories, and `503` (`code_server_unavailable`, `bridge_not_installed`, `editor_not_ready`) for unavailable states
+- [x] A-011 R6: Missing files, directories, and unreachable code-server leave a closed `code` tile unexpanded and surface a toast with a `Copy` action; uninstalled bridge expands `code` (when available) with an `xk code-server update` info toast and `Copy` action
+- [x] A-012 R4: Out-of-range `line`/`col` values passed to `rk.openFile` clamp safely to document/line bounds without throwing
 
 ### Security
-- [ ] A-013 R5: All backend tmux/subprocess interactions use `exec.CommandContext` with timeouts and explicit argument slices (no shell strings), and `?server=` / `{windowId}` / `path` inputs are validated before use
+- [x] A-013 R5: All backend tmux/subprocess interactions use `exec.CommandContext` with timeouts and explicit argument slices (no shell strings), and `?server=` / `{windowId}` / `path` inputs are validated before use
 
 ### Code Quality
-- [ ] A-014 Pattern consistency: New modules follow HexoKit conventions (pure DOM-free helpers with colocated Vitest tests, `vscode`-free code-bridge helper with `node --test`, `POST` per Constitution IX, type narrowing over `as` casts, Proves/Steps JSDoc on Playwright e2e tests, no comment narration)
-- [ ] A-015 Verification gates: `just lint`, `just test-backend`, code-bridge `tsc --noEmit` + `node --test`, `just test-frontend`, Playwright e2e for `terminal-links`, and `just build` all pass
+- [x] A-014 Pattern consistency: New modules follow HexoKit conventions (pure DOM-free helpers with colocated Vitest tests, `vscode`-free code-bridge helper with `node --test`, `POST` per Constitution IX, type narrowing over `as` casts, Proves/Steps JSDoc on Playwright e2e tests, no comment narration)
+- [x] A-015 Verification gates: `just lint`, `just test-backend`, code-bridge `tsc --noEmit` + `node --test`, `just test-frontend`, Playwright e2e for `terminal-links`, and `just build` all pass
 
 ## Assumptions
 
@@ -166,3 +166,13 @@
 | 10 | Confident | Degrade gracefully for unreachable code-server (error toast + Copy, no dead split) and uninstalled bridge (expand Code + `xk code-server update` info toast + Copy) | Keeps layout clean when code-server is down while remaining helpful when VSIX is missing | S:65 R:80 A:85 D:70 |
 
 10 assumptions (3 certain, 7 confident, 0 tentative).
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/codeopen.go:352-357` — `findLiveCodeOpenHost` iterates `tabMatches` in reverse `ReadRecords` order (sorted lexicographically by `HostID`), not by `StartedAt`; sorting `tabMatches` by parsed `StartedAt` descending would match `codebridge.TabStartedAt`'s newest-wins semantics when two extension hosts overlap after a code-root change.
+- should-fix — `app/backend/api/codeopen.go:254-261` — `containsString` duplicates stdlib `slices.Contains` (`reuse-existing-utility`), which is already used throughout `app/backend/api/` (`servers.go`, `hop.go`, `pr_nudge.go`).
+- should-fix — `app/frontend/src/app.tsx:3919-3998` — `case "ok"` duplicates desktop `addSurface`/`applyLayout` from `expandCodeTile()` (and omits the full-layout toast on mobile if `addSurface` returns `null`), and the `retry` switch repeats the same error-toast branches as the first `switch (res.status)`.
