@@ -22,6 +22,7 @@ import (
 	"hexokit/internal/clientkind"
 	"hexokit/internal/sessions"
 	"hexokit/internal/tmux"
+	"hexokit/internal/tmuxmux"
 	"hexokit/internal/validate"
 )
 
@@ -173,10 +174,66 @@ type controlIn struct {
 	NoSelect bool   `json:"noSelect,omitempty"`
 }
 
+// TerminalMuxMode selects the terminal WebSocket relay transport.
+type TerminalMuxMode string
+
+const (
+	TerminalMuxAuto   TerminalMuxMode = "auto"
+	TerminalMuxMux    TerminalMuxMode = "mux"
+	TerminalMuxLegacy TerminalMuxMode = "legacy"
+)
+
+// ParseTerminalMuxMode parses RK_TERMINAL_MUX into a TerminalMuxMode.
+// Empty string defaults to TerminalMuxAuto.
+func ParseTerminalMuxMode(raw string) (TerminalMuxMode, bool) {
+	switch strings.TrimSpace(strings.ToLower(raw)) {
+	case "", string(TerminalMuxAuto):
+		return TerminalMuxAuto, true
+	case string(TerminalMuxMux):
+		return TerminalMuxMux, true
+	case string(TerminalMuxLegacy):
+		return TerminalMuxLegacy, true
+	default:
+		return TerminalMuxAuto, false
+	}
+}
+
+func terminalMuxModeFromEnv() TerminalMuxMode {
+	raw := os.Getenv("RK_TERMINAL_MUX")
+	mode, ok := ParseTerminalMuxMode(raw)
+	if !ok {
+		slog.Warn("invalid RK_TERMINAL_MUX value; defaulting to auto", "value", raw)
+		return TerminalMuxAuto
+	}
+	return mode
+}
+
+func (s *Server) muxPool() *tmuxmux.Pool {
+	if s != nil && s.tmuxMuxPool != nil {
+		return s.tmuxMuxPool
+	}
+	return tmuxmux.DefaultPool
+}
+
+func (s *Server) probeFeatures(ctx context.Context) tmux.Features {
+	if s != nil && s.probeBinaryFeaturesFn != nil {
+		return s.probeBinaryFeaturesFn(ctx)
+	}
+	return tmux.ProbeFeatures(ctx)
+}
+
+func (s *Server) serverFeatures(ctx context.Context, server string) tmux.Features {
+	if s != nil && s.serverFeaturesFn != nil {
+		return s.serverFeaturesFn(ctx, server)
+	}
+	return tmux.ServerFeatures(ctx, server)
+}
+
 // openedFrame / closedFrame are the server → client control frames.
 type openedFrame struct {
-	Op string `json:"op"` // "opened"
-	ID uint32 `json:"id"`
+	Op  string `json:"op"` // "opened"
+	ID  uint32 `json:"id"`
+	Mux bool   `json:"mux,omitempty"`
 }
 
 type closedFrame struct {
@@ -190,48 +247,54 @@ type closedFrame struct {
 // JSON text frame) rides the priority tier; `data` (a binary payload, already
 // prefixed with the u32 BE stream id) is bulk unless len ≤ shortFrameMax.
 type outFrame struct {
-	control []byte // non-nil ⇒ a JSON text control frame (always priority)
-	data    []byte // non-nil ⇒ a binary data frame (already stream-id-prefixed)
+	control     []byte // non-nil ⇒ a JSON text control frame (always priority)
+	data        []byte // non-nil ⇒ a binary data frame (already stream-id-prefixed)
+	creditBytes uint32 // non-zero ⇒ AckBytes after successful socket write
 }
 
 func (f outFrame) isText() bool { return f.control != nil }
 func (f outFrame) short() bool  { return f.control != nil || len(f.data) <= 4+shortFrameMax }
 
-// stream is one muxed pane relay. It owns the attach process + PTY and a bounded
-// send queue drained by the connection's single writer.
+// stream is one muxed pane relay. It owns either a stream-mux virtual-client
+// handle OR an attach process + PTY, plus a bounded send queue drained by the
+// connection's single writer.
 //
 // The queue is created at REGISTRATION time (before the async attach runs), so
 // the `opened` control frame can be enqueued onto the stream's OWN queue ahead
 // of any data frame — channel FIFO + the scheduler's short-frame priority then
 // guarantees the client sees `opened` before the first PTY byte (fixing the
 // data-before-opened race that wiped the client's deferred reset). A stream is a
-// PLACEHOLDER (ptmx/cancel/cmd nil) between registration and a successful
-// attach; a failed attach removes it before it ever produces data.
+// PLACEHOLDER (ptmx/muxHandle/cancel/cmd nil) between registration and a
+// successful attach; a failed attach removes it before it ever produces data.
 type stream struct {
 	id    uint32
-	queue chan outFrame // bounded (streamQueueDepth); full ⇒ PTY reader pauses
+	queue chan outFrame // bounded (streamQueueDepth); full ⇒ PTY/mux pump pauses
+
+	server    string
+	muxHandle *tmuxmux.StreamHandle
+	switchSeq atomic.Uint64
 
 	ptmx    *os.File
 	cancel  context.CancelFunc
 	cmd     *exec.Cmd
 	cleanup sync.Once
-	closed  chan struct{} // closed by teardown; the PTY reader selects on it
-	// unregister removes the attach's pid from the Server's attach registry.
-	// Set at publish alongside cmd; nil on a placeholder, the control
-	// pseudo-stream, or a failed attach — teardown's call is a no-op then.
+	closed  chan struct{} // closed by teardown; the PTY/mux reader selects on it
+	// unregister removes the attach's pid or virtual client name from the
+	// Server's attach registry. Set at publish alongside cmd/muxHandle; nil on a
+	// placeholder, the control pseudo-stream, or a failed attach.
 	unregister func()
 }
 
-// attachRegistry maps the pid of each relay-forked attach process to the facts
-// its conn knows (peer, device, live lastInbound). It is NOT a state store
-// (Constitution §II): it annotates only pids `tmux list-clients` already
-// reported, describing processes the daemon itself forked and dying with them
-// — a daemon restart empties it and kills every attach anyway (each is a child
-// PTY of the daemon). All methods are nil-receiver safe so a zero-value Server
-// (tests) needs no registry.
+// attachRegistry maps the pid of each relay-forked attach process (and the
+// client_name of each stream-mux virtual client) to the facts its conn knows
+// (peer, device, live lastInbound). It is NOT a state store (Constitution §II):
+// it annotates only clients `tmux list-clients` already reported, dying with
+// the daemon. All methods are nil-receiver safe so a zero-value Server (tests)
+// needs no registry.
 type attachRegistry struct {
-	mu    sync.Mutex
-	byPID map[int]sessions.AttachMeta
+	mu     sync.Mutex
+	byPID  map[int]sessions.AttachMeta
+	byName map[string]sessions.AttachMeta
 }
 
 func (r *attachRegistry) register(pid int, m sessions.AttachMeta) {
@@ -239,6 +302,9 @@ func (r *attachRegistry) register(pid int, m sessions.AttachMeta) {
 		return
 	}
 	r.mu.Lock()
+	if r.byPID == nil {
+		r.byPID = make(map[int]sessions.AttachMeta)
+	}
 	r.byPID[pid] = m
 	r.mu.Unlock()
 }
@@ -252,19 +318,50 @@ func (r *attachRegistry) unregister(pid int) {
 	r.mu.Unlock()
 }
 
+func (r *attachRegistry) registerName(name string, m sessions.AttachMeta) {
+	if r == nil || name == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.byName == nil {
+		r.byName = make(map[string]sessions.AttachMeta)
+	}
+	r.byName[name] = m
+	r.mu.Unlock()
+}
+
+func (r *attachRegistry) unregisterName(name string) {
+	if r == nil || name == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.byName, name)
+	r.mu.Unlock()
+}
+
 // Lookup answers the sessions.AttachResolver question; a nil registry resolves
-// nothing (every viewer stays kind "tty").
-func (r *attachRegistry) Lookup(pid int) (sessions.AttachMeta, bool) {
+// nothing (every viewer stays kind "tty"). Checks virtual-client name first
+// (since all virtual clients on one mux share mux_pid), then falls back to pid.
+func (r *attachRegistry) Lookup(pid int, clientName string) (sessions.AttachMeta, bool) {
 	if r == nil {
 		return sessions.AttachMeta{}, false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m, ok := r.byPID[pid]
-	return m, ok
+	if clientName != "" {
+		if m, ok := r.byName[clientName]; ok {
+			return m, true
+		}
+	}
+	if pid > 0 {
+		if m, ok := r.byPID[pid]; ok {
+			return m, true
+		}
+	}
+	return sessions.AttachMeta{}, false
 }
 
-// snapshot returns a read-only copy of the registry for tests.
+// snapshot returns a read-only copy of the PID registry for tests.
 func (r *attachRegistry) snapshot() map[int]sessions.AttachMeta {
 	if r == nil {
 		return nil
@@ -274,6 +371,20 @@ func (r *attachRegistry) snapshot() map[int]sessions.AttachMeta {
 	out := make(map[int]sessions.AttachMeta, len(r.byPID))
 	for pid, m := range r.byPID {
 		out[pid] = m
+	}
+	return out
+}
+
+// snapshotNames returns a read-only copy of the client-name registry for tests.
+func (r *attachRegistry) snapshotNames() map[string]sessions.AttachMeta {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]sessions.AttachMeta, len(r.byName))
+	for name, m := range r.byName {
+		out[name] = m
 	}
 	return out
 }
@@ -308,6 +419,7 @@ type terminalsConn struct {
 	peer        string
 	device      string
 	connectedAt time.Time
+	forceLegacy bool
 	// lastInbound is the unix-second time of the last inbound frame, stored
 	// where the liveness deadline is re-armed; the attach registry reads it
 	// through a closure so viewer idle is never a copied stale value.
@@ -360,6 +472,8 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
+	forceLegacy := r.URL.Query().Get("relay") == string(TerminalMuxLegacy)
+
 	// Own lifecycle context rooted at Background — NOT r.Context(): after the WS
 	// upgrade the connection is hijacked and some servers cancel the request
 	// context, which would kill the writer immediately (same rationale as
@@ -374,6 +488,7 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 		peer:        s.resolvePeerName(r),
 		device:      deviceClass(r.UserAgent()),
 		connectedAt: time.Now(),
+		forceLegacy: forceLegacy,
 	}
 	tc.writeFrame = func(f outFrame) error {
 		conn.SetWriteDeadline(time.Now().Add(terminalsWriteWait))
@@ -438,6 +553,17 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 				Isolate:  ctl.Isolate,
 				NoSelect: ctl.NoSelect,
 			})
+		case "switch":
+			tc.switchStream(openOp{
+				Op:       ctl.Op,
+				ID:       ctl.ID,
+				Server:   ctl.Server,
+				WindowID: ctl.WindowID,
+				Cols:     ctl.Cols,
+				Rows:     ctl.Rows,
+				Isolate:  ctl.Isolate,
+				NoSelect: ctl.NoSelect,
+			})
 		case "resize":
 			tc.resizeStream(ctl.ID, ctl.Cols, ctl.Rows)
 		case "close":
@@ -470,10 +596,16 @@ func (tc *terminalsConn) handleDataFrame(msg []byte) {
 	tc.mu.Lock()
 	st := tc.streams[id]
 	var ptmx *os.File
+	var muxHandle *tmuxmux.StreamHandle
 	if st != nil {
-		ptmx = st.ptmx // read under the lock (attachStream publishes it under the lock)
+		ptmx = st.ptmx           // read under the lock (attachStream publishes it under the lock)
+		muxHandle = st.muxHandle // read under the lock
 	}
 	tc.mu.Unlock()
+	if muxHandle != nil {
+		_ = muxHandle.Write(msg[4:])
+		return
+	}
 	// A nil ptmx is a PLACEHOLDER stream still attaching — drop the keystroke
 	// (the PTY isn't ready; the client re-sends interactively).
 	if ptmx == nil {
@@ -532,6 +664,121 @@ func (tc *terminalsConn) startStream(op openOp) {
 	tc.mu.Unlock()
 
 	go tc.attachStream(op, st)
+}
+
+// switchStream retargets an existing stream ID to a new window/server. On a
+// same-server stream-mux stream, it issues in-place OP_SWITCH so the virtual
+// client retargets without tearing down; on legacy PTY streams or cross-server
+// switches, it tears down the old attach and re-attaches cleanly under the same ID.
+func (tc *terminalsConn) switchStream(op openOp) {
+	if validate.ValidateWindowID(op.WindowID, "Window ID") != "" {
+		tc.closeStream(op.ID, closeWindowNotFound, "Window not found")
+		return
+	}
+
+	targetServer := serverFromRequestValue(op.Server)
+
+	tc.mu.Lock()
+	select {
+	case <-tc.done:
+		tc.mu.Unlock()
+		return
+	default:
+	}
+	old := tc.streams[op.ID]
+	if old != nil && old.muxHandle != nil && old.server == targetServer {
+		seq := old.switchSeq.Add(1)
+		tc.mu.Unlock()
+		go func() {
+			isolate := op.Isolate
+			if !isolate && tc.s.tmux != nil {
+				if pinSession, ok := tmux.PinSessionName(op.WindowID); ok {
+					pinCtx, pinCancel := context.WithTimeout(context.Background(), resolveTimeout)
+					if tc.s.tmux.HasSession(pinCtx, targetServer, pinSession) {
+						isolate = true
+					}
+					pinCancel()
+				}
+			}
+			tc.mu.Lock()
+			cur := tc.streams[op.ID]
+			tc.mu.Unlock()
+			if cur != old || old.switchSeq.Load() != seq {
+				return
+			}
+			select {
+			case <-old.closed:
+				return
+			case <-tc.done:
+				return
+			default:
+			}
+			if err := old.muxHandle.SwitchAsync(tmuxmux.SwitchReq{
+				WindowID: op.WindowID,
+				Cols:     op.Cols,
+				Rows:     op.Rows,
+				Isolate:  isolate,
+				NoSelect: op.NoSelect,
+			}); err != nil {
+				tc.closeStreamIf(old, closeNormal, "closed")
+			}
+		}()
+		return
+	}
+
+	newSt := &stream{
+		id:     op.ID,
+		queue:  make(chan outFrame, streamQueueDepth),
+		closed: make(chan struct{}),
+	}
+	tc.streams[op.ID] = newSt
+	tc.mu.Unlock()
+
+	go func() {
+		if old != nil {
+			old.teardown()
+		}
+		tc.attachStream(op, newSt)
+	}()
+}
+
+// useStreamMux decides whether a stream open targeting server should use the
+// binary stream-mux pool or the legacy PTY relay. Returns (false, reason) with
+// a non-empty reason only when RK_TERMINAL_MUX=mux is explicitly requested on a
+// server that does not support stream-mux (fail-closed rather than silent fallback).
+func (tc *terminalsConn) useStreamMux(ctx context.Context, server string) (bool, string) {
+	if tc.forceLegacy {
+		return false, ""
+	}
+	mode := terminalMuxModeFromEnv()
+
+	//exhaustive:enforce
+	switch mode {
+	case TerminalMuxLegacy:
+		return false, ""
+	case TerminalMuxAuto:
+		pool := tc.s.muxPool()
+		if pool == nil || !pool.IsEnabled() {
+			return false, ""
+		}
+		if !tc.s.probeFeatures(ctx).StreamMux || !tc.s.serverFeatures(ctx, server).StreamMux {
+			return false, ""
+		}
+		return true, ""
+	case TerminalMuxMux:
+		pool := tc.s.muxPool()
+		if pool == nil {
+			return false, "stream-mux pool unavailable"
+		}
+		if !tc.s.probeFeatures(ctx).StreamMux || !tc.s.serverFeatures(ctx, server).StreamMux {
+			return false, "tmux server does not support stream-mux"
+		}
+		if !pool.IsEnabled() {
+			pool.Enable()
+		}
+		return true, ""
+	}
+	return false, ""
 }
 
 // forceTERM returns a copy of env with TERM set to xterm-256color, replacing
@@ -641,6 +888,18 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 		default:
 			return true
 		}
+	}
+
+	featCtx, featCancel := context.WithTimeout(context.Background(), resolveTimeout)
+	useMux, muxFailReason := tc.useStreamMux(featCtx, server)
+	featCancel()
+	if muxFailReason != "" {
+		failClosed(closeAttachFailed, muxFailReason)
+		return
+	}
+	if useMux {
+		tc.attachMuxStream(op, st, server, failClosed, stillLive)
+		return
 	}
 
 	// Resolve the session to attach to, in pick order pin → iso → home. A
@@ -790,7 +1049,7 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 	// sees `opened` before the first data frame (M2). Best-effort: if the stream
 	// closed between the publish and here, teardown handles it.
 	select {
-	case st.queue <- outFrame{control: mustMarshalOpened(op.ID)}:
+	case st.queue <- outFrame{control: mustMarshalOpened(op.ID, false)}:
 		tc.signalWake()
 	case <-st.closed:
 		return
@@ -802,6 +1061,138 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 	// goroutine on the channel send (backpressure — the PTY reader pauses,
 	// pushing the stall into tmux's per-client buffering), never dropping bytes.
 	go tc.pumpPTY(st)
+}
+
+func (tc *terminalsConn) attachMuxStream(op openOp, st *stream, server string, failClosed func(int, string), stillLive func() bool) {
+	tc.s.reloadConfigForAttach(server)
+
+	cols := op.Cols
+	rows := op.Rows
+	if cols == 0 || rows == 0 {
+		cols = 80
+		rows = 24
+	}
+
+	isolate := op.Isolate
+	openCtx, openCancel := context.WithTimeout(context.Background(), resolveTimeout)
+	if !isolate && tc.s.tmux != nil {
+		if pinSession, ok := tmux.PinSessionName(op.WindowID); ok && tc.s.tmux.HasSession(openCtx, server, pinSession) {
+			isolate = true
+		}
+	}
+	handle, err := tc.s.muxPool().Open(openCtx, server, tmuxmux.OpenReq{
+		WindowID: op.WindowID,
+		Cols:     cols,
+		Rows:     rows,
+		Isolate:  isolate,
+		NoSelect: op.NoSelect,
+	})
+	openCancel()
+	if err != nil {
+		if !stillLive() {
+			failClosed(closeNormal, "closed")
+			return
+		}
+		var ce *tmuxmux.ClosedError
+		if errors.As(err, &ce) {
+			code := ce.Code
+			if code == 0 {
+				code = closeAttachFailed
+			}
+			reason := ce.Reason
+			if reason == "" {
+				reason = "closed"
+			}
+			failClosed(code, reason)
+			return
+		}
+		slog.Error("terminals: stream-mux open failed", "err", err, "server", server, "windowID", op.WindowID)
+		failClosed(closeAttachFailed, "Failed to attach via stream-mux")
+		return
+	}
+
+	tc.mu.Lock()
+	if tc.streams[op.ID] != st {
+		tc.mu.Unlock()
+		_ = handle.Close()
+		return
+	}
+	st.muxHandle = handle
+	st.server = server
+	clientName := handle.ClientName()
+	if clientName != "" {
+		st.unregister = func() { tc.s.attachRegistry.unregisterName(clientName) }
+		tc.s.attachRegistry.registerName(clientName, sessions.AttachMeta{
+			Peer:        tc.peer,
+			Device:      tc.device,
+			ConnectedAt: tc.connectedAt,
+			LastInbound: tc.lastInbound.Load,
+		})
+	}
+	tc.mu.Unlock()
+
+	select {
+	case st.queue <- outFrame{control: mustMarshalOpened(op.ID, true)}:
+		tc.signalWake()
+	case <-st.closed:
+		return
+	case <-tc.done:
+		return
+	}
+
+	go tc.pumpMux(st)
+}
+
+func (tc *terminalsConn) pumpMux(st *stream) {
+	for {
+		select {
+		case ev, ok := <-st.muxHandle.Events():
+			if !ok {
+				tc.closeStreamIf(st, closeNormal, "closed")
+				return
+			}
+			if ev.Opened != nil {
+				select {
+				case st.queue <- outFrame{control: mustMarshalOpened(st.id, true)}:
+					tc.signalWake()
+				case <-st.closed:
+					return
+				case <-tc.done:
+					return
+				}
+				continue
+			}
+			if ev.Closed != nil {
+				code := ev.Closed.Code
+				if code == 0 {
+					code = closeNormal
+				}
+				reason := ev.Closed.Reason
+				if reason == "" {
+					reason = "closed"
+				}
+				tc.closeStreamIf(st, code, reason)
+				return
+			}
+			if len(ev.Data) > 0 {
+				frame := make([]byte, 4+len(ev.Data))
+				binary.BigEndian.PutUint32(frame[:4], st.id)
+				copy(frame[4:], ev.Data)
+				select {
+				case st.queue <- outFrame{data: frame, creditBytes: uint32(len(ev.Data))}:
+					tc.signalWake()
+				case <-st.closed:
+					return
+				case <-tc.done:
+					return
+				}
+			}
+		case <-st.closed:
+			return
+		case <-tc.done:
+			return
+		}
+	}
 }
 
 // attachArgv composes the tmux attach argv for a stream: server selection and
@@ -877,7 +1268,7 @@ func (tc *terminalsConn) pumpPTY(st *stream) {
 			if err != io.EOF {
 				slog.Debug("terminals: pty read error", "err", err, "id", st.id)
 			}
-			tc.closeStream(st.id, closeNormal, "closed")
+			tc.closeStreamIf(st, closeNormal, "closed")
 			return
 		}
 		payload := filter.process(buf[:n])
@@ -966,6 +1357,9 @@ func (tc *terminalsConn) drainReady() (bool, error) {
 				if err := tc.writeFrame(f); err != nil {
 					return wrote, err
 				}
+				if f.creditBytes > 0 && st.muxHandle != nil {
+					st.muxHandle.AckBytes(f.creditBytes)
+				}
 				wrote = true
 			default:
 				goto nextStreamShort
@@ -982,6 +1376,9 @@ func (tc *terminalsConn) drainReady() (bool, error) {
 		}
 		if err := tc.writeFrame(stashedBulk[i]); err != nil {
 			return wrote, err
+		}
+		if stashedBulk[i].creditBytes > 0 && streams[i].muxHandle != nil {
+			streams[i].muxHandle.AckBytes(stashedBulk[i].creditBytes)
 		}
 		wrote = true
 	}
@@ -1021,10 +1418,16 @@ func (tc *terminalsConn) resizeStream(id uint32, cols, rows uint16) {
 	tc.mu.Lock()
 	st := tc.streams[id]
 	var ptmx *os.File
+	var muxHandle *tmuxmux.StreamHandle
 	if st != nil {
 		ptmx = st.ptmx
+		muxHandle = st.muxHandle
 	}
 	tc.mu.Unlock()
+	if muxHandle != nil {
+		_ = muxHandle.Resize(cols, rows)
+		return
+	}
 	if ptmx == nil {
 		return
 	}
@@ -1046,6 +1449,27 @@ func (tc *terminalsConn) closeStream(id uint32, code int, reason string) {
 	}
 	st.teardown()
 	tc.emitClosed(id, code, reason)
+}
+
+// closeStreamIf tears down st only if it is still the registered stream for
+// st.id, preventing a replaced stream's pump from closing a newer stream on
+// fallback switch.
+func (tc *terminalsConn) closeStreamIf(st *stream, code int, reason string) {
+	if st == nil {
+		return
+	}
+	tc.mu.Lock()
+	cur := tc.streams[st.id]
+	if cur == st {
+		delete(tc.streams, st.id)
+	}
+	tc.mu.Unlock()
+	if cur != st {
+		st.teardown()
+		return
+	}
+	st.teardown()
+	tc.emitClosed(st.id, code, reason)
 }
 
 // teardown closes all streams and stops the writer. Called once on read-loop
@@ -1076,8 +1500,8 @@ func (tc *terminalsConn) teardown() {
 // enqueued onto the stream's OWN queue in attachStream, ahead of any data frame,
 // so channel FIFO + short-frame priority guarantees the client sees opened→data
 // (M2).
-func mustMarshalOpened(id uint32) []byte {
-	b, _ := json.Marshal(openedFrame{Op: "opened", ID: id})
+func mustMarshalOpened(id uint32, mux bool) []byte {
+	b, _ := json.Marshal(openedFrame{Op: "opened", ID: id, Mux: mux})
 	return b
 }
 
@@ -1132,11 +1556,14 @@ func (st *stream) teardown() {
 		if st.ptmx != nil {
 			st.ptmx.Close()
 		}
-		// Unregister BEFORE the kill: the pid stays allocated until the
-		// process is reaped, so removing the registry entry first means a
-		// reused pid can never briefly alias this dead attach.
+		// Unregister BEFORE the kill/close: the pid or virtual client name stays
+		// active until torn down, so removing the registry entry first prevents
+		// brief aliasing on reuse.
 		if st.unregister != nil {
 			st.unregister()
+		}
+		if st.muxHandle != nil {
+			_ = st.muxHandle.Close()
 		}
 		killAndReapAttach(st.cmd)
 	})

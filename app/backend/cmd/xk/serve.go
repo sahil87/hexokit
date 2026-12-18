@@ -36,6 +36,7 @@ import (
 	"hexokit/internal/telemetry"
 	"hexokit/internal/tmux"
 	"hexokit/internal/tmuxctl"
+	"hexokit/internal/tmuxmux"
 	"hexokit/internal/updatecheck"
 
 	"github.com/spf13/cobra"
@@ -415,6 +416,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 				slog.Warn("tmux command pipe shutdown error", "err", err)
 			}
 		}()
+		tmuxmux.Enable()
+		defer tmuxmux.CloseAll()
 
 		// Agent-CLI facts: seed from the state-home cache, read gig once, apply
 		// to the delivery engines, then watch the gig executable on its own
@@ -517,7 +520,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 		// unwired and the notify degrade stands).
 		var snapStore *snapshot.Store
 		var snapshotter *snapshot.Snapshotter
-		supervisor.OnSocketRemoved = tmux.EvictCommandPipe
+		supervisor.OnSocketRemoved = func(name string) {
+			tmux.EvictCommandPipe(name)
+			tmuxmux.Evict(name)
+		}
 		if snapDir, err := snapshot.DefaultDir(); err != nil {
 			slog.Warn("layout snapshots disabled: state dir unresolvable", "err", err)
 		} else {
@@ -526,6 +532,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 			snapshotter = snapshot.NewSnapshotter(supervisor, snapStore)
 			supervisor.OnSocketRemoved = func(name string) {
 				tmux.EvictCommandPipe(name)
+				tmuxmux.Evict(name)
 				snapshotter.OnServerRemoved(name)
 			}
 			apiServer.SetServerKillNotifier(snapshotter.NoteAuditedKill)
@@ -653,9 +660,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown error", "err", err)
 		}
-		// Close async ChatStats workers before tearing down tmux command pipes
-		// and stdioexec pools so in-flight calls drain cleanly.
+		// Close async ChatStats workers before tearing down tmux stream-mux
+		// pools, command pipes, and stdioexec pools so in-flight calls drain cleanly.
 		chatStatsWorker.Close()
+		tmuxmux.CloseAll()
 		if err := tmux.CloseCommandPipes(); err != nil {
 			slog.Warn("tmux command pipe shutdown error", "err", err)
 		}
