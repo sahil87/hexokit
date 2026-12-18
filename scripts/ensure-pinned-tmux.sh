@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download, SHA256-verify (fail-closed), and cache the pinned sahil87/tmux
+# Download, SHA256-verify (fail-closed), and cache the pinned shllai/tmux
 # release defined in configs/tmux/pinned-version.env, then print the cached
 # bin directory path on stdout (suitable for PATH prepending).
 set -euo pipefail
@@ -71,7 +71,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-base_url="${RK_TMUX_DOWNLOAD_BASE_URL:-https://github.com/sahil87/tmux/releases/download}"
+base_url="${RK_TMUX_DOWNLOAD_BASE_URL:-https://github.com/shllai/tmux/releases/download}"
 tarball_name="tmux-${TMUX_VERSION}-${os}-${arch}.tar.gz"
 url="${base_url%/}/v${TMUX_VERSION}/${tarball_name}"
 archive="$tmp_dir/$tarball_name"

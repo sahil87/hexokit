@@ -41,7 +41,7 @@ func isolateState(t *testing.T) {
 // TestInstallHint pins the one sentence: cmd/xk's copy is a delegate, so this
 // is the byte-level contract every gig-missing error shares.
 func TestInstallHint(t *testing.T) {
-	want := "gig is required for starting an agent: install it with shll install (brew install sahil87/tap/gig)"
+	want := "gig is required for starting an agent: install it with shll install gig (https://shll.ai/install)"
 	if got := InstallHint("starting an agent"); got != want {
 		t.Errorf("InstallHint = %q, want %q", got, want)
 	}

@@ -8,10 +8,10 @@ A "riff" is one disposable workspace: one branch, one worktree, one tmux window,
 
 - You must be running inside a tmux session (`$TMUX` set).
 - You must be inside a git repository, or pass `--repo <path>` naming the repo's top-level directory.
-- [`wt`](https://github.com/sahil87/wt) must be on your `PATH`.
+- [`wt`](https://github.com/shllai/wt) must be on your `PATH`.
 - The launcher (`claude --dangerously-skip-permissions` by default) must be available.
 
-The launcher is resolved through [`gig`](https://github.com/sahil87/gig), which owns the agent CLI definitions, roles and presets: riff asks `gig who session --json` for the agent CLI, model and effort the session role gets, so it can point at any agent CLI gig defines. On a resolution failure riff falls back to the default launcher; a machine without gig stops riff with an install hint, because delivery and agent detection also read gig's facts.
+The launcher is resolved through [`gig`](https://github.com/shllai/gig), which owns the agent CLI definitions, roles and presets: riff asks `gig who session --json` for the agent CLI, model and effort the session role gets, so it can point at any agent CLI gig defines. On a resolution failure riff falls back to the default launcher; a machine without gig stops riff with an install hint, because delivery and agent detection also read gig's facts.
 
 ## Quick start
 

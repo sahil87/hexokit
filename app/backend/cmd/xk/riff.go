@@ -73,7 +73,7 @@ from HexoKit's riff_presets, and parallel spawning across N worktrees via --coun
 Prerequisites:
   - You must be inside a tmux session ($TMUX set).
   - You must be inside a git repository (or pass --repo <path>).
-  - 'wt' must be on your PATH (https://github.com/sahil87/wt).
+  - 'wt' must be on your PATH (https://github.com/shllai/wt).
   - 'gig' on PATH is required for panes that launch an agent (--skill panes
     and riff presets): it resolves the launcher, and when it is missing the
     command stops with an install hint before anything is created. There is
@@ -558,7 +558,7 @@ func checkPreconditions(server, repoRoot, originalTMUX string) error {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: not inside a tmux session ($TMUX unset) — start tmux first (or pass -L <server> to address a server by name)"}
 	}
 	if _, err := exec.LookPath("wt"); err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: wt not found on PATH (required companion tool — see https://github.com/sahil87/wt)"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: wt not found on PATH (required companion tool — see https://github.com/shllai/wt)"}
 	}
 	if repoRoot == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: not inside a git repository — cd into a repo or pass --repo <path>"}

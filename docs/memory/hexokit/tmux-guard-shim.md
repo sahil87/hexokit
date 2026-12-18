@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Bare-`kill-server` tmux guard: built-in detection on `sahil87/tmux >= 3.8a-hk4`, shim retirement in `xk agent setup`, conditional `xk shell-init` PATH re-assert, stock-tmux `xk mux guard` PATH shim fallback, permanent `tmux-guard` alias, real-tmux resolution, fail-open behavior, and `xk doctor` diagnostics."
+description: "Bare-`kill-server` tmux guard: built-in detection on `shllai/tmux >= 3.8a-hk4`, shim retirement in `xk agent setup`, conditional `xk shell-init` PATH re-assert, stock-tmux `xk mux guard` PATH shim fallback, permanent `tmux-guard` alias, real-tmux resolution, fail-open behavior, and `xk doctor` diagnostics."
 ---
 # tmux Guard PATH Shim (`xk mux guard`)
 
@@ -17,7 +17,7 @@ tmux pane kills the host tmux server it lives in — a class prose guidance
 - **Built-in guard detection** (`app/backend/internal/tmux/version.go`) —
   `BuiltinKillServerGuardFork = 4`, `(v Version) HasBuiltinKillServerGuard() bool`,
   package-level `HasBuiltinKillServerGuard(ver string) bool`, and
-  `VersionOfBinary(ctx, bin)` detect `sahil87/tmux >= 3.8a-hk4` (which blocks
+  `VersionOfBinary(ctx, bin)` detect `shllai/tmux >= 3.8a-hk4` (which blocks
   bare `tmux kill-server` natively). On guarded builds, `xk agent setup` skips
   installing `~/.local/share/rk/shims/tmux` and retires any existing rk-owned
   `tmux` shim while keeping `rk-browser`, `xdg-open`, and the shared PATH block
@@ -33,7 +33,7 @@ tmux pane kills the host tmux server it lives in — a class prose guidance
 - **The stock-`tmux` shim** at `~/.local/share/rk/shims/tmux` — a self-healing
   `#!/bin/sh` script that probes the embedded rk path, execs `xk mux guard`, or
   fails open to the real tmux. `xk agent setup` installs it on stock `tmux` or
-  pre-`3.8a-hk4` builds, removes it on guarded `sahil87/tmux >= 3.8a-hk4` or
+  pre-`3.8a-hk4` builds, removes it on guarded `shllai/tmux >= 3.8a-hk4` or
   `--uninstall`, and manages the marker-owned shell startup block shared with
   the browser openers. See [agent-state](/hexokit/agent-state.md) § `xk agent setup`.
 - **A conditional `xk shell-init zsh|bash` PATH re-assert**
@@ -42,7 +42,7 @@ tmux pane kills the host tmux server it lives in — a class prose guidance
   the front of `PATH` from `.zshrc`/`.bashrc` after login-profile prepends such
   as `brew shellenv`.
 - **A `xk doctor` check** (`tmux guard`) reporting built-in guard status on
-  guarded `sahil87/tmux` or legacy shim install state and PATH resolution on
+  guarded `shllai/tmux` or legacy shim install state and PATH resolution on
   stock `tmux`.
 
 The guard covers **every** harness that resolves `tmux` through `PATH` — Claude
@@ -309,7 +309,7 @@ is available under `--dry-run`.
   and `.bashrc`. Uninstall removes the owned shims and the block while preserving
   the rest of each startup file.
 
-#### Scenario: guarded `sahil87/tmux` retires redundant `tmux` shim
+#### Scenario: guarded `shllai/tmux` retires redundant `tmux` shim
 - **GIVEN** a host resolving `tmux 3.8a-hk5` and an existing rk-owned
   `~/.local/share/rk/shims/tmux`
 - **WHEN** `xk agent setup --yes` runs
@@ -356,10 +356,10 @@ The `tmux guard` check SHALL be pure over an injected
 
 | State | Verdict |
 |-------|---------|
-| No file at the shim path, and `lookPath("tmux")` resolves to guarded `sahil87/tmux >= 3.8a-hk4` | OK + note `built-in (<ver>); PATH resolves directly to <path>` |
+| No file at the shim path, and `lookPath("tmux")` resolves to guarded `shllai/tmux >= 3.8a-hk4` | OK + note `built-in (<ver>); PATH resolves directly to <path>` |
 | No file at the shim path, stock/pre-`3.8a-hk4`/unknown `tmux` | OK + note "not installed (optional …)" |
 | File exists but cannot be read | FAIL + permissions hint (PATH resolution needs no read permission, so tmux may already be dying against it) |
-| Regular rk-owned shim (`hasShimOwnership` or contains `tmux-guard`) at the shim path, and `findRealTmux` resolves to guarded `sahil87/tmux >= 3.8a-hk4` | OK + note `built-in (<ver>); redundant shim still at <shimPath> (run 'xk agent setup' to remove)` |
+| Regular rk-owned shim (`hasShimOwnership` or contains `tmux-guard`) at the shim path, and `findRealTmux` resolves to guarded `shllai/tmux >= 3.8a-hk4` | OK + note `built-in (<ver>); redundant shim still at <shimPath> (run 'xk agent setup' to remove)` |
 | Marker-less non-HexoKit file or symlink at the shim path | OK + note (a user file, not an installed shim) |
 | Stock/pre-`3.8a-hk4` shim's embedded rk path missing or not executable, or its exec line unparseable | FAIL + `xk agent setup` re-install hint naming the dangling path and the ~3s-stall-then-unguarded consequence |
 | Stock/pre-`3.8a-hk4` shim installed, `LookPath("tmux")` resolves elsewhere, or nowhere | FAIL + PATH-ordering hint (open a new shell / check the block) |
@@ -695,7 +695,7 @@ checks `[ -e "$HOME/.local/share/rk/shims/tmux" ]` at eval time, drops every
 occurrence of the shims dir from `PATH`, and prepends it once. The
 `xk agent setup` block in `.zshenv`/`.bashrc` stays as the first assertion.
 **Why**: Omitting the block keeps `xk shell-init` output clean on hosts with
-guarded `sahil87/tmux >= 3.8a-hk4` (where `rk-browser` and `xdg-open` never
+guarded `shllai/tmux >= 3.8a-hk4` (where `rk-browser` and `xdg-open` never
 collide with `shll/bin` or Homebrew), while gating on `shims/tmux` at eval time
 ensures any previously cached snippet stops re-asserting as soon as
 `xk agent setup` removes the redundant `tmux` shim. On stock-`tmux` hosts that

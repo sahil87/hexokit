@@ -204,7 +204,7 @@ func readEventsResult(ctx context.Context, args []string) (EventsResult, error) 
 
 // errGigRequired wraps gigsettings.ErrNotInstalled with the install hint, so
 // a direct client caller learns how to fix it while errors.Is keeps working.
-var errGigRequired = fmt.Errorf("%w — install it with shll install (brew install sahil87/tap/gig)", gigsettings.ErrNotInstalled)
+var errGigRequired = fmt.Errorf("%w — install it with shll install gig (https://shll.ai/install)", gigsettings.ErrNotInstalled)
 
 // readEventsEnvelope runs one events command through the shared runner. A
 // non-zero exit carrying a valid schema-1 envelope is data — status and

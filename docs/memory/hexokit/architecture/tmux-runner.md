@@ -110,9 +110,9 @@ Consumers: in-package `CreateSession` (`RunOpts{Env: CleanEnvForServer(), Dir: S
 
 `ScrubClientEnv()` returns `os.Environ()` minus `TMUX` and `TMUX_PANE` — shared by `newRunCmd`, `features.go`'s binary probe, and `internal/tmuxctl`'s plain-pipe control dial.
 
-### Custom `sahil87/tmux` Capability Probe (`features.go`)
+### Custom `shllai/tmux` Capability Probe (`features.go`)
 
-`internal/tmux/features.go` feature-detects optional custom capabilities advertised by `sahil87/tmux` (`3.8a-hk1`) via `#{hexokit_features}` (`"option-notify,no-target,no-pty"`), degrading cleanly to zero `Features{}` on stock `tmux` (5sew):
+`internal/tmux/features.go` feature-detects optional custom capabilities advertised by `shllai/tmux` (`3.8a-hk1`) via `#{hexokit_features}` (`"option-notify,no-target,no-pty"`), degrading cleanly to zero `Features{}` on stock `tmux` (5sew):
 
 - **`Features{OptionNotify, NoTarget, NoPTY bool}`** and pure **`ParseFeatures(raw string) Features`** (comma-separated token parser; empty output and unknown tokens yield `false`).
 - **`ProbeFeatures(ctx context.Context) Features`**: resolves the real tmux binary via `ResolveBinary(nil)` (`filepath.EvalSymlinks` + `os.Stat` → `{path, size, mtimeNano}`), caches results in memory per binary identity so on-disk binary upgrades invalidate automatically, and runs the probe on an isolated temporary socket (`-S <tmpdir>/s -f /dev/null start-server ; display-message -p #{hexokit_features} ; kill-server`, bounded by `featureProbeTimeout = 3s`, `os.RemoveAll` on defer) so live or default tmux servers are never touched. Cancellation/timeout errors return zero `Features` without poisoning the cache.

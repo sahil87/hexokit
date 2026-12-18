@@ -1,0 +1,8 @@
+# `xk riff --help` references shllai/wt instead of sahil87/wt.
+xk riff --help | grep -F "'wt' must be on your PATH"
+# `xk riff` without wt on PATH prints the shllai/wt precondition message.
+rkbin=$(command -v rk); bin=$(mktemp -d); ln -s "$rkbin" "$bin/rk"; for t in tmux git sh; do p=$(command -v "$t") && ln -s "$p" "$bin/$t"; done; PATH="$bin" "$bin/rk" riff -L demo 2>&1 || true
+# `xk doctor` without gig on PATH prints the shll install gig hint (no deprecated brew install sahil87/tap/gig).
+rkbin=$(command -v rk); bin=$(mktemp -d); ln -s "$rkbin" "$bin/rk"; for t in tmux git gh fab sh; do p=$(command -v "$t") && ln -s "$p" "$bin/$t"; done; PATH="$bin" "$bin/rk" doctor 2>&1 | grep 'gig version'
+# `xk mux process` without gig on PATH prints the updated gigfacts install hint.
+rkbin=$(command -v rk); bin=$(mktemp -d); ln -s "$rkbin" "$bin/rk"; for t in tmux sh; do p=$(command -v "$t") && ln -s "$p" "$bin/$t"; done; PATH="$bin" "$bin/rk" mux process %5 2>&1 || true

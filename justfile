@@ -97,7 +97,7 @@ test:
 test-release:
     scripts/test-release-suite.sh
 
-# Run the pinned sahil87/tmux fetcher verification tests
+# Run the pinned shllai/tmux fetcher verification tests
 test-pinned-tmux:
     scripts/test-ensure-pinned-tmux.sh
 

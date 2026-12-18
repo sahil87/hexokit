@@ -1,6 +1,6 @@
 # Notifications — Setup & Troubleshooting
 
-> [← Back to the README](https://github.com/sahil87/hexokit/blob/main/README.md)
+> [← Back to the README](https://github.com/shllai/hexokit/blob/main/README.md)
 
 HexoKit can send **Web Push** notifications — real OS-level banners that reach you
 even when the HexoKit tab is closed. They're delivered by the browser's push

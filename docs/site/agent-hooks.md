@@ -92,7 +92,7 @@ request; the answer, execution, and runtime reads are real. Async questions and
 child ownership use observed payloads and deterministic regressions, without
 a fresh live async-dialog or child-overwrite claim. Browser recordings are
 labeled **Codex 0.164.0 event replay**. Full results and limitations are in the
-[verification record](https://github.com/sahil87/hexokit/pull/1089).
+[verification record](https://github.com/shllai/hexokit/pull/1089).
 
 ## Honest gaps
 
