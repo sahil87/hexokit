@@ -164,8 +164,10 @@ tmp
 .uploads/
 test-results/
 app/frontend/test-results-demo/
+app/frontend/test-results-bench/
 app/desktop/test-results-demo/
 .demo/
+.bench/
 app/backend/rk
 
 # Go embed requires build/frontend/ to exist for compilation; track the .gitkeep

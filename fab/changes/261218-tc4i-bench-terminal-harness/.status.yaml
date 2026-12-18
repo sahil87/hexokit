@@ -1,0 +1,58 @@
+id: tc4i
+name: 261218-tc4i-bench-terminal-harness
+created: 2026-12-18T16:08:23Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 4
+    confident: 4
+    tentative: 0
+    unresolved: 0
+    score: 4.7
+    fuzzy: true
+    dimensions:
+        signal: 83.1
+        reversibility: 87.5
+        competence: 85.0
+        disambiguation: 81.9
+stage_metrics:
+    intake: {started_at: "2026-12-18T16:08:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-18T16:12:30Z", first_started_at: "2026-12-18T16:08:23Z", active_s: 166}
+    apply: {started_at: "2026-12-18T16:12:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:35:33Z", first_started_at: "2026-12-18T16:12:30Z", active_s: 1383}
+    review: {started_at: "2026-12-18T16:35:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:45:45Z", first_started_at: "2026-12-18T16:35:33Z", active_s: 612}
+    hydrate: {started_at: "2026-12-18T16:45:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:47:43Z", first_started_at: "2026-12-18T16:45:45Z", active_s: 118}
+    ship: {started_at: "2026-12-18T16:47:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:49:16Z", first_started_at: "2026-12-18T16:47:43Z", active_s: 93}
+prs:
+    - https://github.com/shllai/hexokit/pull/1482
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 3206
+    deleted: 292
+    net: 2914
+    excluding:
+        added: 2621
+        deleted: 290
+        net: 2331
+    tests:
+        added: 1154
+        deleted: 287
+        net: 867
+    computed_at: "2026-12-18T16:49:16Z"
+    computed_at_stage: ship
+summary: Add unified just bench-terminal benchmark harness, Schema v1 JSON/Markdown reporter, and PR-body benchmark contract
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-18T16:49:16Z

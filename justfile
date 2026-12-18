@@ -117,6 +117,10 @@ test-backend-race: _ensure-tmux-conf
 test-frontend:
     cd app/frontend && pnpm test
 
+# Run unified terminal-stack benchmarks and emit a PR-body Markdown table (JSON saved in .bench/)
+bench-terminal *args:
+    scripts/bench-terminal.sh {{args}}
+
 # Run Playwright e2e tests on this worktree's derived port triple (rig block
 # 21000–21299, app/backend/internal/portpolicy/ports.env; see
 # scripts/e2e-env.sh) with an isolated per-worktree tmux server,

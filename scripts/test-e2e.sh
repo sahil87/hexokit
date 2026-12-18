@@ -69,6 +69,11 @@ case "${RK_E2E_LANE:-web}" in
     PLAYWRIGHT_DIR="app/desktop"
     PLAYWRIGHT_CONFIG_ARGS=(--config playwright.demo.config.ts)
     ;;
+  bench)
+    E2E_WORKERS=1
+    PLAYWRIGHT_DIR="app/frontend"
+    PLAYWRIGHT_CONFIG_ARGS=(--config playwright.bench.config.ts)
+    ;;
   *)
     PLAYWRIGHT_DIR="app/frontend"
     ;;
@@ -188,8 +193,13 @@ E2E_DATA_HOME="$E2E_STATE_HOME/data"
 # per rig in the multi-rig lane). Empty until launch so cleanup running early
 # is a no-op for the group kill.
 DEV_PGIDS=()
+_bench_wan_active=0
 
 cleanup() {
+  if [ "${_bench_wan_active:-0}" = "1" ]; then
+    "$SCRIPT_DIR/gui-perf-link.sh" off >/dev/null 2>&1 || true
+    _bench_wan_active=0
+  fi
   # Kill ONLY the dev server's own process group — never `kill 0`.
   #
   # `kill 0` signals every process in THIS script's group. Because the script
@@ -245,6 +255,9 @@ cleanup() {
   rm -rf "$E2E_STATE_HOME"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Self-scoped stale-kill: probe ONLY the derived port triple. Nobody else can
 # own these ports — they are this worktree's by construction — so this claims
@@ -440,7 +453,7 @@ spawn_group() {
 if [ -n "${RK_E2E_APP_ROOT:-}" ]; then
   # RK_E2E_APP_ROOT (the demo lane's --before pass) serves another checkout's
   # code: `just dev` must resolve THAT tree's justfile and entrypoint.
-  spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
+  spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-auto} XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
 else
   # Build the backend binary once into the run's state home and run it directly
   # (no air / live-reload needed — the suite never edits Go sources mid-run,
@@ -453,7 +466,7 @@ else
   (cd "$REPO_ROOT/app/backend" && go build -o "$E2E_STATE_HOME/rk" ./cmd/xk)
   for (( i=0; i<E2E_WORKERS; i++ )); do
     _p="${RIG_PORT[$i]}"; _f="${RIG_FAMILY[$i]}"; _s="${RIG_STATE[$i]}"
-    spawn_group "cd $REPO_ROOT/app/backend && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
+    spawn_group "cd $REPO_ROOT/app/backend && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-auto} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
     _vite_cache=""
     [ "$E2E_WORKERS" -gt 1 ] && _vite_cache="VITE_CACHE_DIR=$_s/vite"
     spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 $_vite_cache exec pnpm dev --port $_p"
@@ -488,6 +501,13 @@ for _p in "${RIG_PORT[@]}"; do
   wait_ready "$_p"
 done
 
+BENCH_BACKEND_PORT=$(( RIG_PORT[0] + 1 ))
+BENCH_BACKEND_PID_FILE="${RIG_STATE[0]}/backend.pid"
+if [ ! -s "$BENCH_BACKEND_PID_FILE" ]; then
+  lsof -iTCP:"$BENCH_BACKEND_PORT" -sTCP:LISTEN -t 2>/dev/null | head -n1 > "$BENCH_BACKEND_PID_FILE" || true
+fi
+export BENCH_BACKEND_PORT BENCH_BACKEND_PID_FILE
+
 # Rig table for the Playwright run (tests/e2e/_rig.ts): one JSON object per
 # worker parallel index. Values are harness-made — numeric ports, socket names
 # from the hyphen-free token, mktemp paths — so no JSON escaping is needed.
@@ -515,7 +535,11 @@ E2E_RIGS+="]"
 # E2E_TMUX_FAMILY stays the worktree-level anchor so global teardown sweeps
 # every rig's sub-family; the other vars describe rig 0.
 run_playwright() {
-  cd "$PLAYWRIGHT_DIR" && RK_PORT=$E2E_PORT E2E_PORT=$E2E_PORT E2E_TMUX_SERVER="$E2E_TMUX_SERVER" E2E_TMUX_FAMILY="$E2E_TMUX_FAMILY" RK_CODE_SERVER_PORT="$RK_CODE_SERVER_PORT" XDG_STATE_HOME="${RIG_STATE[0]}" RK_CONFIG_DIR="$RK_CONFIG_DIR" E2E_RIGS="$E2E_RIGS" RK_E2E_WORKERS="$E2E_WORKERS" without_lock_fd pnpm exec playwright test ${PLAYWRIGHT_CONFIG_ARGS[@]+"${PLAYWRIGHT_CONFIG_ARGS[@]}"} "$@"
+  if [ "${RK_BENCH_WAN:-0}" = "1" ]; then
+    "$SCRIPT_DIR/gui-perf-link.sh" on "$BENCH_BACKEND_PORT" "${RK_BENCH_WAN_RTT:-100}" "${RK_BENCH_WAN_MBIT:-20}" >&2
+    _bench_wan_active=1
+  fi
+  cd "$PLAYWRIGHT_DIR" && RK_PORT=$E2E_PORT E2E_PORT=$E2E_PORT E2E_TMUX_SERVER="$E2E_TMUX_SERVER" E2E_TMUX_FAMILY="$E2E_TMUX_FAMILY" RK_CODE_SERVER_PORT="$RK_CODE_SERVER_PORT" XDG_STATE_HOME="${RIG_STATE[0]}" RK_CONFIG_DIR="$RK_CONFIG_DIR" E2E_RIGS="$E2E_RIGS" RK_E2E_WORKERS="$E2E_WORKERS" BENCH_BACKEND_PORT="$BENCH_BACKEND_PORT" BENCH_BACKEND_PID_FILE="$BENCH_BACKEND_PID_FILE" without_lock_fd pnpm exec playwright test ${PLAYWRIGHT_CONFIG_ARGS[@]+"${PLAYWRIGHT_CONFIG_ARGS[@]}"} "$@"
 }
 
 # Concurrency throttle (load, not correctness — the derived identity already
