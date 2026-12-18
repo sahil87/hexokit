@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-18T20:45:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T21:38:29Z", first_started_at: "2026-12-18T20:45:03Z", active_s: 3206}
     review: {started_at: "2026-12-18T21:38:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T21:44:51Z", first_started_at: "2026-12-18T21:38:29Z", active_s: 382}
     hydrate: {started_at: "2026-12-18T21:44:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T21:45:50Z", first_started_at: "2026-12-18T21:44:51Z", active_s: 59}
-    ship: {started_at: "2026-12-18T21:45:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T21:45:50Z"}
-prs: []
+    ship: {started_at: "2026-12-18T21:45:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T21:49:05Z", first_started_at: "2026-12-18T21:45:50Z", active_s: 195}
+prs:
+    - https://github.com/shllai/hexokit/pull/1486
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 845
-    deleted: 8
-    net: 837
+    added: 864
+    deleted: 10
+    net: 854
     excluding:
         added: 434
         deleted: 8
@@ -49,9 +50,9 @@ true_impact:
         added: 186
         deleted: 0
         net: 186
-    computed_at: "2026-12-18T21:45:50Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T21:49:05Z"
+    computed_at_stage: ship
 summary: Wired RelayMux ?relay=legacy pass-through, per-stream mux flag, switchWindow op, and TerminalClient in-place cross-session switch
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T21:45:50Z
+last_updated: 2026-12-18T21:49:05Z
