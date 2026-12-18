@@ -1329,6 +1329,7 @@ export function TabLauncherOverlay({
 
   const selectedBits = selectedPreset ? formatPresetSession(selectedPreset) : "";
   const inheritedBits = inheritedPreset ? formatPresetSession(inheritedPreset) : "";
+  const wtLabel = inGitRepo ? wtPillLabel(wtState, wtTargets) : "";
 
   return (
     <div
@@ -2073,9 +2074,7 @@ export function TabLauncherOverlay({
 
                 <div className="flex items-center justify-between gap-2 border-t border-border bg-bg-card px-2.5 py-1.5 text-[9.5px] text-text-secondary">
                   <span className="min-w-0 truncate">
-                    {wtState.explicit
-                      ? `Override: ${wtPillLabel(wtState, wtTargets)}`
-                      : `Auto: ${wtPillLabel(wtState, wtTargets)}`}
+                    {wtState.explicit ? `Override: ${wtLabel}` : `Auto: ${wtLabel}`}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {wtState.explicit && (
@@ -2109,40 +2108,37 @@ export function TabLauncherOverlay({
                     <span className="truncate">
                       {col === 1 && inGitRepo ? wtColumn2Header(wtState) : TAB_LAUNCHER_COLUMNS[col]}
                     </span>
-                    {col === 1 && inGitRepo && (() => {
-                      const pillLabel = wtPillLabel(wtState, wtTargets);
-                      return (
-                        <button
-                          type="button"
-                          data-testid="launcher-wt-pill"
-                          aria-expanded={wtPopOpen}
-                          title={`${pillLabel} — Worktree target options (W)`}
-                          onClick={() => {
-                            if (wtPopOpen) {
-                              closeWtPopover();
-                            } else {
-                              setPopoverOpen(false);
-                              setSearch("");
-                              setPopIndex(0);
-                              wtPopNavigatedRef.current = false;
-                              setWtPopTab(wtState.mode);
-                              setWtPopIndex(0);
-                              setWtPopOpen(true);
-                            }
-                          }}
-                          className={`inline-flex max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] normal-case tracking-normal transition-colors ${wtPillClasses(
-                            wtState,
-                            wtPopOpen,
-                          )}`}
-                        >
-                          <span aria-hidden="true">⎇</span>
-                          <span className="truncate">{pillLabel}</span>
-                          <kbd className="rounded border border-border bg-bg-card px-1 text-[9px] text-text-secondary">
-                            W
-                          </kbd>
-                        </button>
-                      );
-                    })()}
+                    {col === 1 && inGitRepo && (
+                      <button
+                        type="button"
+                        data-testid="launcher-wt-pill"
+                        aria-expanded={wtPopOpen}
+                        title={`${wtLabel} — Worktree target options (W)`}
+                        onClick={() => {
+                          if (wtPopOpen) {
+                            closeWtPopover();
+                          } else {
+                            setPopoverOpen(false);
+                            setSearch("");
+                            setPopIndex(0);
+                            wtPopNavigatedRef.current = false;
+                            setWtPopTab(wtState.mode);
+                            setWtPopIndex(0);
+                            setWtPopOpen(true);
+                          }
+                        }}
+                        className={`inline-flex max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9.5px] normal-case tracking-normal transition-colors ${wtPillClasses(
+                          wtState,
+                          wtPopOpen,
+                        )}`}
+                      >
+                        <span aria-hidden="true">⎇</span>
+                        <span className="truncate">{wtLabel}</span>
+                        <kbd className="rounded border border-border bg-bg-card px-1 text-[9px] text-text-secondary">
+                          W
+                        </kbd>
+                      </button>
+                    )}
                   </div>
                   {([0, 1, 2] as const).map((row) => {
                     const opt = optionAt(col, row)!;

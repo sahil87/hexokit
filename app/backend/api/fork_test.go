@@ -836,7 +836,7 @@ func TestForkWindowNameBase(t *testing.T) {
 }
 
 func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
-	t.Run("explicit worktreePr skips forkHeadCommit and forwards WorktreePR", func(t *testing.T) {
+	t.Run("explicit worktreePr skips resolveHeadCommit and forwards WorktreePR", func(t *testing.T) {
 		repo := gitRepoDir(t)
 		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
 		engine := &mockRiffEngine{result: riff.Result{WindowID: "@15"}}
@@ -849,7 +849,7 @@ func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit remote worktreeBase sets WorktreeNoUpstream and skips forkHeadCommit", func(t *testing.T) {
+	t.Run("explicit remote worktreeBase sets WorktreeNoUpstream and skips resolveHeadCommit", func(t *testing.T) {
 		repo := gitRepoDir(t)
 		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
 		engine := &mockRiffEngine{result: riff.Result{WindowID: "@16"}}
@@ -899,7 +899,7 @@ func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
 		}
 	})
 
-	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve forkHeadCommit pin", func(t *testing.T) {
+	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve resolveHeadCommit pin", func(t *testing.T) {
 		const pinnedSHA = "b3c1e28c0000000000000000000000000000abcd"
 		stubForkHead(t, pinnedSHA, nil)
 		repo := gitRepoDir(t)

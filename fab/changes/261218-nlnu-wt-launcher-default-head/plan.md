@@ -109,46 +109,50 @@ In `app/frontend/src/components/tab-launcher-overlay.tsx`, pressing `F` or `f` S
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `initialWtState` defaults to `baseRef: "HEAD"` and `fetch: false`, `buildWtLaunchPayload` returns `{ where: "worktree", opts: {} }` uniformly for `4`/`5`/`6` under Auto, and `origin/<default>` stays the second Quick start item in `W`
-- [ ] A-002 R2: `formatHeadLabel`, `wtPillLabel(state, targets)`, and `wtSubtitlePrefix(state, targets)` format `HEAD` as `HEAD (<branch>)` / `HEAD (<sha>)` / `HEAD` uniformly across pill and cards `4`/`5`/`6`, and `launcher-wt-pill` `title` carries the full untruncated label
-- [ ] A-003 R3: `F` shortcut is a no-op and `· F fetch` is omitted from the footer hint when `mode === "base"` and `baseRef` is `"HEAD"` (or empty), while `F` and the hint still work on non-`HEAD` base refs
-- [ ] A-004 R4: `POST /api/riff` resolves `HEAD` via shared `resolveHeadCommit` in `app/backend/api/wt_options.go` whenever `where == "worktree"` and `!wtParams.hasExplicitStartPoint()`, matching `app/backend/api/fork.go`
-- [ ] A-005 R5: `POST /api/riff` accepts optional validated `windowId`, selects the matching window in `deriveRepoRoot` with fallback to `IsActiveWindow`, and `app.tsx` / `client.ts` forward `curWin?.windowId` for `term-wt`/`agent-wt` launches
+- [x] A-001 R1: `initialWtState` defaults to `baseRef: "HEAD"` and `fetch: false`, `buildWtLaunchPayload` returns `{ where: "worktree", opts: {} }` uniformly for `4`/`5`/`6` under Auto, and `origin/<default>` stays the second Quick start item in `W`
+- [x] A-002 R2: `formatHeadLabel`, `wtPillLabel(state, targets)`, and `wtSubtitlePrefix(state, targets)` format `HEAD` as `HEAD (<branch>)` / `HEAD (<sha>)` / `HEAD` uniformly across pill and cards `4`/`5`/`6`, and `launcher-wt-pill` `title` carries the full untruncated label
+- [x] A-003 R3: `F` shortcut is a no-op and `· F fetch` is omitted from the footer hint when `mode === "base"` and `baseRef` is `"HEAD"` (or empty), while `F` and the hint still work on non-`HEAD` base refs
+- [x] A-004 R4: `POST /api/riff` resolves `HEAD` via shared `resolveHeadCommit` in `app/backend/api/wt_options.go` whenever `where == "worktree"` and `!wtParams.hasExplicitStartPoint()`, matching `app/backend/api/fork.go`
+- [x] A-005 R5: `POST /api/riff` accepts optional validated `windowId`, selects the matching window in `deriveRepoRoot` with fallback to `IsActiveWindow`, and `app.tsx` / `client.ts` forward `curWin?.windowId` for `term-wt`/`agent-wt` launches
 
 ### Behavioral Correctness
 
-- [ ] A-006 R4: Launching `POST /api/riff` from a linked git worktree resolves `opts.WorktreeBase` to the linked worktree's own `HEAD` commit SHA rather than the main repo's `HEAD`, and skips `resolveHeadCommit` when an explicit start point (`origin/main`, `checkoutBranch`, `worktreePr`, `worktreeTemp`) or `where == "checkout"` is given
+- [x] A-006 R4: Launching `POST /api/riff` from a linked git worktree resolves `opts.WorktreeBase` to the linked worktree's own `HEAD` commit SHA rather than the main repo's `HEAD`, and skips `resolveHeadCommit` when an explicit start point (`origin/main`, `checkoutBranch`, `worktreePr`, `worktreeTemp`) or `where == "checkout"` is given
 
 ### Removal Verification
 
-- [ ] A-007 R1: Smart Auto 1b (`origin/<default> ↻` default for `4`/`5` and `fork-wt`-only `Off HEAD` split) and duplicate `forkHeadCommit` definition in `fork.go` are removed with no dead code left behind
+- [x] A-007 R1: Smart Auto 1b (`origin/<default> ↻` default for `4`/`5` and `fork-wt`-only `Off HEAD` split) and duplicate `forkHeadCommit` definition in `fork.go` are removed with no dead code left behind
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Frontend unit tests (`tab-launcher.test.ts`, `tab-launcher-overlay.test.tsx`, `app.test.tsx`) and Playwright e2e (`tab-launcher-wt.spec.ts`) verify `HEAD (<branch>)` default, `origin/main` override via `W`, `Reset Auto`, and uniform Auto payloads
-- [ ] A-009 R4: Backend unit tests (`riff_test.go`, `fork_test.go`) verify real linked-worktree `HEAD` SHA resolution, error 500 path, explicit-base skip, and `windowId` targeting/fallback/400 rejection
+- [x] A-008 R1: Frontend unit tests (`tab-launcher.test.ts`, `tab-launcher-overlay.test.tsx`, `app.test.tsx`) and Playwright e2e (`tab-launcher-wt.spec.ts`) verify `HEAD (<branch>)` default, `origin/main` override via `W`, `Reset Auto`, and uniform Auto payloads
+- [x] A-009 R4: Backend unit tests (`riff_test.go`, `fork_test.go`) verify real linked-worktree `HEAD` SHA resolution, error 500 path, explicit-base skip, and `windowId` targeting/fallback/400 rejection
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: Detached `HEAD` renders `HEAD (<sha>)`, and unloaded/`inGitRepo: false`/failed `wt-targets` renders `HEAD` gracefully without crashing
-- [ ] A-011 R5: Invalid `windowId` on `POST /api/riff` returns `400` before any tmux, git, or riff subprocess executes
+- [x] A-010 R2: Detached `HEAD` renders `HEAD (<sha>)`, and unloaded/`inGitRepo: false`/failed `wt-targets` renders `HEAD` gracefully without crashing
+- [x] A-011 R5: Invalid `windowId` on `POST /api/riff` returns `400` before any tmux, git, or riff subprocess executes
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New code follows naming, typing, and structural patterns of surrounding Go and TypeScript modules (`just lint`, `just test-backend`, `tsc --noEmit`, `just test-frontend` all pass)
-- [ ] A-013 No unnecessary duplication: `resolveHeadCommit` is shared between `fork.go` and `riff.go` in `wt_options.go`, and `formatHeadLabel` is shared between `wtPillLabel` and `wtSubtitlePrefix`
-- [ ] A-014 Process execution safety: `resolveHeadCommit` uses `exec.CommandContext` with explicit argument slice and timeout (`<= 5s`) — no shell strings (Constitution §I, §Process Execution)
-- [ ] A-015 Test intent comments: Updated Playwright specs (`tab-launcher-wt.spec.ts`, `cmd-t-wt-options.demo.ts`) have accurate JSDoc `Proves:` and `Steps:` intent comments matching their updated assertions (Constitution §Test Intent Comments)
+- [x] A-012 Pattern consistency: New code follows naming, typing, and structural patterns of surrounding Go and TypeScript modules (`just lint`, `just test-backend`, `tsc --noEmit`, `just test-frontend` all pass)
+- [x] A-013 No unnecessary duplication: `resolveHeadCommit` is shared between `fork.go` and `riff.go` in `wt_options.go`, and `formatHeadLabel` is shared between `wtPillLabel` and `wtSubtitlePrefix`
+- [x] A-014 Process execution safety: `resolveHeadCommit` uses `exec.CommandContext` with explicit argument slice and timeout (`<= 5s`) — no shell strings (Constitution §I, §Process Execution)
+- [x] A-015 Test intent comments: Updated Playwright specs (`tab-launcher-wt.spec.ts`, `cmd-t-wt-options.demo.ts`) have accurate JSDoc `Proves:` and `Steps:` intent comments matching their updated assertions (Constitution §Test Intent Comments)
 
 ### Security
 
-- [ ] A-016 R5: Optional `windowId` on `POST /api/riff` is validated with `validate.ValidateWindowID` before any subprocess call, and `resolveHeadCommit` validates the hex commit SHA before setting `opts.WorktreeBase`
+- [x] A-016 R5: Optional `windowId` on `POST /api/riff` is validated with `validate.ValidateWindowID` before any subprocess call, and `resolveHeadCommit` validates the hex commit SHA before setting `opts.WorktreeBase`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — planned removals (Smart Auto 1b split and `fork.go`'s `forkHeadCommit`) are already removed; no newly redundant existing code was found.
 
 ## Assumptions
 

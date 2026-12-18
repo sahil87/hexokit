@@ -27,9 +27,9 @@ type AgentTab = {
 };
 
 const AGENT_TABS: readonly AgentTab[] = [
-  { id: "@1", index: 0, name: "claude-tab", command: "claude", provider: "claude", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch claude chat here", wantWtText: "Off HEAD · fork" },
-  { id: "@2", index: 1, name: "codex-tab", command: "codex", provider: "codex", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch codex chat here", wantWtText: "Off HEAD · fork" },
-  { id: "@3", index: 2, name: "pi-tab", command: "pi", provider: "pi", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch pi chat here", wantWtText: "Off HEAD · fork" },
+  { id: "@1", index: 0, name: "claude-tab", command: "claude", provider: "claude", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch claude chat here", wantWtText: "HEAD · fork" },
+  { id: "@2", index: 1, name: "codex-tab", command: "codex", provider: "codex", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch codex chat here", wantWtText: "HEAD · fork" },
+  { id: "@3", index: 2, name: "pi-tab", command: "pi", provider: "pi", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch pi chat here", wantWtText: "HEAD · fork" },
   { id: "@4", index: 3, name: "agy-tab", command: "agy", provider: "agy", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "agy cannot fork", wantWtText: "agy cannot fork" },
   { id: "@5", index: 4, name: "copilot-tab", command: "copilot", provider: "copilot", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "copilot cannot fork", wantWtText: "copilot cannot fork" },
   { id: "@6", index: 5, name: "gemini-tab", command: "gemini", provider: "gemini", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "gemini cannot fork", wantWtText: "gemini cannot fork" },

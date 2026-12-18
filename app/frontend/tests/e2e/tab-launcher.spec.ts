@@ -226,7 +226,7 @@ test.describe("tab & split launcher and board shortcuts", () => {
    * 4. Hold `Meta` + `KeyD` again until `bloomed`, release keys, press `Tab`
    *    (toggles destination to `New Tab`), press `ArrowRight` (selects
    *    `term-wt`), and press `Enter` → assert `POST /api/riff` received
-   *    `{ session: "dev", kind: "shell" }`.
+   *    `{ session: "dev", windowId: "@1", kind: "shell" }`.
    */
   test("⌘D hold shows radial preview, latches 2x3 matrix at 700ms, dismisses on Esc, and launches worktree shell", async ({ page }) => {
     await spoofMacPlatform(page);
@@ -270,7 +270,7 @@ test.describe("tab & split launcher and board shortcuts", () => {
 
     await page.keyboard.press("Enter");
     await expect.poll(() => spy.riffBodies.length).toBe(1);
-    expect(spy.riffBodies[0]).toEqual({ session: "dev", kind: "shell" });
+    expect(spy.riffBodies[0]).toEqual({ session: "dev", windowId: "@1", kind: "shell" });
   });
 
   /**
@@ -377,9 +377,9 @@ test.describe("tab & split launcher and board shortcuts", () => {
     };
 
     const rows: AgentRow[] = [
-      { id: "@1", index: 0, name: "claude-tab", command: "claude", provider: "claude", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch claude chat here", wantWtText: "Off HEAD · fork" },
-      { id: "@2", index: 1, name: "codex-tab", command: "codex", provider: "codex", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch codex chat here", wantWtText: "Off HEAD · fork" },
-      { id: "@3", index: 2, name: "pi-tab", command: "pi", provider: "pi", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch pi chat here", wantWtText: "Off HEAD · fork" },
+      { id: "@1", index: 0, name: "claude-tab", command: "claude", provider: "claude", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch claude chat here", wantWtText: "HEAD · fork" },
+      { id: "@2", index: 1, name: "codex-tab", command: "codex", provider: "codex", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch codex chat here", wantWtText: "HEAD · fork" },
+      { id: "@3", index: 2, name: "pi-tab", command: "pi", provider: "pi", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch pi chat here", wantWtText: "HEAD · fork" },
       { id: "@4", index: 3, name: "agy-tab", command: "agy", provider: "agy", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "agy cannot fork", wantWtText: "agy cannot fork" },
       { id: "@5", index: 4, name: "copilot-tab", command: "copilot", provider: "copilot", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "copilot cannot fork", wantWtText: "copilot cannot fork" },
       { id: "@6", index: 5, name: "gemini-tab", command: "gemini", provider: "gemini", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "gemini cannot fork", wantWtText: "gemini cannot fork" },
