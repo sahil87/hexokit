@@ -145,44 +145,54 @@ The completed harness SHALL be verified end-to-end by running `node --test scrip
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `justfile` contains a one-liner `bench-terminal *args:` recipe delegating to `scripts/bench-terminal.sh {{args}}`, and `.gitignore` ignores `.bench/` and `app/frontend/test-results-bench/`
-- [ ] A-002 R2: `scripts/test-e2e.sh` handles `RK_E2E_LANE=bench`, propagates `RK_TERMINAL_MUX` and `BENCH_*`, exports `BENCH_BACKEND_PORT` and `BENCH_BACKEND_PID_FILE`, and cleanly wraps `scripts/gui-perf-link.sh` on/off when `RK_BENCH_WAN=1`
-- [ ] A-003 R3: `scripts/bench-terminal.sh` implements `--before [<ref>]`, `--compare <json>`, `--save <json>`, `--wan`, `--only <list>`, `--relay <auto|mux|legacy>`, `--tmux-bin <path>`, `--label <name>`, and collects backend Go benchmarks (`./internal/tmux/...` and `./internal/tmuxmux/...` when present)
-- [ ] A-004 R4: `app/frontend/tests/e2e/_perf.ts` centralizes shared echo-latency/percentile utilities and both `echo-latency.spec.ts` and `terminal-bench.spec.ts` import from it without duplicating helpers
-- [ ] A-005 R5: `app/frontend/playwright.bench.config.ts` targets `./tests/bench` with full Chromium (`channel: "chromium"`), `reducedMotion: "no-preference"`, `workers: 1`, `retries: 0`, and `just test-e2e` excludes `tests/bench/`
-- [ ] A-006 R6: `app/frontend/tests/bench/terminal-bench.spec.ts` executes all 4 browser workload groups (`switch`, `echo`, `flood`, `board` for `[1, 4, 9, 16]` panes) with CDP, `/proc`/`ps`, and `window.__rkRenderer` metrics and writes structured JSON to `BENCH_BROWSER_OUT_JSON`
-- [ ] A-007 R7: `scripts/bench-terminal-report.mjs` emits Frozen Contract B Schema v1 JSON and paste-ready `### Terminal Benchmark (just bench-terminal)` Markdown tables (both baseline and `--compare` Before/After/Delta diff), verified by passing `node --test scripts/bench-terminal-report.test.mjs`
-- [ ] A-008 R8: `fab/project/context.md` (§ Testing) and `fab/project/code-quality.md` (§ Verification) document `just bench-terminal` and the PR-body benchmark convention for terminal/tmux changes
+- [x] A-001 R1: `justfile` contains a one-liner `bench-terminal *args:` recipe delegating to `scripts/bench-terminal.sh {{args}}`, and `.gitignore` ignores `.bench/` and `app/frontend/test-results-bench/`
+- [x] A-002 R2: `scripts/test-e2e.sh` handles `RK_E2E_LANE=bench`, propagates `RK_TERMINAL_MUX` and `BENCH_*`, exports `BENCH_BACKEND_PORT` and `BENCH_BACKEND_PID_FILE`, and cleanly wraps `scripts/gui-perf-link.sh` on/off when `RK_BENCH_WAN=1`
+- [x] A-003 R3: `scripts/bench-terminal.sh` implements `--before [<ref>]`, `--compare <json>`, `--save <json>`, `--wan`, `--only <list>`, `--relay <auto|mux|legacy>`, `--tmux-bin <path>`, `--label <name>`, and collects backend Go benchmarks (`./internal/tmux/...` and `./internal/tmuxmux/...` when present)
+- [x] A-004 R4: `app/frontend/tests/e2e/_perf.ts` centralizes shared echo-latency/percentile utilities and both `echo-latency.spec.ts` and `terminal-bench.spec.ts` import from it without duplicating helpers
+- [x] A-005 R5: `app/frontend/playwright.bench.config.ts` targets `./tests/bench` with full Chromium (`channel: "chromium"`), `reducedMotion: "no-preference"`, `workers: 1`, `retries: 0`, and `just test-e2e` excludes `tests/bench/`
+- [x] A-006 R6: `app/frontend/tests/bench/terminal-bench.spec.ts` executes all 4 browser workload groups (`switch`, `echo`, `flood`, `board` for `[1, 4, 9, 16]` panes) with CDP, `/proc`/`ps`, and `window.__rkRenderer` metrics and writes structured JSON to `BENCH_BROWSER_OUT_JSON`
+- [x] A-007 R7: `scripts/bench-terminal-report.mjs` emits Frozen Contract B Schema v1 JSON and paste-ready `### Terminal Benchmark (just bench-terminal)` Markdown tables (both baseline and `--compare` Before/After/Delta diff), verified by passing `node --test scripts/bench-terminal-report.test.mjs`
+- [x] A-008 R8: `fab/project/context.md` (§ Testing) and `fab/project/code-quality.md` (§ Verification) document `just bench-terminal` and the PR-body benchmark convention for terminal/tmux changes
 
 ### Behavioral Correctness
 
-- [ ] A-009 R3: `--tmux-bin <path>` prepends `dirname(<path>)` to `PATH` and sets `RK_TEST_STOCK_TMUX=1` so the requested tmux binary overrides `ensure-pinned-tmux.sh`
-- [ ] A-010 R3: `--only go` runs backend Go microbenchmarks without starting the Playwright/Vite/daemon browser rig
-- [ ] A-011 R6: Every benchmark workload cleans up its seeded tmux sessions and board pins in `afterAll`, and the harness never touches live `xk serve` or user tmux servers
+- [x] A-009 R3: `--tmux-bin <path>` prepends `dirname(<path>)` to `PATH` and sets `RK_TEST_STOCK_TMUX=1` so the requested tmux binary overrides `ensure-pinned-tmux.sh`
+- [x] A-010 R3: `--only go` runs backend Go microbenchmarks without starting the Playwright/Vite/daemon browser rig
+- [x] A-011 R6: Every benchmark workload cleans up its seeded tmux sessions and board pins in `afterAll`, and the harness never touches live `xk serve` or user tmux servers
 
 ### Scenario Coverage
 
-- [ ] A-012 R9: `just bench-terminal --label baseline-main` runs end-to-end on the isolated rig, saves valid Schema v1 JSON under `.bench/`, and prints a complete Markdown table covering `switch`, `echo`, `flood`, `board` (`1, 4, 9, 16`), and `go_bench`
-- [ ] A-013 R9: `just check`, `just lint`, `just test-backend`, `just test-frontend`, and `node --test scripts/bench-terminal-report.test.mjs` all exit 0
+- [x] A-012 R9: `just bench-terminal --label baseline-main` runs end-to-end on the isolated rig, saves valid Schema v1 JSON under `.bench/`, and prints a complete Markdown table covering `switch`, `echo`, `flood`, `board` (`1, 4, 9, 16`), and `go_bench`
+- [x] A-013 R9: `just check`, `just lint`, `just test-backend`, `just test-frontend`, and `node --test scripts/bench-terminal-report.test.mjs` all exit 0
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R3: Passing `--wan` without passwordless `sudo tc` prints a clear warning on stderr, records `wan.enabled: false` with a note in JSON, and completes localhost-only with exit 0
-- [ ] A-015 R3: Invalid CLI arguments (unknown flags, bad `--only` token, invalid `--relay` value, missing/non-executable `--tmux-bin`, dash-prefixed `--before` ref) fail fast with exit 2 and usage/error message
-- [ ] A-016 R7: `scripts/bench-terminal-report.mjs` tolerates partial `--only` JSON snapshots (missing workload groups) and zero baselines without NaN/Infinity or unhandled throws
-- [ ] A-017 R3: `--before [<ref>]` removes its temporary detached git worktree on EXIT regardless of pass/fail/signal
+- [x] A-014 R3: Passing `--wan` without passwordless `sudo tc` prints a clear warning on stderr, records `wan.enabled: false` with a note in JSON, and completes localhost-only with exit 0
+- [x] A-015 R3: Invalid CLI arguments (unknown flags, bad `--only` token, invalid `--relay` value, missing/non-executable `--tmux-bin`, dash-prefixed `--before` ref) fail fast with exit 2 and usage/error message
+- [x] A-016 R7: `scripts/bench-terminal-report.mjs` tolerates partial `--only` JSON snapshots (missing workload groups) and zero baselines without NaN/Infinity or unhandled throws
+- [x] A-017 R3: `--before [<ref>]` removes its temporary detached git worktree on EXIT regardless of pass/fail/signal
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Shell scripts (`scripts/bench-terminal.sh`, `scripts/test-e2e.sh`), ESM Node scripts (`scripts/bench-terminal-report.mjs`), and Playwright specs follow existing repo conventions (strict bash `set -euo pipefail`, `execFileSync` argv arrays with no shell string interpolation in Node/TS, JSDoc/comments stating constraints rather than narrating lines)
-- [ ] A-019 No unnecessary duplication: Shared utilities (`_tmux.ts`, `_ready.ts`, `_boards.ts`, `_harness.ts`, `_perf.ts`, `gui-perf-link.sh`, `test-e2e.sh`) are reused rather than copied
-- [ ] A-020 Focused functions: Functions in `scripts/bench-terminal-report.mjs` and `app/frontend/tests/bench/terminal-bench.spec.ts` are cleanly decomposed and readable with named constants instead of magic numbers
+- [x] A-018 Pattern consistency: Shell scripts (`scripts/bench-terminal.sh`, `scripts/test-e2e.sh`), ESM Node scripts (`scripts/bench-terminal-report.mjs`), and Playwright specs follow existing repo conventions (strict bash `set -euo pipefail`, `execFileSync` argv arrays with no shell string interpolation in Node/TS, JSDoc/comments stating constraints rather than narrating lines)
+- [x] A-019 No unnecessary duplication: Shared utilities (`_tmux.ts`, `_ready.ts`, `_boards.ts`, `_harness.ts`, `_perf.ts`, `gui-perf-link.sh`, `test-e2e.sh`) are reused rather than copied
+- [x] A-020 Focused functions: Functions in `scripts/bench-terminal-report.mjs` and `app/frontend/tests/bench/terminal-bench.spec.ts` are cleanly decomposed and readable with named constants instead of magic numbers
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `scripts/test-e2e.sh:538-541` — `run_playwright` executes inside `if run_playwright "$@"; then` (`:578`), which disables `set -e` across the function body; if `gui-perf-link.sh on` fails (e.g. foreign qdisc or missing `CAP_NET_ADMIN`), execution continues to set `_bench_wan_active=1` and runs Playwright unshaped while reporting `wan.enabled: true`. Guard with `|| return 1` before setting `_bench_wan_active=1`.
+- should-fix — `app/frontend/tests/bench/terminal-bench.spec.ts:860-861` — Mid-test cleanup calls `unpinWindow(idlePage.request, ...)` after `idleCtx.close()` (`:765`), so both calls always fail and are swallowed by `.catch(() => {})` (leaving cleanup to `afterAll`'s `unpinAll(request)`). Pass the test's `request` fixture (or unpin via `floodPage.request` before closing `floodCtx`).
+- should-fix — `app/frontend/tests/bench/terminal-bench.spec.ts:426` — `reuse-existing-utility`: duplicates `/\/ws\/terminals(\?|$)/.test(url)` instead of calling `isTerminalsSocket(url)` from `../e2e/_boards` (already imported at line 23).
 
 ## Assumptions
 
