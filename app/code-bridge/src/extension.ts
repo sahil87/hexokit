@@ -9,6 +9,7 @@ import { identityFromWorkspaceFile } from './workspace-file';
 import { ownsFile, buildBootMarker } from './ownership';
 import { resolveRkPath, runRk, RunRkResult } from './xk';
 import { stateDir } from './state-dir';
+import { clampOpenPosition, parseOpenFileArg } from './open-file';
 import {
   WEB_ADD_TIMEOUT_MS,
   NOTIFY_TIMEOUT_MS,
@@ -101,6 +102,31 @@ function startBridgeForFolder(context: vscode.ExtensionContext, folder: vscode.W
     }),
   );
   registerActions(context, () => identity);
+  context.subscriptions.push(
+    vscode.commands.registerCommand('rk.openFile', async (rawArg?: unknown) => {
+      const arg = parseOpenFileArg(rawArg);
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(arg.path));
+      const clamped = clampOpenPosition(
+        arg.line,
+        arg.col,
+        doc.lineCount,
+        (line0) => doc.lineAt(line0).text.length,
+      );
+      let range: vscode.Range | undefined;
+      if (clamped !== undefined) {
+        const pos = new vscode.Position(clamped.line, clamped.character);
+        range = new vscode.Range(pos, pos);
+      }
+      const editor = await vscode.window.showTextDocument(doc, {
+        preview: false,
+        preserveFocus: false,
+        ...(range !== undefined ? { selection: range } : {}),
+      });
+      if (range !== undefined) {
+        editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      }
+    }),
+  );
 
   const output = vscode.window.createOutputChannel('HexoKit Code Bridge');
   context.subscriptions.push(output);

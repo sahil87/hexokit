@@ -129,21 +129,65 @@ describe("classifyTerminalLink", () => {
       chip: "external",
     });
   });
+
+  it("classifies file links before URL parsing with formatted location chips", () => {
+    expect(
+      classifyTerminalLink("app/frontend/src/app.tsx:42:10", selfOrigins, remoteHosts, {
+        kind: "file",
+        fileRef: { path: "app/frontend/src/app.tsx", line: 42, col: 10 },
+      }),
+    ).toEqual({
+      kind: "file",
+      path: "app/frontend/src/app.tsx",
+      line: 42,
+      col: 10,
+      chip: "file :42:10",
+    });
+
+    expect(
+      classifyTerminalLink("src/app.tsx:42", selfOrigins, remoteHosts, {
+        kind: "file",
+        fileRef: { path: "src/app.tsx", line: 42 },
+      }),
+    ).toEqual({
+      kind: "file",
+      path: "src/app.tsx",
+      line: 42,
+      col: undefined,
+      chip: "file :42",
+    });
+
+    expect(
+      classifyTerminalLink("./src/globals.css", selfOrigins, remoteHosts, {
+        kind: "file",
+        fileRef: { path: "./src/globals.css" },
+      }),
+    ).toEqual({
+      kind: "file",
+      path: "./src/globals.css",
+      line: undefined,
+      col: undefined,
+      chip: "file",
+    });
+  });
 });
 
 describe("shouldShowLinkCardUriHeader (Option A Adaptive)", () => {
   const ext = { kind: "external" as const, chip: "external" };
   const proxy = { kind: "proxy" as const, port: "5173", chip: ":5173 proxy" };
   const tab = { kind: "tab" as const, scope: "self" as const, server: "work", windowId: "@5", chip: "work / @5" };
+  const file = { kind: "file" as const, path: "src/app.tsx", line: 42, chip: "file :42" };
 
-  it("hides header on single-line bare non-tab URLs", () => {
+  it("hides header on single-line bare non-tab URLs and single-line file links", () => {
     expect(shouldShowLinkCardUriHeader({ kind: "bare", wrapped: false }, ext)).toBe(false);
     expect(shouldShowLinkCardUriHeader({ kind: "bare", wrapped: false }, proxy)).toBe(false);
+    expect(shouldShowLinkCardUriHeader({ kind: "file", wrapped: false }, file)).toBe(false);
   });
 
-  it("shows header on OSC 8 links, wrapped URLs, and canonical tab URLs", () => {
+  it("shows header on OSC 8 links, wrapped URLs, wrapped file links, and canonical tab URLs", () => {
     expect(shouldShowLinkCardUriHeader({ kind: "osc8", wrapped: false }, ext)).toBe(true);
     expect(shouldShowLinkCardUriHeader({ kind: "bare", wrapped: true }, ext)).toBe(true);
+    expect(shouldShowLinkCardUriHeader({ kind: "file", wrapped: true }, file)).toBe(true);
     expect(shouldShowLinkCardUriHeader({ kind: "bare", wrapped: false }, tab)).toBe(true);
   });
 });
@@ -225,23 +269,49 @@ describe("dispatchTerminalLink and isTerminalLinkOpenDetail", () => {
     vi.restoreAllMocks();
   });
 
-  it("validates event detail strictly", () => {
+  it("validates event detail strictly for both URL and file variants", () => {
     expect(
       isTerminalLinkOpenDetail({ uri: "https://example.com", mode: "internal", server: "work", windowId: "@1" }),
     ).toBe(true);
     expect(
-      isTerminalLinkOpenDetail({ uri: "https://example.com", mode: "external", server: "work", windowId: "@1" }),
+      isTerminalLinkOpenDetail({ kind: "url", uri: "https://example.com", mode: "external", server: "work", windowId: "@1" }),
     ).toBe(true);
+    expect(
+      isTerminalLinkOpenDetail({
+        kind: "file",
+        uri: "src/app.tsx:42:10",
+        path: "src/app.tsx",
+        line: 42,
+        col: 10,
+        server: "work",
+        windowId: "@1",
+      }),
+    ).toBe(true);
+    expect(isTerminalLinkOpenDetail({ kind: "file", uri: "x", path: "", server: "work", windowId: "@1" })).toBe(false);
+    expect(
+      isTerminalLinkOpenDetail({ kind: "file", uri: "x", path: "a.ts", line: 0, server: "work", windowId: "@1" }),
+    ).toBe(false);
     expect(isTerminalLinkOpenDetail({ uri: "https://example.com", mode: "bogus", server: "work", windowId: "@1" })).toBe(
       false,
     );
     expect(isTerminalLinkOpenDetail(null)).toBe(false);
   });
 
-  it("falls back to window.open when no listener cancels the event", () => {
+  it("falls back to window.open for unhandled URL links but no-ops safely for unhandled file links", () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     dispatchTerminalLink({ uri: "https://example.com", mode: "internal", server: "work", windowId: "@1" });
     expect(openSpy).toHaveBeenCalledWith("https://example.com", "_blank", "noopener,noreferrer");
+
+    openSpy.mockClear();
+    dispatchTerminalLink({
+      kind: "file",
+      uri: "src/app.tsx:42",
+      path: "src/app.tsx",
+      line: 42,
+      server: "work",
+      windowId: "@1",
+    });
+    expect(openSpy).not.toHaveBeenCalled();
   });
 
   it("suppresses fallback when a listener cancels the event", () => {

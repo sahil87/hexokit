@@ -120,6 +120,7 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: vi.fn().mockImplementation(function () {
     return {
       loadAddon: vi.fn(),
+      registerLinkProvider: vi.fn(() => ({ dispose: vi.fn() })),
       open: vi.fn(),
       onData: vi.fn(),
       attachCustomKeyEventHandler: vi.fn(),
@@ -1949,6 +1950,147 @@ describe("TerminalClient single-open link capture, hover card, and mobile bar", 
     expect(received).toEqual([
       { uri: "https://github.com/sahil87/hexokit", mode: "internal", server: "default", windowId: "@0" },
     ]);
+  });
+
+  it("registers the file-path link provider after WebLinksAddon, disposes it on unmount, and dispatches file links on click and mobile tap", async () => {
+    const { container, unmount, queryByTestId, getByTestId } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(WebLinksAddon)).toHaveBeenCalled());
+
+    const termInstance = vi.mocked(Terminal).mock.results[0]?.value as {
+      loadAddon: ReturnType<typeof vi.fn>;
+      registerLinkProvider: ReturnType<typeof vi.fn>;
+    };
+    const webLinksInstance = vi.mocked(WebLinksAddon).mock.results[0]?.value;
+    const webLinksLoadCall = termInstance.loadAddon.mock.calls.findIndex((c) => c[0] === webLinksInstance);
+    expect(webLinksLoadCall).toBeGreaterThanOrEqual(0);
+    expect(termInstance.registerLinkProvider).toHaveBeenCalledTimes(1);
+    const loadOrder = termInstance.loadAddon.mock.invocationCallOrder[webLinksLoadCall];
+    const registerOrder = termInstance.registerLinkProvider.mock.invocationCallOrder[0];
+    expect(registerOrder).toBeGreaterThan(loadOrder);
+
+    const provider = termInstance.registerLinkProvider.mock.calls[0]?.[0] as {
+      provideLinks: (
+        y: number,
+        cb: (links: Array<{ range: unknown; text: string; activate: (e: MouseEvent, text: string) => void; hover?: (e: MouseEvent, text: string) => void; leave?: () => void }> | undefined) => void,
+      ) => void;
+    };
+    const linkDisposable = termInstance.registerLinkProvider.mock.results[0]?.value as {
+      dispose: ReturnType<typeof vi.fn>;
+    };
+
+    // Provide links against a fake 1-line terminal buffer attached to the mocked Terminal.
+    const lineText = "app/frontend/src/app.tsx:42:10";
+    (termInstance as unknown as { buffer: unknown }).buffer = {
+      active: {
+        getNullCell: () => ({ getChars: () => "", getWidth: () => 1 }),
+        getLine: (idx: number) =>
+          idx === 0
+            ? {
+                isWrapped: false,
+                length: lineText.length,
+                translateToString: () => lineText,
+                getCell: (col: number) => ({
+                  getChars: () => lineText[col] ?? "",
+                  getWidth: () => 1,
+                }),
+              }
+            : undefined,
+      },
+    };
+
+    let provided: Array<{
+      range: unknown;
+      text: string;
+      activate: (e: MouseEvent, text: string) => void;
+      hover?: (e: MouseEvent, text: string) => void;
+      leave?: () => void;
+    }> = [];
+    provider.provideLinks(1, (links) => {
+      provided = links ?? [];
+    });
+    expect(provided).toHaveLength(1);
+    expect(provided[0].text).toBe("app/frontend/src/app.tsx:42:10");
+
+    vi.useFakeTimers();
+    act(() => {
+      provided[0].hover?.(new MouseEvent("mousemove"), provided[0].text);
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_OPEN_DELAY_MS);
+    });
+    expect(getByTestId("terminal-link-open-internal").textContent).toBe("Open in Code");
+    expect(queryByTestId("terminal-link-open-external")).toBeNull();
+    vi.useRealTimers();
+
+    // Plain click and Cmd/Ctrl+Click both dispatch { kind: "file" } through capture-phase swallow.
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+    const child = document.createElement("div");
+    termHost.appendChild(child);
+    const childDown = vi.fn();
+    child.addEventListener("mousedown", childDown);
+
+    act(() => {
+      provided[0].hover?.(new MouseEvent("mousemove"), provided[0].text);
+      child.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 10 }));
+      child.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 10 }));
+    });
+    expect(childDown).not.toHaveBeenCalled();
+
+    const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
+    act(() => {
+      provided[0].hover?.(new MouseEvent("mousemove"), provided[0].text);
+      child.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: 15,
+          clientY: 15,
+          metaKey: isMac,
+          ctrlKey: !isMac,
+        }),
+      );
+      child.dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 15, clientY: 15 }),
+      );
+    });
+
+    expect(received).toEqual([
+      {
+        kind: "file",
+        uri: "app/frontend/src/app.tsx:42:10",
+        path: "app/frontend/src/app.tsx",
+        line: 42,
+        col: 10,
+        server: "default",
+        windowId: "@0",
+      },
+      {
+        kind: "file",
+        uri: "app/frontend/src/app.tsx:42:10",
+        path: "app/frontend/src/app.tsx",
+        line: 42,
+        col: 10,
+        server: "default",
+        windowId: "@0",
+      },
+    ]);
+
+    // Coarse-pointer tap opens TerminalLinkBar with Open in Code + Copy.
+    stubPointer(true);
+    act(() => {
+      provided[0].hover?.(new MouseEvent("mousemove"), provided[0].text);
+      child.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 20, clientY: 20 }));
+      child.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 20, clientY: 20 }));
+    });
+    expect(getByTestId("terminal-link-bar-internal").textContent).toBe("Open in Code");
+    expect(queryByTestId("terminal-link-bar-external")).toBeNull();
+
+    act(() => {
+      fireEvent.click(getByTestId("terminal-link-bar-internal"));
+    });
+    expect(received).toHaveLength(3);
+
+    unmount();
+    expect(linkDisposable.dispose).toHaveBeenCalledTimes(1);
   });
 });
 

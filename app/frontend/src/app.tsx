@@ -285,7 +285,7 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, getWtTargets, startOperator, getHopRepos, addHopRepo, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry, type HopReposResponse } from "@/api/client";
+import { selectWindow, selectPane, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, getWtTargets, startOperator, getHopRepos, addHopRepo, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, openFileInCode, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry, type HopReposResponse } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import {
   buildCanonicalTabLinksForKeys,
@@ -506,6 +506,87 @@ function AppLayoutContent() {
       if (!(event instanceof CustomEvent) || !isTerminalLinkOpenDetail(event.detail)) return;
       const detail = event.detail;
       event.preventDefault();
+
+      if (detail.kind === "file") {
+        const copyAction = {
+          label: "Copy",
+          onSelect: () => {
+            void copyToClipboard(detail.uri);
+          },
+        };
+        if (!detail.server || !detail.windowId) {
+          layoutAddToast("No target tab for file link", "error", copyAction);
+          return;
+        }
+        const targetWin = (layoutSessionsByServer.get(detail.server) ?? [])
+          .flatMap((s) => s.windows)
+          .find((w) => w.windowId === detail.windowId);
+        const tabLabel = targetWin?.name || detail.windowId;
+        const fileBasename = detail.path.split("/").filter(Boolean).pop() || detail.path;
+        const fileLabel = detail.line !== undefined ? `${fileBasename}:${detail.line}` : fileBasename;
+        const showAction = {
+          label: "Show",
+          onSelect: () => {
+            void layoutNavigate({
+              to: "/$server/$window",
+              params: {
+                server: detail.server,
+                window: windowIdToUrlSegment(detail.windowId),
+              },
+              search: {},
+            });
+          },
+        };
+        const ensureCodeTile = async () => {
+          if (!targetWin) return;
+          const backingLayout = effectiveLayout(targetWin, layoutGui);
+          if (!leaves(backingLayout).includes("code")) {
+            const grown = addSurface(backingLayout, "code");
+            if (grown) {
+              await setWindowOptions(detail.server, detail.windowId, {
+                "@rk_win_layout": serializeLayoutTree(grown),
+              });
+            }
+          }
+        };
+
+        void (async () => {
+          const res = await openFileInCode(detail.server, detail.windowId, {
+            path: detail.path,
+            line: detail.line,
+            col: detail.col,
+            waitMs: 0,
+          });
+          switch (res.status) {
+            case "not_found":
+              layoutAddToast(`File not found: ${detail.path}`, "error", copyAction);
+              return;
+            case "is_directory":
+              layoutAddToast(`Path is a directory: ${detail.path}`, "info", copyAction);
+              return;
+            case "code_server_unavailable":
+              layoutAddToast("code-server is not running — check xk doctor", "error", copyAction);
+              return;
+            case "ok":
+              await ensureCodeTile();
+              layoutAddToast(`Opened ${fileLabel} in ${tabLabel}`, "info", showAction);
+              return;
+            case "editor_not_ready":
+            case "bridge_not_installed":
+              if (targetWin && Boolean(codeRootFor(targetWin))) {
+                await ensureCodeTile();
+              }
+              layoutAddToast(`Open ${tabLabel} to view ${fileLabel}`, "info", showAction);
+              return;
+            case "error":
+              layoutAddToast(res.message || "Failed to open file in Code", "error", copyAction);
+              return;
+          }
+        })().catch((err: Error) => {
+          layoutAddToast(err.message || "Failed to open file in Code", "error", copyAction);
+        });
+        return;
+      }
 
       if (detail.mode === "external") {
         window.open(detail.uri, "_blank", "noopener,noreferrer");
@@ -3791,80 +3872,192 @@ function AppShell() {
   // Terminal-route link handler (capture phase, ahead of AppLayoutContent's
   // bubble listener): claims same-server canonical tab jumps (riding
   // navigateToWindow for view-transition + tmux-select alignment) and internal
-  // opens targeting the currently displayed window's web tile.
-  useEffect(() => {
+  // opens targeting the currently displayed window's web tile or code lens.
+  // Keep registration mount-stable via a ref so SSE updates never re-order
+  // this listener behind AppLayoutContent's root listener.
+  const shellTerminalLinkRef = useRef<(event: Event) => void>(() => {});
+  shellTerminalLinkRef.current = (event: Event) => {
     if (!windowParam) return;
-    const handleTerminalLink = (event: Event) => {
-      if (event.defaultPrevented) return;
-      if (!(event instanceof CustomEvent) || !isTerminalLinkOpenDetail(event.detail)) return;
-      const detail = event.detail;
-      if (detail.mode !== "internal") return;
+    if (event.defaultPrevented) return;
+    if (!(event instanceof CustomEvent) || !isTerminalLinkOpenDetail(event.detail)) return;
+    const detail = event.detail;
 
-      const selfOrigins = [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin];
-      const classification = classifyTerminalLink(detail.uri, selfOrigins, shellHosts);
-      if (classification.kind === "tab") {
-        if (classification.scope === "self" && classification.server === server) {
-          event.preventDefault();
-          const frag = tabRefFragment(classification);
-          if (frag) {
-            void navigate({
-              to: "/$server/$window",
-              params: {
-                server,
-                window: windowIdToUrlSegment(classification.windowId),
-              },
-              hash: frag,
-            });
-          } else {
-            navigateToWindow(classification.windowId);
-          }
-        }
-        return;
-      }
-
+    if (detail.kind === "file") {
       if (detail.server !== server || detail.windowId !== windowParam) return;
       event.preventDefault();
 
-      const hasWeb = leaves(layout).includes("web");
-      const grown = hasWeb
-        ? null
-        : addSurface(
-            layout,
-            "web",
-            isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
-          );
-      const fullLayout = !hasWeb && grown === null;
-      if (fullLayout) window.open(detail.uri, "_blank", "noopener,noreferrer");
-      void (async () => {
-        const { index } = await addWebTab(server, windowParam, detail.uri);
-        if (fullLayout) return;
-        if (isMobile) switchToTile("web");
-        else if (grown) applyLayout(grown);
-        await selectWebTab(server, windowParam, index);
-      })().catch((err: Error) => {
-        addToast(err.message || "Failed to open link in web tile", "error", {
-          label: "Open ↗",
-          onSelect: () => window.open(detail.uri, "_blank", "noopener,noreferrer"),
-        });
-      });
-    };
+      const copyAction = {
+        label: "Copy",
+        onSelect: () => {
+          void copyToClipboard(detail.uri);
+        },
+      };
+      const fileBasename = detail.path.split("/").filter(Boolean).pop() || detail.path;
+      const hasCode = leaves(layout).includes("code");
+      const hasCodeAvailable = Boolean(codeRootFor(effectiveWindow));
+      const expandCodeTile = (): boolean => {
+        if (isMobile) {
+          if (!hasCode && !addSurface(layout, "code")) return false;
+          switchToTile("code");
+          return true;
+        }
+        if (hasCode) return true;
+        const grown = addSurface(layout, "code", layoutRectsRef.current?.() ?? undefined);
+        if (!grown) return false;
+        applyLayout(grown);
+        return true;
+      };
 
-    window.addEventListener(TERMINAL_LINK_EVENT, handleTerminalLink, { capture: true });
-    return () => window.removeEventListener(TERMINAL_LINK_EVENT, handleTerminalLink, { capture: true });
-  }, [
-    server,
-    windowParam,
-    isMobile,
-    layout,
-    applyLayout,
-    switchToTile,
-    addToast,
-    tabLinkCtx.canonicalUrl,
-    tabLinkCtx.windowOrigin,
-    shellHosts,
-    navigateToWindow,
-    navigate,
-  ]);
+      void (async () => {
+        const res = await openFileInCode(server, windowParam, {
+          path: detail.path,
+          line: detail.line,
+          col: detail.col,
+          waitMs: hasCode ? 3000 : 0,
+        });
+        switch (res.status) {
+          case "ok":
+            if (isMobile) {
+              switchToTile("code");
+            } else if (!hasCode) {
+              const grown = addSurface(layout, "code", layoutRectsRef.current?.() ?? undefined);
+              if (grown) {
+                applyLayout(grown);
+              } else {
+                addToast(`Opened ${fileBasename} in Code — close a tile to show Code`, "info", copyAction);
+              }
+            }
+            return;
+          case "not_found":
+            addToast(`File not found: ${detail.path}`, "error", copyAction);
+            return;
+          case "is_directory":
+            addToast(`Path is a directory: ${detail.path}`, "info", copyAction);
+            return;
+          case "code_server_unavailable":
+            addToast("code-server is not running — check xk doctor", "error", copyAction);
+            return;
+          case "bridge_not_installed":
+            if (hasCodeAvailable) expandCodeTile();
+            addToast(
+              "Opened Code — run xk code-server update to jump directly to files",
+              "info",
+              copyAction,
+            );
+            return;
+          case "editor_not_ready": {
+            if (hasCode) {
+              if (isMobile) switchToTile("code");
+              addToast("Code editor is still starting — click again once loaded", "error", copyAction);
+              return;
+            }
+            if (!hasCodeAvailable) {
+              addToast("Code editor is not available for this tab", "error", copyAction);
+              return;
+            }
+            if (!expandCodeTile()) {
+              addToast("Close a tile to open Code", "error", copyAction);
+              return;
+            }
+            const retry = await openFileInCode(server, windowParam, {
+              path: detail.path,
+              line: detail.line,
+              col: detail.col,
+              waitMs: 10000,
+            });
+            switch (retry.status) {
+              case "ok":
+                return;
+              case "not_found":
+                addToast(`File not found: ${detail.path}`, "error", copyAction);
+                return;
+              case "is_directory":
+                addToast(`Path is a directory: ${detail.path}`, "info", copyAction);
+                return;
+              case "code_server_unavailable":
+                addToast("code-server is not running — check xk doctor", "error", copyAction);
+                return;
+              case "bridge_not_installed":
+                addToast(
+                  "Opened Code — run xk code-server update to jump directly to files",
+                  "info",
+                  copyAction,
+                );
+                return;
+              case "editor_not_ready":
+                addToast("Code editor is still starting — click again once loaded", "error", copyAction);
+                return;
+              case "error":
+                addToast(retry.message || "Failed to open file in Code", "error", copyAction);
+                return;
+            }
+          }
+          case "error":
+            addToast(res.message || "Failed to open file in Code", "error", copyAction);
+            return;
+        }
+      })().catch((err: Error) => {
+        addToast(err.message || "Failed to open file in Code", "error", copyAction);
+      });
+      return;
+    }
+
+    if (detail.mode !== "internal") return;
+
+    const selfOrigins = [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin];
+    const classification = classifyTerminalLink(detail.uri, selfOrigins, shellHosts);
+    if (classification.kind === "tab") {
+      if (classification.scope === "self" && classification.server === server) {
+        event.preventDefault();
+        const frag = tabRefFragment(classification);
+        if (frag) {
+          void navigate({
+            to: "/$server/$window",
+            params: {
+              server,
+              window: windowIdToUrlSegment(classification.windowId),
+            },
+            hash: frag,
+          });
+        } else {
+          navigateToWindow(classification.windowId);
+        }
+      }
+      return;
+    }
+
+    if (detail.server !== server || detail.windowId !== windowParam) return;
+    event.preventDefault();
+
+    const hasWeb = leaves(layout).includes("web");
+    const grown = hasWeb
+      ? null
+      : addSurface(
+          layout,
+          "web",
+          isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
+        );
+    const fullLayout = !hasWeb && grown === null;
+    if (fullLayout) window.open(detail.uri, "_blank", "noopener,noreferrer");
+    void (async () => {
+      const { index } = await addWebTab(server, windowParam, detail.uri);
+      if (fullLayout) return;
+      if (isMobile) switchToTile("web");
+      else if (grown) applyLayout(grown);
+      await selectWebTab(server, windowParam, index);
+    })().catch((err: Error) => {
+      addToast(err.message || "Failed to open link in web tile", "error", {
+        label: "Open ↗",
+        onSelect: () => window.open(detail.uri, "_blank", "noopener,noreferrer"),
+      });
+    });
+  };
+
+  useEffect(() => {
+    const listener = (event: Event) => shellTerminalLinkRef.current(event);
+    window.addEventListener(TERMINAL_LINK_EVENT, listener, { capture: true });
+    return () => window.removeEventListener(TERMINAL_LINK_EVENT, listener, { capture: true });
+  }, []);
 
   const stopWaitingForSwitch = useCallback(() => {
     const paint = switchPaintRef.current;

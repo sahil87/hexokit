@@ -29,6 +29,7 @@ export interface TerminalLinkCardProps {
 function kindChipClass(kind: TerminalLinkClassification["kind"]): string {
   switch (kind) {
     case "tab":
+    case "file":
       return "border-accent-green/50 text-accent-green";
     case "proxy":
       return "border-accent-amber/50 text-accent-amber";
@@ -99,7 +100,12 @@ export function TerminalLinkCard({
   }, [link, classification.kind, containerRef]);
 
   const showHeader = shouldShowLinkCardUriHeader(link, classification);
-  const primaryLabel = classification.kind === "tab" ? "Jump to tab" : "Web tile";
+  const isFile = classification.kind === "file";
+  const primaryLabel = isFile
+    ? "Open in Code"
+    : classification.kind === "tab"
+      ? "Jump to tab"
+      : "Web tile";
   const modKey = externalLinkModifierLabel(platform);
 
   // Invisible hit-bridge spanning the gap between the link row and the visible
@@ -175,22 +181,24 @@ export function TerminalLinkCard({
         >
           {primaryLabel}
         </button>
-        <button
-          type="button"
-          data-testid="terminal-link-open-external"
-          className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-text-primary transition-colors hover:bg-bg-inset hover:text-accent-green"
-          onMouseDown={stopMouseDown}
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenExternal(link.uri);
-          }}
-        >
-          <span>Open</span>
-          <OpenExternalGlyph />
-          <kbd className="rounded border border-border bg-bg-inset px-1 text-[10px] leading-tight text-text-secondary">
-            {modKey}
-          </kbd>
-        </button>
+        {!isFile && (
+          <button
+            type="button"
+            data-testid="terminal-link-open-external"
+            className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-text-primary transition-colors hover:bg-bg-inset hover:text-accent-green"
+            onMouseDown={stopMouseDown}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenExternal(link.uri);
+            }}
+          >
+            <span>Open</span>
+            <OpenExternalGlyph />
+            <kbd className="rounded border border-border bg-bg-inset px-1 text-[10px] leading-tight text-text-secondary">
+              {modKey}
+            </kbd>
+          </button>
+        )}
         <button
           type="button"
           data-testid="terminal-link-copy"

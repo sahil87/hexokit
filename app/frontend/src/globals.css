@@ -3547,6 +3547,22 @@ html.kb-open {
   overscroll-behavior: none;
 }
 
+/* Show text I-beam over xterm output even when tmux `set -g mouse on` adds
+   `.enable-mouse-events` (which overrides xterm.css's `.xterm { cursor: text }`
+   with `cursor: default`). Outrank (0,2,0) with (0,3,0)/(0,4,0) selectors so
+   hovered links and column-select keep pointer/crosshair regardless of CSS
+   import order. */
+.xterm.enable-mouse-events {
+  cursor: text;
+}
+.xterm.enable-mouse-events.xterm-cursor-pointer,
+.xterm.enable-mouse-events .xterm-cursor-pointer {
+  cursor: pointer;
+}
+.xterm.enable-mouse-events.column-select.focus {
+  cursor: crosshair;
+}
+
 /* Transparent terminal variant (quake terminal glass): xterm.css hardcodes
    `.xterm-viewport { background-color: #000 }` and xterm never overrides it
    from the theme, so with `allowTransparency` the stylesheet black shows

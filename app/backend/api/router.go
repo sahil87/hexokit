@@ -1362,6 +1362,9 @@ func (s *Server) buildRouter() chi.Router {
 	// newest pid-alive host-record stamp, derived per request. See
 	// api/codebridge.go.
 	r.Get("/api/windows/{windowId}/code-bridge", s.handleCodeBridge)
+	// Open a file in the tab's code-server editor via rk-code-bridge. See
+	// api/codeopen.go.
+	r.Post("/api/windows/{windowId}/code-open", s.handleCodeOpen)
 	// Conversation fork — a new window in the SAME session + directory, resuming
 	// the window's agent session with --fork-session. See api/fork.go.
 	r.Post("/api/windows/{windowId}/fork", s.handleWindowFork)

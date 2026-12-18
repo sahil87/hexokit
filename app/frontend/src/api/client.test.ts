@@ -33,6 +33,7 @@ import {
   exportWindowChat,
   fetchCodeWorkspace,
   fetchCodeBridge,
+  openFileInCode,
   fetchGuiStatus,
   launchGuiApp,
   resizeGui,
@@ -2239,6 +2240,76 @@ describe("fetchCodeBridge (first-boot rescue status)", () => {
       http.get("/api/windows/:windowId/code-bridge", () => HttpResponse.error()),
     );
     await expect(fetchCodeBridge("default", "@7")).resolves.toEqual({ status: "unavailable" });
+  });
+});
+
+describe("openFileInCode (POST /api/windows/{id}/code-open)", () => {
+  it("POSTs path, line, col, and waitMs and maps 200 to ok", async () => {
+    let capturedUrl = "";
+    let capturedBody: unknown = null;
+    mswServer.use(
+      http.post("/api/windows/:windowId/code-open", async ({ request }) => {
+        capturedUrl = request.url;
+        capturedBody = await request.json();
+        return HttpResponse.json({
+          ok: true,
+          resolvedPath: "/repo/src/app.tsx",
+          lineSupported: true,
+        });
+      }),
+    );
+
+    const res = await openFileInCode("default", "@7", {
+      path: "src/app.tsx",
+      line: 42,
+      col: 10,
+      waitMs: 3000,
+    });
+    expect(capturedUrl).toContain("/api/windows/%407/code-open");
+    expect(capturedUrl).toContain("server=default");
+    expect(capturedBody).toEqual({ path: "src/app.tsx", line: 42, col: 10, waitMs: 3000 });
+    expect(res).toEqual({
+      status: "ok",
+      resolvedPath: "/repo/src/app.tsx",
+      lineSupported: true,
+    });
+  });
+
+  it("maps structured backend error codes into the discriminated union", async () => {
+    const cases: Array<{ status: number; code: string; error: string }> = [
+      { status: 404, code: "not_found", error: "File not found: missing.ts" },
+      { status: 422, code: "is_directory", error: "Path is a directory: src" },
+      { status: 503, code: "code_server_unavailable", error: "code-server is not running" },
+      { status: 503, code: "bridge_not_installed", error: "code bridge extension is not installed" },
+      { status: 503, code: "editor_not_ready", error: "code editor is not open for this tab" },
+    ];
+    for (const tc of cases) {
+      mswServer.use(
+        http.post("/api/windows/:windowId/code-open", () =>
+          HttpResponse.json({ code: tc.code, error: tc.error, resolvedPath: "/repo/x" }, { status: tc.status }),
+        ),
+      );
+      const res = await openFileInCode("default", "@7", { path: "x" });
+      expect(res.status).toBe(tc.code);
+    }
+  });
+
+  it("maps generic HTTP errors and network failures to status error without throwing", async () => {
+    mswServer.use(
+      http.post("/api/windows/:windowId/code-open", () =>
+        HttpResponse.json({ error: "boom" }, { status: 500 }),
+      ),
+    );
+    await expect(openFileInCode("default", "@7", { path: "x" })).resolves.toEqual({
+      status: "error",
+      message: "boom",
+    });
+
+    mswServer.use(
+      http.post("/api/windows/:windowId/code-open", () => HttpResponse.error()),
+    );
+    const netRes = await openFileInCode("default", "@7", { path: "x" });
+    expect(netRes.status).toBe("error");
   });
 });
 

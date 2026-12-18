@@ -3,9 +3,10 @@
  * in-app jump, and mobile docked link bar (M2) e2e suite.
  *
  * Shared setup: `beforeAll` creates a dedicated session `e2e-tlink-<ts>` on
- * the isolated tmux server with a real loopback HTTP report server and three
+ * the isolated tmux server with a real loopback HTTP report server and four
  * windows (`links-<ts>` for interactive link tests, `adjacent-<ts>` for
- * stacked-row hover-card travel tests without a prior web split, and
+ * stacked-row hover-card travel tests without a prior web split, `files-<ts>`
+ * for cursor & clickable file-path tests on a clean tty layout, and
  * `target-<ts>` as a canonical tab jump destination). `beforeEach` route-stubs
  * external URLs (`https://example.test/**`) with lightweight HTML pages and
  * replaces `window.open` with a recorder on `window.__openedUrls` so external
@@ -23,6 +24,7 @@ const STAMP = Date.now().toString().slice(-6);
 const TEST_SESSION = `e2e-tlink-${STAMP}`;
 const LINKS_WINDOW = `links-${STAMP}`;
 const ADJACENT_WINDOW = `adjacent-${STAMP}`;
+const FILES_WINDOW = `files-${STAMP}`;
 const TARGET_WINDOW = `target-${STAMP}`;
 
 let reportServer: http.Server;
@@ -123,6 +125,7 @@ test.beforeAll(async () => {
     windows: [
       { name: LINKS_WINDOW, command: "bash --norc --noprofile" },
       { name: ADJACENT_WINDOW, command: "bash --norc --noprofile" },
+      { name: FILES_WINDOW, command: "bash --norc --noprofile" },
       { name: TARGET_WINDOW, command: "bash --norc --noprofile" },
     ],
   });
@@ -280,6 +283,119 @@ test.describe("Terminal links — desktop single-open, adaptive hover card, and 
     await page.mouse.click(targetX, targetY);
     await expect.poll(() => openedUrls(page)).toEqual([botUrl]);
   });
+
+  /**
+   * Proves: under tmux `mouse on` (`.xterm.enable-mouse-events`), plain
+   * terminal text renders the I-beam cursor (`cursor: text`), hovering a
+   * clickable file path switches to `cursor: pointer`, hovering a file path
+   * renders `Open in Code` + `Copy` without `Open`, a URL containing a
+   * file-like suffix stays a URL (non-collision), missing files return real
+   * backend 404 without mutating layout, and valid two-phase `code-open`
+   * expands the `code` tile and sends `{ path, line, col }`.
+   *
+   * Steps:
+   * 1. Open the clean `files` window and print plain text, a URL containing a
+   *    `.tsx:42` tail, a missing file path, and `app/frontend/src/app.tsx:42:10`.
+   * 2. Verify `.xterm.enable-mouse-events` is present and computed `cursor`
+   *    over plain text is `text`.
+   * 3. Hover the URL with a file-like path; assert computed `cursor` is
+   *    `pointer` and the hover card shows `Web tile` (not `Open in Code`).
+   * 4. Hover `app/frontend/src/app.tsx:42:10`; assert computed `cursor` is
+   *    `pointer` and the hover card renders `Open in Code` and `Copy` with no
+   *    external `Open` button.
+   * 5. Click the missing path without route stubs; assert the real backend
+   *    returns `File not found` toast with `Copy` and leaves `@rk_win_layout`
+   *    unchanged.
+   * 6. Stub `code-open` to return `editor_not_ready` on `waitMs: 0` then `ok`
+   *    on `waitMs: 10000`, click `app/frontend/src/app.tsx:42:10`, and assert
+   *    both requests and `@rk_win_layout` expanding to `h(tty,code)`.
+   */
+  test("I-beam over mouse-enabled xterm, pointer on link hover, file-path card, URL non-collision, and code-open routing", async ({
+    page,
+  }) => {
+    const filesWin = (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, FILES_WINDOW)).windowId;
+    await gotoWindowRaw(page, TMUX_SERVER, filesWin);
+
+    const urlWithFile = "https://example.test/org/repo/blob/main/src/app.tsx:42";
+    const missingFile = "nonexistent/missing-file.ts:9";
+    const validFile = "app/frontend/src/app.tsx:42:10";
+
+    sendLine(
+      `=${TEST_SESSION}:${FILES_WINDOW}`,
+      `printf '\\nPLAIN_TEXT_HERE\\nURL %s\\nMISS %s\\nFILE %s\\n' '${urlWithFile}' '${missingFile}' '${validFile}'`,
+    );
+
+    const xtermEl = page.locator(".xterm.enable-mouse-events").first();
+    const screenEl = xtermEl.locator(".xterm-screen").first();
+    await expect(xtermEl).toBeVisible({ timeout: 10_000 });
+
+    const plainPt = await findTextPointInTerminal(page, filesWin, "PLAIN_TEXT_HERE");
+    await page.mouse.move(plainPt.x, plainPt.y);
+    const plainCursor = await xtermEl.evaluate((el) => getComputedStyle(el).cursor);
+    const plainScreenCursor = await screenEl.evaluate((el) => getComputedStyle(el).cursor);
+    expect(plainCursor).toBe("text");
+    expect(plainScreenCursor).toBe("text");
+
+    // URL containing a file-like path must remain a URL link (non-collision).
+    const urlPt = await findTextPointInTerminal(page, filesWin, urlWithFile, "URL ");
+    await page.mouse.move(urlPt.x, urlPt.y);
+    await expect.poll(() => screenEl.evaluate((el) => getComputedStyle(el).cursor)).toBe("pointer");
+    const card = page.getByTestId("terminal-link-card");
+    await expect(card).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("terminal-link-open-internal")).toHaveText("Web tile");
+
+    // File path hover shows cursor: pointer and Open in Code + Copy (no Open external).
+    const filePt = await findTextPointInTerminal(page, filesWin, validFile, "FILE ");
+    await page.mouse.move(filePt.x, filePt.y);
+    await expect.poll(() => screenEl.evaluate((el) => getComputedStyle(el).cursor)).toBe("pointer");
+    await expect(page.getByTestId("terminal-link-open-internal")).toHaveText("Open in Code");
+    await expect(page.getByTestId("terminal-link-open-external")).toHaveCount(0);
+    await expect(page.getByTestId("terminal-link-copy")).toHaveText("Copy");
+
+    // Real backend 404 check on missing path: dismiss the open card first, then
+    // click the missing path and verify layout stays unchanged with a toast.
+    await page.mouse.move(plainPt.x, plainPt.y);
+    await expect(card).toHaveCount(0, { timeout: 2_000 });
+    const missPt = await findTextPointInTerminal(page, filesWin, missingFile, "MISS ");
+    await page.mouse.move(missPt.x, missPt.y);
+    await expect.poll(() => screenEl.evaluate((el) => getComputedStyle(el).cursor)).toBe("pointer");
+    await page.mouse.click(missPt.x, missPt.y);
+    await expect(page.getByText("File not found: nonexistent/missing-file.ts")).toBeVisible({ timeout: 5_000 });
+    expect(await windowOption(filesWin, "@rk_win_layout")).toBe("");
+
+    // Two-phase code-open routing: waitMs:0 editor_not_ready → expand code → waitMs:10000 ok.
+    const codeOpenCalls: Array<{ path?: string; line?: number; col?: number; waitMs?: number }> = [];
+    await page.route("**/api/windows/*/code-open*", async (route) => {
+      const payload = route.request().postDataJSON() as {
+        path?: string;
+        line?: number;
+        col?: number;
+        waitMs?: number;
+      };
+      codeOpenCalls.push(payload);
+      if (codeOpenCalls.length === 1) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "editor_not_ready", error: "code editor is not open for this tab" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, resolvedPath: "/repo/app/frontend/src/app.tsx", lineSupported: true }),
+      });
+    });
+
+    await page.mouse.move(filePt.x, filePt.y);
+    await page.mouse.click(filePt.x, filePt.y);
+    await expect.poll(() => codeOpenCalls.length, { timeout: 5_000 }).toBe(2);
+    expect(codeOpenCalls[0]).toEqual({ path: "app/frontend/src/app.tsx", line: 42, col: 10, waitMs: 0 });
+    expect(codeOpenCalls[1]).toEqual({ path: "app/frontend/src/app.tsx", line: 42, col: 10, waitMs: 10000 });
+    await expect.poll(() => windowOption(filesWin, "@rk_win_layout")).toBe("h(tty,code)");
+    expect(await openedUrls(page)).toEqual([]);
+  });
 });
 
 test.describe("Terminal links — mobile coarse-pointer M2 docked bar", () => {
@@ -340,5 +456,76 @@ test.describe("Terminal links — mobile coarse-pointer M2 docked bar", () => {
     await page.getByTestId("terminal-link-bar-external").click();
     await expect(bar).toHaveCount(0);
     await expect.poll(() => openedUrls(page)).toEqual([mobileUrl]);
+  });
+
+  /**
+   * Proves: on a coarse-pointer mobile viewport, tapping a clickable file path
+   * opens the docked M2 `TerminalLinkBar` with `Open in Code` and `Copy`
+   * (omitting `Open`), and tapping `Open in Code` posts to `code-open` and
+   * dismisses the bar.
+   *
+   * Steps:
+   * 1. Open `files` window on the 375×812 touch viewport with `(pointer: coarse)`
+   *    emulation and stub `code-open` to return 200 ok.
+   * 2. Print `src/app.tsx:42:10` and tap its coordinates.
+   * 3. Assert `terminal-link-bar` displays `Open in Code` and `Copy` with no
+   *    external `Open` button.
+   * 4. Tap `Open in Code`; assert the bar dismisses and `code-open` received
+   *    `{ path: "src/app.tsx", line: 42, col: 10 }`.
+   */
+  test("tapping a file path opens the M2 bar with Open in Code and Copy (no Open external)", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const orig = window.matchMedia.bind(window);
+      window.matchMedia = (q: string) =>
+        q === "(pointer: coarse)"
+          ? ({
+              matches: true,
+              media: q,
+              onchange: null,
+              addEventListener: () => {},
+              removeEventListener: () => {},
+              addListener: () => {},
+              removeListener: () => {},
+              dispatchEvent: () => false,
+            } as MediaQueryList)
+          : orig(q);
+    });
+
+    const codeOpenCalls: Array<{ path?: string; line?: number; col?: number }> = [];
+    await page.route("**/api/windows/*/code-open*", async (route) => {
+      codeOpenCalls.push(route.request().postDataJSON() as { path?: string; line?: number; col?: number });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, resolvedPath: "/repo/src/app.tsx", lineSupported: true }),
+      });
+    });
+
+    const filesWin = (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, FILES_WINDOW)).windowId;
+    await page.request.post(`/api/windows/${encodeURIComponent(filesWin)}/options?server=${encodeURIComponent(TMUX_SERVER)}`, {
+      data: { options: { "@rk_win_layout": "tty" } },
+    });
+    await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(filesWin)}`);
+    await expect(page.locator(".xterm-screen").first()).toBeVisible({ timeout: 15_000 });
+
+    const fileToken = "src/app.tsx:42:10";
+    sendLine(`=${TEST_SESSION}:${FILES_WINDOW}`, `printf '\\nMFILE %s\\n' '${fileToken}'`);
+
+    const pt = await findTextPointInTerminal(page, filesWin, fileToken, "MFILE ");
+    await page.mouse.move(pt.x, pt.y);
+    await page.mouse.click(pt.x, pt.y);
+
+    const bar = page.getByTestId("terminal-link-bar");
+    await expect(bar).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("terminal-link-bar-uri")).toHaveText(fileToken);
+    await expect(page.getByTestId("terminal-link-bar-internal")).toHaveText("Open in Code");
+    await expect(page.getByTestId("terminal-link-bar-external")).toHaveCount(0);
+    await expect(page.getByTestId("terminal-link-bar-copy")).toHaveText("Copy");
+
+    await page.getByTestId("terminal-link-bar-internal").click();
+    await expect(bar).toHaveCount(0);
+    await expect.poll(() => codeOpenCalls).toEqual([{ path: "src/app.tsx", line: 42, col: 10, waitMs: 0 }]);
   });
 });

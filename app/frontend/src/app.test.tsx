@@ -198,6 +198,9 @@ const apiSpies = vi.hoisted(() => ({
   ),
   selectWebTab: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
   selectPane: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
+  openFileInCode: vi.fn((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ status: "ok", resolvedPath: "/repo/src/app.tsx", lineSupported: true }),
+  ),
 }));
 vi.mock("@/api/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/api/client")>();
@@ -220,6 +223,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     addWebTab: (...args: unknown[]) => apiSpies.addWebTab(...args),
     selectWebTab: (...args: unknown[]) => apiSpies.selectWebTab(...args),
     selectPane: (...args: unknown[]) => apiSpies.selectPane(...args),
+    openFileInCode: (...args: unknown[]) => apiSpies.openFileInCode(...args),
     postSettings: ok,
   };
 });
@@ -3905,6 +3909,7 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
                                               index: 0,
                                               isActiveWindow: true,
                                               layout: "tty",
+                                              gitRoot: "/repo",
                                             }),
                                             makeWindow({
                                               windowId: "@5",
@@ -3912,6 +3917,7 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
                                               index: 5,
                                               isActiveWindow: false,
                                               layout: "tty",
+                                              gitRoot: "/repo",
                                             }),
                                           ],
                                         }),
@@ -3985,6 +3991,12 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
     apiSpies.selectWebTab.mockClear();
     apiSpies.setWindowOptions.mockClear();
     apiSpies.selectWindow.mockClear();
+    apiSpies.openFileInCode.mockClear();
+    apiSpies.openFileInCode.mockResolvedValue({
+      status: "ok",
+      resolvedPath: "/repo/src/app.tsx",
+      lineSupported: true,
+    });
   });
 
   afterEach(() => {
@@ -4158,6 +4170,169 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
       expect(router.state.location.pathname).toBe("/srv/5");
     });
     expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens file link on terminal route in LRU-retained code frame and expands code tile without double-waiting", async () => {
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "src/app.tsx:42:10",
+        path: "src/app.tsx",
+        line: 42,
+        col: 10,
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.openFileInCode).toHaveBeenCalledTimes(1);
+      expect(apiSpies.openFileInCode).toHaveBeenCalledWith("srv", "@0", {
+        path: "src/app.tsx",
+        line: 42,
+        col: 10,
+        waitMs: 0,
+      });
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", { "@rk_win_layout": "h(tty,code)" });
+    });
+  });
+
+  it("runs two-phase expand + waitMs:10000 follow-up on editor_not_ready and toasts on timeout", async () => {
+    apiSpies.openFileInCode
+      .mockResolvedValueOnce({ status: "editor_not_ready", message: "code editor is not open for this tab" })
+      .mockResolvedValueOnce({ status: "editor_not_ready", message: "code editor is not open for this tab" });
+
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "src/app.tsx:42",
+        path: "src/app.tsx",
+        line: 42,
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.openFileInCode).toHaveBeenNthCalledWith(1, "srv", "@0", {
+        path: "src/app.tsx",
+        line: 42,
+        col: undefined,
+        waitMs: 0,
+      });
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", { "@rk_win_layout": "h(tty,code)" });
+      expect(apiSpies.openFileInCode).toHaveBeenNthCalledWith(2, "srv", "@0", {
+        path: "src/app.tsx",
+        line: 42,
+        col: undefined,
+        waitMs: 10000,
+      });
+      expect(screen.getByText("Code editor is still starting — click again once loaded")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    });
+  });
+
+  it("leaves closed code tile unexpanded on not_found and code_server_unavailable and degrades gracefully on bridge_not_installed", async () => {
+    apiSpies.openFileInCode.mockResolvedValueOnce({
+      status: "not_found",
+      message: "File not found: missing.ts",
+    });
+
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "missing.ts:10",
+        path: "missing.ts",
+        line: 10,
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("File not found: missing.ts")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    });
+    expect(apiSpies.setWindowOptions).not.toHaveBeenCalled();
+
+    apiSpies.openFileInCode.mockResolvedValueOnce({
+      status: "code_server_unavailable",
+      message: "code-server is not running",
+    });
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "src/app.tsx",
+        path: "src/app.tsx",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("code-server is not running — check xk doctor")).toBeTruthy();
+    });
+    expect(apiSpies.setWindowOptions).not.toHaveBeenCalled();
+
+    apiSpies.openFileInCode.mockResolvedValueOnce({
+      status: "bridge_not_installed",
+      message: "code bridge extension is not installed",
+    });
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "src/app.tsx",
+        path: "src/app.tsx",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+    await waitFor(() => {
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", { "@rk_win_layout": "h(tty,code)" });
+      expect(
+        screen.getByText("Opened Code — run xk code-server update to jump directly to files"),
+      ).toBeTruthy();
+    });
+  });
+
+  it("handles file links from non-terminal routes (Boards/Quake) with backing layout expansion and Show toast", async () => {
+    const { router } = TerminalLinkHarness({ initialEntry: "/board/ops" });
+    await waitFor(() => screen.getByTestId("board-stub"));
+
+    act(() => {
+      dispatchTerminalLink({
+        kind: "file",
+        uri: "src/app.tsx:42",
+        path: "src/app.tsx",
+        line: 42,
+        server: "srv",
+        windowId: "@5",
+      });
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.openFileInCode).toHaveBeenCalledWith("srv", "@5", {
+        path: "src/app.tsx",
+        line: 42,
+        col: undefined,
+        waitMs: 0,
+      });
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@5", { "@rk_win_layout": "h(tty,code)" });
+      expect(screen.getByText("Opened app.tsx:42 in worker-five")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/srv/5");
+    });
   });
 });
 
