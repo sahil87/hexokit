@@ -185,4 +185,68 @@ describe("TerminalLinkCard (Option A Adaptive)", () => {
     // Top of the wrapper sits flush with the bottom of the anchor row (top + height = 28px).
     expect(wrapper.style.top).toBe("28px");
   });
+
+  it("renders Open in Code and Copy (omitting Open external) for file links and shows header only when wrapped", () => {
+    const containerRef = { current: document.createElement("div") };
+    const onOpenInternal = vi.fn();
+    const fileClass: TerminalLinkClassification = {
+      kind: "file",
+      path: "src/app.tsx",
+      line: 42,
+      col: 10,
+      chip: "file :42:10",
+    };
+
+    const { rerender } = render(
+      <TerminalLinkCard
+        link={makeLink({
+          uri: "src/app.tsx:42:10",
+          text: "src/app.tsx:42:10",
+          kind: "file",
+          wrapped: false,
+          fileRef: { path: "src/app.tsx", line: 42, col: 10 },
+        })}
+        classification={fileClass}
+        platform="mac"
+        containerRef={containerRef}
+        onOpenInternal={onOpenInternal}
+        onOpenExternal={vi.fn()}
+        onMouseEnter={vi.fn()}
+        onMouseLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("terminal-link-card-uri")).toBeNull();
+    expect(screen.getByTestId("terminal-link-open-internal").textContent).toBe("Open in Code");
+    expect(screen.queryByTestId("terminal-link-open-external")).toBeNull();
+    expect(screen.getByTestId("terminal-link-copy").textContent).toBe("Copy");
+
+    fireEvent.click(screen.getByTestId("terminal-link-open-internal"));
+    expect(onOpenInternal).toHaveBeenCalledWith("src/app.tsx:42:10");
+
+    fireEvent.click(screen.getByTestId("terminal-link-copy"));
+    expect(copyToClipboardMock).toHaveBeenCalledWith("src/app.tsx:42:10");
+
+    rerender(
+      <TerminalLinkCard
+        link={makeLink({
+          uri: "src/app.tsx:42:10",
+          text: "src/app.tsx:42:10",
+          kind: "file",
+          wrapped: true,
+          fileRef: { path: "src/app.tsx", line: 42, col: 10 },
+        })}
+        classification={fileClass}
+        platform="mac"
+        containerRef={containerRef}
+        onOpenInternal={onOpenInternal}
+        onOpenExternal={vi.fn()}
+        onMouseEnter={vi.fn()}
+        onMouseLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("terminal-link-card-uri").textContent).toContain("file :42:10");
+    expect(screen.getByTestId("terminal-link-card-uri").textContent).toContain("src/app.tsx:42:10");
+  });
 });

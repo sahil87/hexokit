@@ -23,7 +23,12 @@ export function TerminalLinkBar({
   onOpenExternal,
   onDismiss,
 }: TerminalLinkBarProps) {
-  const primaryLabel = classification.kind === "tab" ? "Jump to tab" : "Web tile";
+  const isFile = classification.kind === "file";
+  const primaryLabel = isFile
+    ? "Open in Code"
+    : classification.kind === "tab"
+      ? "Jump to tab"
+      : "Web tile";
 
   const stopMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -74,20 +79,22 @@ export function TerminalLinkBar({
         >
           {primaryLabel}
         </button>
-        <button
-          type="button"
-          data-testid="terminal-link-bar-external"
-          className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded border border-border bg-bg-inset px-2 text-text-primary active:bg-bg-card"
-          onMouseDown={stopMouseDown}
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenExternal(uri);
-            onDismiss();
-          }}
-        >
-          <span>Open</span>
-          <OpenExternalGlyph />
-        </button>
+        {!isFile && (
+          <button
+            type="button"
+            data-testid="terminal-link-bar-external"
+            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded border border-border bg-bg-inset px-2 text-text-primary active:bg-bg-card"
+            onMouseDown={stopMouseDown}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenExternal(uri);
+              onDismiss();
+            }}
+          >
+            <span>Open</span>
+            <OpenExternalGlyph />
+          </button>
+        )}
         <button
           type="button"
           data-testid="terminal-link-bar-copy"

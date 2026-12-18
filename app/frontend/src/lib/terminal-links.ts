@@ -41,9 +41,15 @@ export const TERMINAL_LINK_CARD_CURSOR_INSET_PX = 24;
  *  otherwise `dispatchTerminalLink` falls back to `window.open`. */
 export const TERMINAL_LINK_EVENT = "rk:terminal-link";
 
-export type TerminalLinkKind = "osc8" | "bare";
+export type TerminalLinkKind = "osc8" | "bare" | "file";
 export type TerminalLinkOpenMode = "internal" | "external";
 export type TerminalLinkPlatform = "mac" | "other";
+
+export interface TerminalLinkFileRef {
+  path: string;
+  line?: number;
+  col?: number;
+}
 
 export interface TerminalLinkBufferRange {
   start: { x: number; y: number };
@@ -54,6 +60,8 @@ export interface HoveredTerminalLink {
   uri: string;
   text: string;
   kind: TerminalLinkKind;
+  /** File metadata when `kind === "file"`. */
+  fileRef?: TerminalLinkFileRef;
   /** True when the link spans more than one buffer row. */
   wrapped: boolean;
   /** 1-based buffer coordinates reported by xterm. */
@@ -106,14 +114,32 @@ export type TerminalLinkClassification =
   | {
       kind: "external";
       chip: string;
+    }
+  | {
+      kind: "file";
+      path: string;
+      line?: number;
+      col?: number;
+      chip: string;
     };
 
-export interface TerminalLinkOpenDetail {
-  uri: string;
-  mode: TerminalLinkOpenMode;
-  server: string;
-  windowId: string;
-}
+export type TerminalLinkOpenDetail =
+  | {
+      kind?: "url";
+      uri: string;
+      mode: TerminalLinkOpenMode;
+      server: string;
+      windowId: string;
+    }
+  | {
+      kind: "file";
+      uri: string;
+      path: string;
+      line?: number;
+      col?: number;
+      server: string;
+      windowId: string;
+    };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
 
@@ -127,17 +153,34 @@ function hostMatchesOrigin(host: TerminalLinkHost, origin: string): boolean {
   return false;
 }
 
+export function formatFileLinkChip(fileRef?: TerminalLinkFileRef): string {
+  if (!fileRef?.line) return "file";
+  return fileRef.col !== undefined ? `file :${fileRef.line}:${fileRef.col}` : `file :${fileRef.line}`;
+}
+
 /**
- * Classify a terminal link URI into a canonical HexoKit tab URL (matching
- * `selfOrigins` or a registered `remoteHosts` entry), a loopback proxy URL
- * (`localhost:PORT`, `127.0.0.1:PORT`, `0.0.0.0:PORT`, `[::1]:PORT`), or an
- * ordinary external URL.
+ * Classify a terminal link URI (or file link) into a file link, a canonical
+ * HexoKit tab URL (matching `selfOrigins` or a registered `remoteHosts` entry),
+ * a loopback proxy URL (`localhost:PORT`, `127.0.0.1:PORT`, `0.0.0.0:PORT`,
+ * `[::1]:PORT`), or an ordinary external URL.
  */
 export function classifyTerminalLink(
   uri: string,
   selfOrigins: ReadonlyArray<string | null | undefined>,
   remoteHosts: ReadonlyArray<TerminalLinkHost> = [],
+  link?: Pick<HoveredTerminalLink, "kind" | "fileRef">,
 ): TerminalLinkClassification {
+  if (link?.kind === "file" || link?.fileRef) {
+    const ref = link.fileRef;
+    return {
+      kind: "file",
+      path: ref?.path ?? uri,
+      line: ref?.line,
+      col: ref?.col,
+      chip: formatFileLinkChip(ref),
+    };
+  }
+
   const ref = parseTabRef(uri);
   if (ref && ref.kind === "url" && ref.windowId) {
     const selfSet = new Set<string>();
@@ -283,31 +326,49 @@ export function clampLinkCardPosition(
 /** Type guard for `TERMINAL_LINK_EVENT` details. */
 export function isTerminalLinkOpenDetail(detail: unknown): detail is TerminalLinkOpenDetail {
   if (typeof detail !== "object" || detail === null) return false;
-  if (!("uri" in detail) || !("mode" in detail) || !("server" in detail) || !("windowId" in detail)) {
+  const kind = "kind" in detail ? detail.kind : undefined;
+  const uri = "uri" in detail ? detail.uri : undefined;
+  const server = "server" in detail ? detail.server : undefined;
+  const windowId = "windowId" in detail ? detail.windowId : undefined;
+  if (typeof uri !== "string" || typeof server !== "string" || typeof windowId !== "string") {
     return false;
   }
-  const { uri, mode, server, windowId } = detail;
-  return (
-    typeof uri === "string" &&
-    (mode === "internal" || mode === "external") &&
-    typeof server === "string" &&
-    typeof windowId === "string"
-  );
+  if (kind === "file") {
+    const path = "path" in detail ? detail.path : undefined;
+    const line = "line" in detail ? detail.line : undefined;
+    const col = "col" in detail ? detail.col : undefined;
+    return (
+      typeof path === "string" &&
+      path.length > 0 &&
+      (line === undefined || (typeof line === "number" && Number.isFinite(line) && line >= 1)) &&
+      (col === undefined || (typeof col === "number" && Number.isFinite(col) && col >= 1))
+    );
+  }
+  if (kind !== undefined && kind !== "url") {
+    return false;
+  }
+  const mode = "mode" in detail ? detail.mode : undefined;
+  return mode === "internal" || mode === "external";
 }
 
 /**
  * Dispatch a terminal link open to the mounted shell listener. When no listener
- * cancels the event (isolated mounts, tests), fall back to `window.open` with
- * `noopener,noreferrer`.
+ * cancels the event (isolated mounts, tests), URL links fall back to
+ * `window.open` with `noopener,noreferrer`, while file links no-op safely.
  */
 export function dispatchTerminalLink(detail: TerminalLinkOpenDetail): void {
-  const handled = !window.dispatchEvent(
+  // Dispatch on `document` with `bubbles: true` rather than `window` directly
+  // so `window` acts as an ancestor (capture runs strictly before bubble in
+  // Chromium regardless of listener registration order, whereas AT_TARGET on
+  // `window` fires listeners in registration order).
+  const handled = !document.dispatchEvent(
     new CustomEvent<TerminalLinkOpenDetail>(TERMINAL_LINK_EVENT, {
       detail,
+      bubbles: true,
       cancelable: true,
     }),
   );
-  if (handled) return;
+  if (handled || detail.kind === "file") return;
   window.open(detail.uri, "_blank", "noopener,noreferrer");
 }
 

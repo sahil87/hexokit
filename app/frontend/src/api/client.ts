@@ -755,6 +755,87 @@ export async function fetchCodeBridge(
   }
 }
 
+export interface CodeOpenRequest {
+  path: string;
+  line?: number;
+  col?: number;
+  waitMs?: number;
+}
+
+export type CodeOpenResult =
+  | { status: "ok"; resolvedPath: string; lineSupported: boolean }
+  | { status: "not_found"; message: string }
+  | { status: "is_directory"; resolvedPath?: string; message: string }
+  | { status: "code_server_unavailable"; resolvedPath?: string; message: string }
+  | { status: "bridge_not_installed"; resolvedPath?: string; message: string }
+  | { status: "editor_not_ready"; resolvedPath?: string; message: string }
+  | { status: "error"; message: string };
+
+/**
+ * Resolve a terminal file reference on the daemon and open it in the tab's
+ * code-server editor via `rk-code-bridge`: POST /api/windows/{windowId}/code-open.
+ * Maps all structured backend verdicts into a discriminated union rather than
+ * throwing so callers can drive two-phase code-tile expansion cleanly.
+ */
+export async function openFileInCode(
+  server: string,
+  windowId: string,
+  req: CodeOpenRequest,
+): Promise<CodeOpenResult> {
+  try {
+    const res = await fetch(
+      withServer(`/api/windows/${encodeURIComponent(windowId)}/code-open`, server),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: req.path,
+          ...(req.line !== undefined ? { line: req.line } : {}),
+          ...(req.col !== undefined ? { col: req.col } : {}),
+          ...(req.waitMs !== undefined ? { waitMs: req.waitMs } : {}),
+        }),
+      },
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      resolvedPath?: string;
+      lineSupported?: boolean;
+      error?: string;
+      code?: string;
+    } | null;
+
+    if (res.ok) {
+      return {
+        status: "ok",
+        resolvedPath: typeof data?.resolvedPath === "string" ? data.resolvedPath : req.path,
+        lineSupported: data?.lineSupported === true,
+      };
+    }
+
+    const message = typeof data?.error === "string" ? data.error : `HTTP ${res.status}`;
+    const resolvedPath = typeof data?.resolvedPath === "string" ? data.resolvedPath : undefined;
+    switch (data?.code) {
+      case "not_found":
+        return { status: "not_found", message };
+      case "is_directory":
+        return { status: "is_directory", resolvedPath, message };
+      case "code_server_unavailable":
+        return { status: "code_server_unavailable", resolvedPath, message };
+      case "bridge_not_installed":
+        return { status: "bridge_not_installed", resolvedPath, message };
+      case "editor_not_ready":
+        return { status: "editor_not_ready", resolvedPath, message };
+      default:
+        return { status: "error", message };
+    }
+  } catch (err) {
+    return {
+      status: "error",
+      message: err instanceof Error && err.message ? err.message : "Failed to open file in Code",
+    };
+  }
+}
+
 /**
  * The shared gui status document (`GET /api/gui/{id}`) — the same shape
  * `rk gui status --json` emits. Host-global (no server param, the

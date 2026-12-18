@@ -38,10 +38,12 @@ import {
   isSameTerminalLink,
   type HoveredTerminalLink,
   type TerminalLinkBufferRange,
+  type TerminalLinkFileRef,
   type TerminalLinkKind,
   type TerminalLinkOpenMode,
   type TerminalLinkRect,
 } from "@/lib/terminal-links";
+import { createFilePathLinkProvider } from "@/lib/terminal-file-links";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useShellTerminalLinkHosts } from "@/hooks/use-shell-terminal-link-hosts";
 import { useTabLinkContext } from "@/hooks/use-tab-link-context";
@@ -447,7 +449,11 @@ export function TerminalClient({
   const [cardLink, setCardLink] = useState<HoveredTerminalLink | null>(null);
   const cardLinkRef = useRef<HoveredTerminalLink | null>(null);
   cardLinkRef.current = cardLink;
-  const [mobileLinkUri, setMobileLinkUri] = useState<string | null>(null);
+  const [mobileLink, setMobileLink] = useState<{
+    uri: string;
+    kind: TerminalLinkKind;
+    fileRef?: TerminalLinkFileRef;
+  } | null>(null);
   const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverWarmUntilRef = useRef(0);
@@ -492,8 +498,24 @@ export function TerminalClient({
   }, [scheduleLinkCardClose]);
 
   const openTerminalLink = useCallback(
-    (uri: string, mode: TerminalLinkOpenMode) => {
+    (
+      uri: string,
+      mode: TerminalLinkOpenMode,
+      target?: { kind?: TerminalLinkKind; fileRef?: TerminalLinkFileRef },
+    ) => {
       dismissLinkCard();
+      if (target?.kind === "file" || target?.fileRef) {
+        dispatchTerminalLink({
+          kind: "file",
+          uri,
+          path: target.fileRef?.path ?? uri,
+          line: target.fileRef?.line,
+          col: target.fileRef?.col,
+          server: serverRef.current,
+          windowId: windowIdRef.current,
+        });
+        return;
+      }
       dispatchTerminalLink({
         uri,
         mode,
@@ -507,7 +529,13 @@ export function TerminalClient({
   openTerminalLinkRef.current = openTerminalLink;
 
   const handleLinkHover = useCallback(
-    (event: MouseEvent, uri: string, range: TerminalLinkBufferRange, kind: TerminalLinkKind) => {
+    (
+      event: MouseEvent,
+      uri: string,
+      range: TerminalLinkBufferRange,
+      kind: TerminalLinkKind,
+      fileRef?: TerminalLinkFileRef,
+    ) => {
       const cRect = containerRef.current?.getBoundingClientRect();
       const pointerX =
         cRect &&
@@ -521,6 +549,7 @@ export function TerminalClient({
         uri,
         text: uri,
         kind,
+        ...(fileRef ? { fileRef } : {}),
         wrapped: range.start.y !== range.end.y,
         range,
         anchor: computeLinkAnchor(containerRef.current, xtermRef.current, range, event),
@@ -575,27 +604,36 @@ export function TerminalClient({
   const handleLinkLeaveRef = useRef(handleLinkLeave);
   handleLinkLeaveRef.current = handleLinkLeave;
 
-  const handleLinkActivate = useCallback((event: MouseEvent, uri: string) => {
-    const swallowed = lastSwallowedRef.current;
-    if (swallowed && swallowed.uri === uri && Date.now() - swallowed.at < SWALLOWED_LINK_DEDUPE_MS) {
-      return;
-    }
-    if (evaluateMediaQuery(COARSE_POINTER_QUERY)) {
-      if (!scrollLockedRef.current) setMobileLinkUri(uri);
-      return;
-    }
-    if (event.shiftKey) return;
-    const mode: TerminalLinkOpenMode = isExternalLinkClick(event, keybindingPlatformRef.current)
-      ? "external"
-      : "internal";
-    openTerminalLinkRef.current(uri, mode);
-  }, []);
+  const handleLinkActivate = useCallback(
+    (
+      event: MouseEvent,
+      uri: string,
+      target?: { kind?: TerminalLinkKind; fileRef?: TerminalLinkFileRef },
+    ) => {
+      const swallowed = lastSwallowedRef.current;
+      if (swallowed && swallowed.uri === uri && Date.now() - swallowed.at < SWALLOWED_LINK_DEDUPE_MS) {
+        return;
+      }
+      if (evaluateMediaQuery(COARSE_POINTER_QUERY)) {
+        if (!scrollLockedRef.current) {
+          setMobileLink({ uri, kind: target?.kind ?? "bare", fileRef: target?.fileRef });
+        }
+        return;
+      }
+      if (event.shiftKey) return;
+      const mode: TerminalLinkOpenMode = isExternalLinkClick(event, keybindingPlatformRef.current)
+        ? "external"
+        : "internal";
+      openTerminalLinkRef.current(uri, mode, target);
+    },
+    [],
+  );
   const handleLinkActivateRef = useRef(handleLinkActivate);
   handleLinkActivateRef.current = handleLinkActivate;
 
   useEffect(() => {
     dismissLinkCard();
-    setMobileLinkUri(null);
+    setMobileLink(null);
   }, [server, windowId, dismissLinkCard]);
 
   useEffect(() => () => clearHoverTimers(), [clearHoverTimers]);
@@ -612,6 +650,8 @@ export function TerminalClient({
 
     let pendingPress: {
       uri: string;
+      kind: TerminalLinkKind;
+      fileRef?: TerminalLinkFileRef;
       x: number;
       y: number;
       external: boolean;
@@ -623,7 +663,7 @@ export function TerminalClient({
       const link = hoveredLinkRef.current;
       const coarse = evaluateMediaQuery(COARSE_POINTER_QUERY);
       if (!link) {
-        setMobileLinkUri(null);
+        setMobileLink(null);
         return;
       }
       if (coarse && scrollLockedRef.current) return;
@@ -632,6 +672,8 @@ export function TerminalClient({
       if (!coarse) xtermRef.current?.focus();
       pendingPress = {
         uri: link.uri,
+        kind: link.kind,
+        fileRef: link.fileRef,
         x: e.clientX,
         y: e.clientY,
         external: !coarse && isExternalLinkClick(e, keybindingPlatformRef.current),
@@ -653,10 +695,13 @@ export function TerminalClient({
       lastSwallowedRef.current = { uri: press.uri, at: Date.now() };
       dismissLinkCard();
       if (press.coarse) {
-        setMobileLinkUri(press.uri);
+        setMobileLink({ uri: press.uri, kind: press.kind, fileRef: press.fileRef });
         return;
       }
-      openTerminalLinkRef.current(press.uri, press.external ? "external" : "internal");
+      openTerminalLinkRef.current(press.uri, press.external ? "external" : "internal", {
+        kind: press.kind,
+        fileRef: press.fileRef,
+      });
     }
 
     function onDismissHover() {
@@ -670,11 +715,11 @@ export function TerminalClient({
       // hovered link ref (for capture-phase swallow) and the hover card alive.
       if (MODIFIER_KEYS.has(e.key)) return;
       dismissLinkCard();
-      if (e.key === "Escape") setMobileLinkUri(null);
+      if (e.key === "Escape") setMobileLink(null);
     }
 
     function onTouchMove() {
-      setMobileLinkUri(null);
+      setMobileLink(null);
     }
 
     termHost.addEventListener("mousedown", onMouseDown, { capture: true });
@@ -802,6 +847,7 @@ export function TerminalClient({
   useEffect(() => {
     let cancelled = false;
     let terminal: import("@xterm/xterm").Terminal | null = null;
+    let fileLinkDisposable: { dispose(): void } | null = null;
     let resizeRafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
@@ -911,6 +957,25 @@ export function TerminalClient({
             leave: () => handleLinkLeaveRef.current(),
           },
         ),
+      );
+
+      // Register after WebLinksAddon so xterm's Linkifier2 gives OSC 8 and
+      // bare HTTP(S) URLs strict priority on any overlapping cells.
+      fileLinkDisposable = terminal.registerLinkProvider(
+        createFilePathLinkProvider(terminal, {
+          activate: (event, link) =>
+            handleLinkActivateRef.current(event, link.text, {
+              kind: "file",
+              fileRef: { path: link.path, line: link.line, col: link.col },
+            }),
+          hover: (event, link, range) =>
+            handleLinkHoverRef.current(event, link.text, range, "file", {
+              path: link.path,
+              line: link.line,
+              col: link.col,
+            }),
+          leave: () => handleLinkLeaveRef.current(),
+        }),
       );
 
       // xterm defaults to Unicode 6 width tables, but tmux lays out its buffer
@@ -1041,6 +1106,8 @@ export function TerminalClient({
       // before setTerminalReady disposes a terminal orphaned by an unmount that
       // raced the font-load await.
       if (cancelled || !terminalRef.current) {
+        fileLinkDisposable?.dispose();
+        fileLinkDisposable = null;
         try { terminal.dispose(); } catch { /* WebGL addon may throw during teardown */ }
         return;
       }
@@ -1072,6 +1139,8 @@ export function TerminalClient({
       fitAddonRef.current = null;
       visibilityShimRef.current?.dispose();
       visibilityShimRef.current = null;
+      fileLinkDisposable?.dispose();
+      fileLinkDisposable = null;
       try { terminal?.dispose(); } catch { /* WebGL addon may throw during teardown */ }
       setTerminalReady(false);
     };
@@ -1903,12 +1972,12 @@ export function TerminalClient({
     [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin],
   );
   const cardClassification = useMemo(
-    () => (cardLink ? classifyTerminalLink(cardLink.uri, selfOrigins, shellHosts) : null),
+    () => (cardLink ? classifyTerminalLink(cardLink.uri, selfOrigins, shellHosts, cardLink) : null),
     [cardLink, selfOrigins, shellHosts],
   );
   const mobileClassification = useMemo(
-    () => (mobileLinkUri ? classifyTerminalLink(mobileLinkUri, selfOrigins, shellHosts) : null),
-    [mobileLinkUri, selfOrigins, shellHosts],
+    () => (mobileLink ? classifyTerminalLink(mobileLink.uri, selfOrigins, shellHosts, mobileLink) : null),
+    [mobileLink, selfOrigins, shellHosts],
   );
 
   return (
@@ -1931,19 +2000,19 @@ export function TerminalClient({
           classification={cardClassification}
           platform={keybindingHost.platform}
           containerRef={containerRef}
-          onOpenInternal={(uri) => openTerminalLink(uri, "internal")}
-          onOpenExternal={(uri) => openTerminalLink(uri, "external")}
+          onOpenInternal={(uri) => openTerminalLink(uri, "internal", cardLink)}
+          onOpenExternal={(uri) => openTerminalLink(uri, "external", cardLink)}
           onMouseEnter={handleCardMouseEnter}
           onMouseLeave={handleCardMouseLeave}
         />
       )}
-      {mobileLinkUri && mobileClassification && (
+      {mobileLink && mobileClassification && (
         <TerminalLinkBar
-          uri={mobileLinkUri}
+          uri={mobileLink.uri}
           classification={mobileClassification}
-          onOpenInternal={(uri) => openTerminalLink(uri, "internal")}
-          onOpenExternal={(uri) => openTerminalLink(uri, "external")}
-          onDismiss={() => setMobileLinkUri(null)}
+          onOpenInternal={(uri) => openTerminalLink(uri, "internal", mobileLink)}
+          onOpenExternal={(uri) => openTerminalLink(uri, "external", mobileLink)}
+          onDismiss={() => setMobileLink(null)}
         />
       )}
     </div>
