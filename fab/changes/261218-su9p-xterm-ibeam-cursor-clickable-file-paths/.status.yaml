@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-18T16:13:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:49:49Z", first_started_at: "2026-12-18T16:13:53Z", active_s: 2156}
     review: {started_at: "2026-12-18T16:49:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T16:59:51Z", first_started_at: "2026-12-18T16:49:49Z", active_s: 602}
     hydrate: {started_at: "2026-12-18T16:59:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T17:03:20Z", first_started_at: "2026-12-18T16:59:51Z", active_s: 209}
-    ship: {started_at: "2026-12-18T17:03:20Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T17:03:20Z"}
-prs: []
+    ship: {started_at: "2026-12-18T17:03:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T17:06:38Z", first_started_at: "2026-12-18T17:03:20Z", active_s: 198}
+prs:
+    - https://github.com/shllai/hexokit/pull/1483
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 3603
-    deleted: 161
-    net: 3442
+    added: 3653
+    deleted: 172
+    net: 3481
     excluding:
         added: 3046
         deleted: 161
@@ -49,9 +50,9 @@ true_impact:
         added: 1041
         deleted: 7
         net: 1034
-    computed_at: "2026-12-18T17:03:20Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T17:06:38Z"
+    computed_at_stage: ship
 summary: Restore xterm I-beam cursor under tmux mouse mode and add clickable terminal file paths opening in the code lens via POST /api/windows/{windowId}/code-open and rk.openFile
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T17:03:20Z
+last_updated: 2026-12-18T17:06:38Z
