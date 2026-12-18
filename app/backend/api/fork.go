@@ -4,10 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -334,7 +331,7 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 			// the forked agent sees the code its conversation was about — not wt's
 			// default start point. Resolved here (not `--base HEAD`) because wt may
 			// resolve HEAD against the main repo rather than this worktree.
-			base, err := forkHeadCommit(engineCtx, gitRoot)
+			base, err := resolveHeadCommit(engineCtx, gitRoot)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -372,30 +369,6 @@ const (
 	forkWhereCheckout = "checkout"
 	forkWhereWorktree = "worktree"
 )
-
-// forkHeadTimeout bounds the `git rev-parse HEAD` that resolves a worktree
-// fork's start point.
-const forkHeadTimeout = 5 * time.Second
-
-// forkHeadCommitRe is the full-SHA shape `git rev-parse HEAD` prints (SHA-1 or
-// SHA-256 object format).
-var forkHeadCommitRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-
-// forkHeadCommit resolves the commit the checkout at dir is on. Package var so
-// handler tests can stub it without a real repo.
-var forkHeadCommit = func(parent context.Context, dir string) (string, error) {
-	ctx, cancel := context.WithTimeout(parent, forkHeadTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output()
-	if err != nil {
-		return "", fmt.Errorf("cannot resolve HEAD of %q for the worktree fork: %w", dir, err)
-	}
-	sha := strings.TrimSpace(string(out))
-	if !forkHeadCommitRe.MatchString(sha) {
-		return "", fmt.Errorf("unexpected HEAD %q in %q", sha, dir)
-	}
-	return sha, nil
-}
 
 // forkWindowNameSuffix is appended to the source window's name to form the forked
 // window's name base (`<source>-fork`). The engine's resolveWindowName then

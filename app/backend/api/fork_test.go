@@ -402,17 +402,17 @@ func postForkWhere(t *testing.T, sf SessionFetcher, engine RiffEngine, windowID,
 	return rec
 }
 
-// stubForkHead replaces forkHeadCommit for one test, recording the directory it
+// stubForkHead replaces resolveHeadCommit for one test, recording the directory it
 // was asked about.
 func stubForkHead(t *testing.T, sha string, err error) *string {
 	t.Helper()
 	var gotDir string
-	orig := forkHeadCommit
-	forkHeadCommit = func(_ context.Context, dir string) (string, error) {
+	orig := resolveHeadCommit
+	resolveHeadCommit = func(_ context.Context, dir string) (string, error) {
 		gotDir = dir
 		return sha, err
 	}
-	t.Cleanup(func() { forkHeadCommit = orig })
+	t.Cleanup(func() { resolveHeadCommit = orig })
 	return &gotDir
 }
 
@@ -568,12 +568,12 @@ func TestForkHeadCommitRealRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := forkHeadCommit(context.Background(), dir)
+	got, err := resolveHeadCommit(context.Background(), dir)
 	if err != nil {
-		t.Fatalf("forkHeadCommit: %v", err)
+		t.Fatalf("resolveHeadCommit: %v", err)
 	}
 	if got != strings.TrimSpace(string(want)) {
-		t.Errorf("forkHeadCommit = %q, want %q", got, want)
+		t.Errorf("resolveHeadCommit = %q, want %q", got, want)
 	}
 }
 
@@ -836,7 +836,7 @@ func TestForkWindowNameBase(t *testing.T) {
 }
 
 func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
-	t.Run("explicit worktreePr skips forkHeadCommit and forwards WorktreePR", func(t *testing.T) {
+	t.Run("explicit worktreePr skips resolveHeadCommit and forwards WorktreePR", func(t *testing.T) {
 		repo := gitRepoDir(t)
 		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
 		engine := &mockRiffEngine{result: riff.Result{WindowID: "@15"}}
@@ -849,7 +849,7 @@ func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit remote worktreeBase sets WorktreeNoUpstream and skips forkHeadCommit", func(t *testing.T) {
+	t.Run("explicit remote worktreeBase sets WorktreeNoUpstream and skips resolveHeadCommit", func(t *testing.T) {
 		repo := gitRepoDir(t)
 		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
 		engine := &mockRiffEngine{result: riff.Result{WindowID: "@16"}}
@@ -899,7 +899,7 @@ func TestFork_WorktreeOverridesAndCwdReuse(t *testing.T) {
 		}
 	})
 
-	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve forkHeadCommit pin", func(t *testing.T) {
+	t.Run("modifier-only flags and literal worktreeBase=HEAD preserve resolveHeadCommit pin", func(t *testing.T) {
 		const pinnedSHA = "b3c1e28c0000000000000000000000000000abcd"
 		stubForkHead(t, pinnedSHA, nil)
 		repo := gitRepoDir(t)

@@ -2442,6 +2442,8 @@ export type SpawnRiffOptions = WorktreeLaunchOpts & {
   /** Explicit agent-preset pick (sent as `agent_preset`); omit to inherit the
    *  group's, then the workspace's. "none" opts out of every preset. */
   agentPreset?: string;
+  /** Optional tmux window ID (`@N`) whose checkout supplies the repo root / HEAD. */
+  windowId?: string;
   /** `"shell"` spawns a bare interactive shell without invoking gig; omit / `"agent"` spawns an agent. */
   kind?: "agent" | "shell";
   /** Pass `-d` to `tmux new-window` so the session's active window stays unchanged. */
@@ -2463,6 +2465,7 @@ export async function spawnRiff(
   opts: SpawnRiffOptions = {},
 ): Promise<RiffSpawnResult> {
   const body: Record<string, unknown> = { session };
+  if (opts.windowId) body.windowId = opts.windowId;
   if (opts.task) body.task = opts.task;
   if (opts.riffPreset) body.riff_preset = opts.riffPreset;
   // "worktree" is the backend default — omit it to keep the shipped path's body.
