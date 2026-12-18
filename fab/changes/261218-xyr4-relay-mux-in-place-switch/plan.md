@@ -118,36 +118,40 @@ All unit tests, Go race tests, Go lint, Playwright E2E specs (including `window-
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `RelayMux` appends `?relay=legacy` to `/ws/terminals` when `window.location.search` has `relay=legacy`, latches it across reconnects on that instance, and leaves other/absent `relay` values on bare `/ws/terminals` without throwing on stubbed `window.location`
-- [ ] A-002 R2: `RelayStream.mux` starts `false`, reflects `msg.mux === true` from `opened` before `onOpened()` executes, stays `false` when `mux` is omitted/false, and resets to `false` on socket drop and stream suspension
-- [ ] A-003 R3: `RelayStream.switchWindow(opts)` updates stored `s.opts` (`windowId`, `cols`, `rows`, `isolate`), sends `{"op":"switch", id, server, windowId, cols, rows, ...}` when not suspended, omits falsey `isolate`/`noSelect`, and stays wire-silent while suspended
-- [ ] A-004 R4: `TerminalClient` calls `stream.switchWindow(...)` in place without bumping `connectionEpoch` on same-server `resolved → resolved` transitions when `stream?.mux === true`
+- [x] A-001 R1: `RelayMux` appends `?relay=legacy` to `/ws/terminals` when `window.location.search` has `relay=legacy`, latches it across reconnects on that instance, and leaves other/absent `relay` values on bare `/ws/terminals` without throwing on stubbed `window.location`
+- [x] A-002 R2: `RelayStream.mux` starts `false`, reflects `msg.mux === true` from `opened` before `onOpened()` executes, stays `false` when `mux` is omitted/false, and resets to `false` on socket drop and stream suspension
+- [x] A-003 R3: `RelayStream.switchWindow(opts)` updates stored `s.opts` (`windowId`, `cols`, `rows`, `isolate`), sends `{"op":"switch", id, server, windowId, cols, rows, ...}` when not suspended, omits falsey `isolate`/`noSelect`, and stays wire-silent while suspended
+- [x] A-004 R4: `TerminalClient` calls `stream.switchWindow(...)` in place without bumping `connectionEpoch` on same-server `resolved → resolved` transitions when `stream?.mux === true`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R4: On `mux: true` in-place cross-session switch, `pendingClearRef` is cleared immediately so pre-`opened` tail chunks do not call `terminal.clear()`, and `stream.onOpened` discards stale `binaryBuffers`, cancels pending `flushRafId`, and arms `pendingReset` so `terminal.reset()` runs immediately before the new window's first write
-- [ ] A-006 R4: Legacy (`mux: false`) cross-session switches still bump `connectionEpoch` (`close` + `open`), same-session switches still ride via `setWindowId` + deferred `clear()` with zero `switch` ops, and cross-server switches still tear down and open once on the new server with zero `switch` ops
+- [x] A-005 R4: On `mux: true` in-place cross-session switch, `pendingClearRef` is cleared immediately so pre-`opened` tail chunks do not call `terminal.clear()`, and `stream.onOpened` discards stale `binaryBuffers`, cancels pending `flushRafId`, and arms `pendingReset` so `terminal.reset()` runs immediately before the new window's first write
+- [x] A-006 R4: Legacy (`mux: false`) cross-session switches still bump `connectionEpoch` (`close` + `open`), same-session switches still ride via `setWindowId` + deferred `clear()` with zero `switch` ops, and cross-server switches still tear down and open once on the new server with zero `switch` ops
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `?relay=legacy` initial connect, sticky reconnect after `search` clears, and default/other `relay` values
-- [ ] A-008 R2: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `stream.mux` transitions on `opened` (`mux: true`, omitted, `mux: false`), socket drop, and suspension
-- [ ] A-009 R3: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `switchWindow` wire frame shape (with and without `isolate`/`noSelect`), reconnect re-open target freshness, and suspended behavior
-- [ ] A-010 R4: Unit tests in `app/frontend/src/components/terminal-client.test.tsx` cover `mux: true` in-place cross-session switch (zero close/open churn, pre-`opened` tail isolation, `onOpened` buffer discard + deferred reset on immediate and coalesced paths), `mux: false` fallback, cross-server switch, and same-session ride
+- [x] A-007 R1: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `?relay=legacy` initial connect, sticky reconnect after `search` clears, and default/other `relay` values
+- [x] A-008 R2: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `stream.mux` transitions on `opened` (`mux: true`, omitted, `mux: false`), socket drop, and suspension
+- [x] A-009 R3: Unit tests in `app/frontend/src/lib/relay-mux.test.ts` cover `switchWindow` wire frame shape (with and without `isolate`/`noSelect`), reconnect re-open target freshness, and suspended behavior
+- [x] A-010 R4: Unit tests in `app/frontend/src/components/terminal-client.test.tsx` cover `mux: true` in-place cross-session switch (zero close/open churn, pre-`opened` tail isolation, `onOpened` buffer discard + deferred reset on immediate and coalesced paths), `mux: false` fallback, cross-server switch, and same-session ride
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, and `just build` all pass on the isolated rig, `configs/tmux/pinned-version.env` is unchanged, and Before/After `just bench-terminal` + `just demo window-switch --before main` artifacts are produced
+- [x] A-011 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, and `just build` all pass on the isolated rig, `configs/tmux/pinned-version.env` is unchanged, and Before/After `just bench-terminal` + `just demo window-switch --before main` artifacts are produced
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New TypeScript code follows `relay-mux.ts` and `terminal-client.tsx` naming, type-narrowing (no unnecessary `as` casts), and comment discipline (invariants/why only, no line-by-line narration or change-ID citations in new comments)
-- [ ] A-013 No unnecessary duplication: Existing `sendControl`, `onOpened` deferred-reset machinery, and `MockStream` test harness are reused cleanly
+- [x] A-012 Pattern consistency: New TypeScript code follows `relay-mux.ts` and `terminal-client.tsx` naming, type-narrowing (no unnecessary `as` casts), and comment discipline (invariants/why only, no line-by-line narration or change-ID citations in new comments)
+- [x] A-013 No unnecessary duplication: Existing `sendControl`, `onOpened` deferred-reset machinery, and `MockStream` test harness are reused cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
