@@ -1288,7 +1288,7 @@ func TestAttachStream_NoSelectMissingWindowCloses4004(t *testing.T) {
 	}
 }
 
-// --- Binary stream-mux relay tests (T009) ---
+// --- Binary stream-mux relay tests ---
 
 func TestParseTerminalMuxMode(t *testing.T) {
 	cases := []struct {

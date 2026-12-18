@@ -325,7 +325,6 @@ type Server struct {
 	tmuxMuxPool           *tmuxmux.Pool
 	probeBinaryFeaturesFn func(context.Context) tmux.Features
 	serverFeaturesFn      func(context.Context, string) tmux.Features
-	terminalMuxMode       TerminalMuxMode
 	// version is the running daemon version (ldflags-injected main.version),
 	// seeded once at startup via SetVersion. Read by handleRestart's dev guard
 	// (a "dev" build must not bounce the real daemon out from under `just dev`'s

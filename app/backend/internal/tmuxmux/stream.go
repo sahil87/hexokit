@@ -22,7 +22,6 @@ type StreamHandle struct {
 
 	infoMu     sync.RWMutex
 	clientName string
-	session    string
 	windowID   string
 
 	openOnce sync.Once
@@ -105,7 +104,6 @@ func (h *StreamHandle) signalPump() {
 func (h *StreamHandle) deliverOpened(info OpenedInfo) {
 	h.infoMu.Lock()
 	h.clientName = info.ClientName
-	h.session = info.Session
 	h.windowID = info.WindowID
 	h.infoMu.Unlock()
 
@@ -182,13 +180,6 @@ func (h *StreamHandle) ClientName() string {
 	h.infoMu.RLock()
 	defer h.infoMu.RUnlock()
 	return h.clientName
-}
-
-// Session returns the resolved tmux session name from the latest OP_OPENED.
-func (h *StreamHandle) Session() string {
-	h.infoMu.RLock()
-	defer h.infoMu.RUnlock()
-	return h.session
 }
 
 // WindowID returns the resolved window ID from the latest OP_OPENED.

@@ -23,9 +23,6 @@ const (
 	// MaxFramePayload is the 1 MiB wire payload bound in both directions.
 	MaxFramePayload = 1 << 20
 
-	// MaxPingPayload caps OP_PING / OP_PONG opaque payloads (stream-mux.c bound).
-	MaxPingPayload = 64
-
 	// HelloTimeout bounds the initial OP_HELLO handshake after spawning stream-mux.
 	HelloTimeout = 2 * time.Second
 )

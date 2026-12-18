@@ -39,11 +39,6 @@ func Evict(server string) {
 	DefaultPool.Evict(server)
 }
 
-// IsEnabled reports whether DefaultPool is currently enabled.
-func IsEnabled() bool {
-	return DefaultPool.IsEnabled()
-}
-
 // PoolOption configures a Pool created by NewPool.
 type PoolOption func(*Pool)
 
@@ -233,7 +228,7 @@ func (p *Pool) getOrCreateSlot(server string) *serverSlot {
 	if s, ok := p.slots[server]; ok {
 		return s
 	}
-	s := &serverSlot{server: server, pool: p}
+	s := &serverSlot{server: server}
 	p.slots[server] = s
 	return s
 }
@@ -258,7 +253,7 @@ func (p *Pool) ensureConn(ctx context.Context, slot *serverSlot) (*muxConn, erro
 		return nil, err
 	}
 
-	conn := newMuxConn(slot.server, p, slot, tr)
+	conn := newMuxConn(slot.server, slot, tr)
 	if err := conn.handshake(ctx, p.helloTimeout); err != nil {
 		conn.shutdown(1000, "handshake failed")
 		return nil, err
@@ -275,7 +270,6 @@ func (p *Pool) ensureConn(ctx context.Context, slot *serverSlot) (*muxConn, erro
 
 type serverSlot struct {
 	server string
-	pool   *Pool
 
 	dialMu sync.Mutex
 	mu     sync.Mutex

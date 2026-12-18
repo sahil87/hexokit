@@ -3,8 +3,6 @@ package tmuxmux
 import (
 	"bytes"
 	"context"
-	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -13,10 +11,6 @@ import (
 	"hexokit/internal/testutil"
 	"hexokit/internal/tmux"
 )
-
-func testSocketName(role string) string {
-	return fmt.Sprintf("rk-test-%s-%d-%d", role, os.Getpid(), time.Now().UnixNano())
-}
 
 func requireStreamMuxTmux(t *testing.T) {
 	t.Helper()

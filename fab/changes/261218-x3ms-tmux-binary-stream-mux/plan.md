@@ -180,49 +180,53 @@ The change MUST include unit tests (fake binary-frame pipe peer), `-race` concur
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Features.StreamMux` exists and `ParseFeatures` returns `true` for `"stream-mux"` and `false` for empty/stock output
-- [ ] A-002 R2: `ClientInfo.Name` parses field 12 (`#{client_name}`) with 7-field floor preserved, and `KillServer` invokes registered kill hooks before `kill-server`
-- [ ] A-003 R3: `internal/tmuxmux` encodes/decodes 9-byte big-endian frames for all Contract A opcodes, enforces 1 MiB max payload, and performs bounded 2 s `OP_HELLO` v1 handshake
-- [ ] A-004 R4: `internal/tmuxmux` maintains one persistent `tmux -L <server> stream-mux` per server with concurrent stream multiplexing, clean `Open`/`Switch`/`Write`/`Resize`/`Close`/`Events`, and clean dead-mux eviction + child reaping
-- [ ] A-005 R5: `internal/tmuxmux` sends `DefaultInitialCredit` (64 KiB) and batches `OP_CREDIT` (`>= 16 KiB`) via `AckBytes`, preventing a stalled/flooding stream from blocking sibling streams on the mux reader
-- [ ] A-006 R6: `TerminalMuxMode` (`auto` | `mux` | `legacy`) via `RK_TERMINAL_MUX` and `?relay=legacy` selects `stream-mux` when supported in `auto`, falls back seamlessly on stock/`3.8a-hk5`, and fails closed (`4001`) in explicit `mux` mode when unsupported
-- [ ] A-007 R7: `stream-mux` path skips `ResolveWindowSession`/`SelectWindowInSession`/`EnsureIsoSession`/`pty.StartWithSize`/`daFilter`, emits `{"op":"opened","id":...,"mux":true}` ahead of first data frame, replenishes credit from `drainReady()`, and handles `{"op":"switch"}` in-place (mux) and via teardown+re-attach (legacy/cross-server)
-- [ ] A-008 R8: `attachRegistry` indexes virtual clients by `client_name` (`byName`) alongside `byPID`, unregisters before close/kill, and `sessions.foldViewers` attributes concurrent virtual clients sharing one `mux_pid` independently as `Kind: "rk"`
-- [ ] A-009 R9: `cmd/xk/serve.go` enables `tmuxmux` on startup, closes all muxes on shutdown, and evicts per server on `supervisor.OnSocketRemoved`
+- [x] A-001 R1: `Features.StreamMux` exists and `ParseFeatures` returns `true` for `"stream-mux"` and `false` for empty/stock output
+- [x] A-002 R2: `ClientInfo.Name` parses field 12 (`#{client_name}`) with 7-field floor preserved, and `KillServer` invokes registered kill hooks before `kill-server`
+- [x] A-003 R3: `internal/tmuxmux` encodes/decodes 9-byte big-endian frames for all Contract A opcodes, enforces 1 MiB max payload, and performs bounded 2 s `OP_HELLO` v1 handshake
+- [x] A-004 R4: `internal/tmuxmux` maintains one persistent `tmux -L <server> stream-mux` per server with concurrent stream multiplexing, clean `Open`/`Switch`/`Write`/`Resize`/`Close`/`Events`, and clean dead-mux eviction + child reaping
+- [x] A-005 R5: `internal/tmuxmux` sends `DefaultInitialCredit` (64 KiB) and batches `OP_CREDIT` (`>= 16 KiB`) via `AckBytes`, preventing a stalled/flooding stream from blocking sibling streams on the mux reader
+- [x] A-006 R6: `TerminalMuxMode` (`auto` | `mux` | `legacy`) via `RK_TERMINAL_MUX` and `?relay=legacy` selects `stream-mux` when supported in `auto`, falls back seamlessly on stock/`3.8a-hk5`, and fails closed (`4001`) in explicit `mux` mode when unsupported
+- [x] A-007 R7: `stream-mux` path skips `ResolveWindowSession`/`SelectWindowInSession`/`EnsureIsoSession`/`pty.StartWithSize`/`daFilter`, emits `{"op":"opened","id":...,"mux":true}` ahead of first data frame, replenishes credit from `drainReady()`, and handles `{"op":"switch"}` in-place (mux) and via teardown+re-attach (legacy/cross-server)
+- [x] A-008 R8: `attachRegistry` indexes virtual clients by `client_name` (`byName`) alongside `byPID`, unregisters before close/kill, and `sessions.foldViewers` attributes concurrent virtual clients sharing one `mux_pid` independently as `Kind: "rk"`
+- [x] A-009 R9: `cmd/xk/serve.go` enables `tmuxmux` on startup, closes all muxes on shutdown, and evicts per server on `supervisor.OnSocketRemoved`
 
 ### Behavioral Correctness
 
-- [ ] A-010 R6: Legacy PTY relay behavior and JSON framing (`{"op":"opened","id":...}` without `"mux":true`) remain unchanged on stock tmux, `3.8a-hk5`, `RK_TERMINAL_MUX=legacy`, and `?relay=legacy`
-- [ ] A-011 R7: Both `OP_OPEN` and `OP_SWITCH` preserve the M2 invariant (`opened` control frame written strictly ahead of the window's first binary data frame)
+- [x] A-010 R6: Legacy PTY relay behavior and JSON framing (`{"op":"opened","id":...}` without `"mux":true`) remain unchanged on stock tmux, `3.8a-hk5`, `RK_TERMINAL_MUX=legacy`, and `?relay=legacy`
+- [x] A-011 R7: Both `OP_OPEN` and `OP_SWITCH` preserve the M2 invariant (`opened` control frame written strictly ahead of the window's first binary data frame)
 
 ### Scenario Coverage
 
-- [ ] A-012 R10: Fake-pipe unit tests and `-race` tests cover framing, handshake, concurrent streams, credit batching, anti-HOL isolation, and dead-mux recovery
-- [ ] A-013 R10: Feature-gated live `stream-mux` integration tests pass under `-race` against locally built TM1 `tmux` and skip cleanly on pinned `3.8a-hk5`
-- [ ] A-014 R10: `just lint`, `just test-backend-race`, `just test-frontend`, and `just test-e2e` pass on pinned `3.8a-hk5`, and `just bench-terminal` legacy-vs-mux comparison completes cleanly against locally built TM1 `tmux`
+- [x] A-012 R10: Fake-pipe unit tests and `-race` tests cover framing, handshake, concurrent streams, credit batching, anti-HOL isolation, and dead-mux recovery
+- [x] A-013 R10: Feature-gated live `stream-mux` integration tests pass under `-race` against locally built TM1 `tmux` and skip cleanly on pinned `3.8a-hk5`
+- [x] A-014 R10: `just lint`, `just test-backend-race`, `just test-frontend`, and `just test-e2e` pass on pinned `3.8a-hk5`, and `just bench-terminal` legacy-vs-mux comparison completes cleanly against locally built TM1 `tmux`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R3: Oversized frames (`> 1 MiB`), malformed `OP_HELLO`, and handshake timeouts tear down the mux cleanly without leaking goroutines or zombie processes
-- [ ] A-016 R4: `OP_OPEN` or `OP_SWITCH` targeting a missing window propagates `4004` (`closeWindowNotFound`) per-stream without closing the `/ws/terminals` socket or sibling streams
-- [ ] A-017 R7: `stream-mux` EOF/crash mid-session closes affected streams with `1000` (`closeNormal`), evicts the dead mux, and allows subsequent opens to re-dial cleanly
+- [x] A-015 R3: Oversized frames (`> 1 MiB`), malformed `OP_HELLO`, and handshake timeouts tear down the mux cleanly without leaking goroutines or zombie processes
+- [x] A-016 R4: `OP_OPEN` or `OP_SWITCH` targeting a missing window propagates `4004` (`closeWindowNotFound`) per-stream without closing the `/ws/terminals` socket or sibling streams
+- [x] A-017 R7: `stream-mux` EOF/crash mid-session closes affected streams with `1000` (`closeNormal`), evicts the dead mux, and allows subsequent opens to re-dial cleanly
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: New code follows existing `internal/tmux/cmdpipe.go` and `api/terminals_ws.go` conventions, naming, and error handling
-- [ ] A-019 Closed-set enum discipline: `TerminalMuxMode` uses a named type, `ParseTerminalMuxMode`, and exhaustive switches passing `just lint`
-- [ ] A-020 No unnecessary duplication: Existing `tmux.Binary()`, `tmux.ScrubClientEnv()`, `validate.ValidateWindowID`, and `terminalsConn` queue/scheduler primitives are reused
-- [ ] A-021 Process execution safety: All subprocess calls use `exec.CommandContext` with explicit argv slices, no shell strings, bounded timeouts, and explicit child reaping (`cmd.Wait()`)
+- [x] A-018 Pattern consistency: New code follows existing `internal/tmux/cmdpipe.go` and `api/terminals_ws.go` conventions, naming, and error handling
+- [x] A-019 Closed-set enum discipline: `TerminalMuxMode` uses a named type, `ParseTerminalMuxMode`, and exhaustive switches passing `just lint`
+- [x] A-020 No unnecessary duplication: Existing `tmux.Binary()`, `tmux.ScrubClientEnv()`, `validate.ValidateWindowID`, and `terminalsConn` queue/scheduler primitives are reused
+- [x] A-021 Process execution safety: All subprocess calls use `exec.CommandContext` with explicit argv slices, no shell strings, bounded timeouts, and explicit child reaping (`cmd.Wait()`)
 
 ### Security
 
-- [ ] A-022 R7: Both `open` and `switch` ops validate `windowId` via `validate.ValidateWindowID` and `server` via `serverFromRequestValue` before any tmux or `tmuxmux` interaction
+- [x] A-022 R7: Both `open` and `switch` ops validate `windowId` via `validate.ValidateWindowID` and `server` via `serverFromRequestValue` before any tmux or `tmuxmux` interaction
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 

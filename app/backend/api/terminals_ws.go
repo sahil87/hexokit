@@ -272,6 +272,7 @@ type stream struct {
 
 	server    string
 	muxHandle *tmuxmux.StreamHandle
+	switchSeq atomic.Uint64
 
 	ptmx    *os.File
 	cancel  context.CancelFunc
@@ -686,27 +687,42 @@ func (tc *terminalsConn) switchStream(op openOp) {
 	}
 	old := tc.streams[op.ID]
 	if old != nil && old.muxHandle != nil && old.server == targetServer {
-		muxHandle := old.muxHandle
+		seq := old.switchSeq.Add(1)
 		tc.mu.Unlock()
-		isolate := op.Isolate
-		if !isolate && tc.s.tmux != nil {
-			if pinSession, ok := tmux.PinSessionName(op.WindowID); ok {
-				pinCtx, pinCancel := context.WithTimeout(context.Background(), resolveTimeout)
-				if tc.s.tmux.HasSession(pinCtx, targetServer, pinSession) {
-					isolate = true
+		go func() {
+			isolate := op.Isolate
+			if !isolate && tc.s.tmux != nil {
+				if pinSession, ok := tmux.PinSessionName(op.WindowID); ok {
+					pinCtx, pinCancel := context.WithTimeout(context.Background(), resolveTimeout)
+					if tc.s.tmux.HasSession(pinCtx, targetServer, pinSession) {
+						isolate = true
+					}
+					pinCancel()
 				}
-				pinCancel()
 			}
-		}
-		if err := muxHandle.SwitchAsync(tmuxmux.SwitchReq{
-			WindowID: op.WindowID,
-			Cols:     op.Cols,
-			Rows:     op.Rows,
-			Isolate:  isolate,
-			NoSelect: op.NoSelect,
-		}); err != nil {
-			tc.closeStreamIf(old, closeNormal, "closed")
-		}
+			tc.mu.Lock()
+			cur := tc.streams[op.ID]
+			tc.mu.Unlock()
+			if cur != old || old.switchSeq.Load() != seq {
+				return
+			}
+			select {
+			case <-old.closed:
+				return
+			case <-tc.done:
+				return
+			default:
+			}
+			if err := old.muxHandle.SwitchAsync(tmuxmux.SwitchReq{
+				WindowID: op.WindowID,
+				Cols:     op.Cols,
+				Rows:     op.Rows,
+				Isolate:  isolate,
+				NoSelect: op.NoSelect,
+			}); err != nil {
+				tc.closeStreamIf(old, closeNormal, "closed")
+			}
+		}()
 		return
 	}
 
@@ -735,9 +751,6 @@ func (tc *terminalsConn) useStreamMux(ctx context.Context, server string) (bool,
 		return false, ""
 	}
 	mode := terminalMuxModeFromEnv()
-	if tc.s != nil && tc.s.terminalMuxMode != "" {
-		mode = tc.s.terminalMuxMode
-	}
 
 	//exhaustive:enforce
 	switch mode {

@@ -2,6 +2,7 @@ package tmuxmux
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,7 +96,6 @@ func spawnStreamMux(_ context.Context, server string) (*Transport, error) {
 
 type muxConn struct {
 	server  string
-	pool    *Pool
 	slot    *serverSlot
 	tr      *Transport
 	hello   HelloInfo
@@ -115,10 +115,9 @@ type muxConn struct {
 	readerEnd chan struct{}
 }
 
-func newMuxConn(server string, pool *Pool, slot *serverSlot, tr *Transport) *muxConn {
+func newMuxConn(server string, slot *serverSlot, tr *Transport) *muxConn {
 	return &muxConn{
 		server:      server,
-		pool:        pool,
 		slot:        slot,
 		tr:          tr,
 		nextID:      1,
@@ -235,10 +234,7 @@ func (c *muxConn) handlePong(payload []byte) {
 	if len(payload) != 8 {
 		return
 	}
-	var seq uint64
-	for i := 0; i < 8; i++ {
-		seq = (seq << 8) | uint64(payload[i])
-	}
+	seq := binary.BigEndian.Uint64(payload)
 	c.pingMu.Lock()
 	ch, ok := c.pingWaiters[seq]
 	if ok {
@@ -271,10 +267,7 @@ func (c *muxConn) ping(ctx context.Context) error {
 	}()
 
 	var payload [8]byte
-	for i := 7; i >= 0; i-- {
-		payload[i] = byte(seq)
-		seq >>= 8
-	}
+	binary.BigEndian.PutUint64(payload[:], seq)
 	if err := c.writeFrame(OpPing, 0, payload[:]); err != nil {
 		return err
 	}
