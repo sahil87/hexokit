@@ -1066,3 +1066,189 @@ describe("RelayMux noSelect on reconnect/resume and system power suspension", ()
     expect(dispose).toHaveBeenCalledOnce();
   });
 });
+
+describe("RelayMux stream-mux switch + ?relay=legacy", () => {
+  let docTarget: EventTarget;
+  let windowTarget: EventTarget;
+  let visibility: DocumentVisibilityState;
+  let locationStub: { protocol: string; host: string; search?: string };
+
+  function setVisibility(next: DocumentVisibilityState) {
+    visibility = next;
+    docTarget.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    docTarget = new EventTarget();
+    windowTarget = new EventTarget();
+    visibility = "visible";
+    locationStub = { protocol: "http:", host: "localhost:3000", search: "" };
+    vi.stubGlobal("document", {
+      get visibilityState() {
+        return visibility;
+      },
+      addEventListener: docTarget.addEventListener.bind(docTarget),
+      removeEventListener: docTarget.removeEventListener.bind(docTarget),
+    });
+    vi.stubGlobal("window", {
+      location: locationStub,
+      addEventListener: windowTarget.addEventListener.bind(windowTarget),
+      removeEventListener: windowTarget.removeEventListener.bind(windowTarget),
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("forwards ?relay=legacy to /ws/terminals?relay=legacy and latches it across reconnects after search clears", async () => {
+    locationStub.search = "?foo=1&relay=legacy";
+    const mux = new RelayMux();
+    mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy");
+
+    // Simulate SPA navigation clearing query params before a socket drop.
+    locationStub.search = "";
+    MockWebSocket.instances[0].drop();
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy");
+    mux.close();
+  });
+
+  it("uses bare /ws/terminals for non-legacy relay values or missing search", async () => {
+    locationStub.search = "?relay=mux";
+    const mux1 = new RelayMux();
+    mux1.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals");
+    mux1.close();
+
+    delete locationStub.search;
+    const mux2 = new RelayMux();
+    mux2.openStream({ server: "default", windowId: "@2", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals");
+    mux2.close();
+  });
+
+  it("tracks stream.mux from opened frames (before onOpened) and resets it on drop and suspension", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    let observedInOnOpened: boolean[] = [];
+    s.onOpened(() => observedInOnOpened.push(s.mux));
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    expect(s.mux).toBe(false);
+
+    ws1.emitControl({ op: "opened", id: 1, mux: true });
+    expect(s.mux).toBe(true);
+    expect(observedInOnOpened).toEqual([true]);
+
+    // Legacy opened without mux flips back to false.
+    ws1.emitControl({ op: "opened", id: 1 });
+    expect(s.mux).toBe(false);
+    expect(observedInOnOpened).toEqual([true, false]);
+
+    // Re-enable mux, then drop the socket — mux resets to false.
+    ws1.emitControl({ op: "opened", id: 1, mux: true });
+    expect(s.mux).toBe(true);
+    ws1.drop();
+    expect(s.mux).toBe(false);
+
+    // Reconnect and confirm mux: true again, then suspend — mux resets to false.
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+    const ws2 = MockWebSocket.instances[1];
+    ws2.emitControl({ op: "opened", id: 1, mux: true });
+    expect(s.mux).toBe(true);
+
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_GRACE_MS);
+    expect(s.mux).toBe(false);
+    mux.close();
+  });
+
+  it("switchWindow() sends op:switch with optional flags and keeps reconnect opts fresh", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "work", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    s.switchWindow({ windowId: "@9", cols: 120, rows: 40 });
+    expect(controlsOfOp(ws1, "switch")).toEqual([
+      { op: "switch", id: 1, server: "work", windowId: "@9", cols: 120, rows: 40 },
+    ]);
+    expect(controlsOfOp(ws1, "close")).toHaveLength(0);
+
+    s.switchWindow({ windowId: "@12", cols: 100, rows: 30, isolate: true, noSelect: true });
+    expect(controlsOfOp(ws1, "switch")[1]).toEqual({
+      op: "switch",
+      id: 1,
+      server: "work",
+      windowId: "@12",
+      cols: 100,
+      rows: 30,
+      isolate: true,
+      noSelect: true,
+    });
+
+    // A socket drop after switchWindow re-opens the switched-to window/size/isolate.
+    ws1.drop();
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+    const ws2 = MockWebSocket.instances[1];
+    expect(controlsOfOp(ws2, "open")).toEqual([
+      {
+        op: "open",
+        id: 1,
+        server: "work",
+        windowId: "@12",
+        cols: 100,
+        rows: 30,
+        isolate: true,
+        noSelect: true,
+      },
+    ]);
+    mux.close();
+  });
+
+  it("switchWindow() while suspended sends no wire op but updates stored opts for resume", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "work", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_GRACE_MS);
+    const sentBefore = ws.sentText.length;
+
+    s.switchWindow({ windowId: "@7", cols: 110, rows: 35, isolate: true });
+    expect(ws.sentText.length).toBe(sentBefore);
+
+    setVisibility("visible");
+    const opens = controlsOfOp(ws, "open");
+    expect(opens[opens.length - 1]).toEqual({
+      op: "open",
+      id: 1,
+      server: "work",
+      windowId: "@7",
+      cols: 110,
+      rows: 35,
+      isolate: true,
+      noSelect: true,
+    });
+    mux.close();
+  });
+});

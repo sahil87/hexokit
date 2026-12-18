@@ -1442,6 +1442,8 @@ export function TerminalClient({
   // Same discipline: the windowId effect reads it, never depends on it.
   const clearOnRideRef = useRef(clearOnRide);
   clearOnRideRef.current = clearOnRide;
+  const isolateRef = useRef(isolate);
+  isolateRef.current = isolate;
 
   // The live RelayMux stream handle for the current connection. Held in a ref so
   // the same-session-ride effect below can update its re-open target without
@@ -1617,6 +1619,22 @@ export function TerminalClient({
     if (!servedSession || servedSession === sessionName) return;
     // Same-commit server change → see above.
     if (server !== connectedServerRef.current) return;
+    const stream = streamRef.current;
+    if (stream?.mux) {
+      // Clear any ride-clear armed by the windowId effect earlier in this
+      // commit so an in-flight chunk from the outgoing window cannot clear the
+      // screen before the switch reply's `opened` arms the deferred reset.
+      pendingClearRef.current = false;
+      connectedWindowIdRef.current = windowId;
+      const term = xtermRef.current;
+      stream.switchWindow({
+        windowId,
+        cols: term && term.cols > 0 ? term.cols : 80,
+        rows: term && term.rows > 0 ? term.rows : 24,
+        isolate: isolateRef.current,
+      });
+      return;
+    }
     setConnectionEpoch((epoch) => epoch + 1);
   }, [sessionName, server, windowId]);
 

@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-18T20:41:04Z"}
+{"args":"Execute step H3 (Wire frontend cross-session switch op in RelayMux + TerminalClient (avoiding stream teardown when stream-mux active), add ?relay=legacy dev/A-B toggle, run full just bench-terminal Before vs After (legacy PTY vs stream-mux) + just demo PR evidence) of the plan at /home/sahil/code/shllai/hexokit/fab/plans/sahil/26-12-18-bench-terminal-and-stream-mux.md.","cmd":"fab-new","event":"command","ts":"2026-12-18T20:41:04Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-18T20:42:02Z"}
+{"action":"exit","duration_s":68,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-18T20:42:12Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-18T20:44:49Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-18T20:45:03Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-18T20:50:49Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-18T20:50:49Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-18T20:50:49Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-18T21:30:14Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-18T21:38:19Z"}
+{"action":"exit","driver":"fab-fff","duration_s":3206,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-18T21:38:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-18T21:38:29Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"20570390","rung":"pane","stage":"review","ts":"2026-12-18T21:40:00Z"}
+{"action":"end","cli":"pi","duration_s":266,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"20570390","rung":"pane","stage":"review","state":"done","ts":"2026-12-18T21:44:26Z"}
+{"action":"exit","driver":"fab-fff","duration_s":382,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-18T21:44:51Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-18T21:44:51Z"}
+{"event":"review","result":"passed","ts":"2026-12-18T21:44:51Z"}
+{"action":"exit","driver":"fab-fff","duration_s":59,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-18T21:45:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-18T21:45:50Z"}
+{"action":"exit","driver":"git-pr","duration_s":195,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-18T21:49:05Z"}
