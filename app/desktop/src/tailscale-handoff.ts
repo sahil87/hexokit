@@ -4,7 +4,7 @@
  * (`tailscale:expect-rename`). Electron-free so `node --test` covers every
  * validation and timeout/abort path directly.
  */
-import { isTsnetOrigin } from "./hosts";
+import { type HostEntry, canAutoSwitchHostUrl, isTsnetOrigin } from "./hosts";
 import { normalizeStrictOrigin } from "./hosts-yaml";
 
 export const TAILSCALE_RENAME_POLL_MS = 1500;
@@ -47,6 +47,13 @@ export function parseExpectRenameOrigin(value: unknown): string | null {
   }
   if (!isTsnetOrigin(norm.origin)) return null;
   return norm.origin;
+}
+
+export function shouldStartTailscaleRenameHandoff(
+  host: HostEntry | undefined,
+  expectedOrigin: string,
+): boolean {
+  return host !== undefined && canAutoSwitchHostUrl(host, expectedOrigin);
 }
 
 /**

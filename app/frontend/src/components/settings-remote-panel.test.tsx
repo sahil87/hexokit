@@ -451,6 +451,66 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
     expect(callOrder).toEqual(["expectRename", "postTailscaleRename"]);
   });
 
+  it("skips expectShellTailscaleRename when clearing a custom hostname or when target matches assigned/desired hostname", async () => {
+    const expectRename = vi.fn().mockResolvedValue({ ok: true });
+    vi.mocked(postTailscaleRename).mockResolvedValueOnce(
+      makeStatus({
+        state: "waiting_cert",
+        enabled: true,
+        desiredHostname: "hk-aws-02",
+        tailnet: "bat-ordinal.ts.net",
+      }),
+    );
+
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            {
+              id: "remote-self",
+              name: "aws-02",
+              url: "https://hk-custom.bat-ordinal.ts.net",
+              active: true,
+              current: true,
+            },
+          ],
+        }),
+        onChanged: () => () => {},
+      },
+      tailscale: { expectRename },
+    };
+
+    const registry = makeRegistry({
+      "tailscale.enabled": true,
+      "tailscale.hostname": "hk-custom",
+    });
+    renderPanel({
+      surface: "shell",
+      hostName: "aws-02",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        desiredHostname: "hk-custom",
+        assignedHostname: "hk-custom",
+        fqdn: "hk-custom.bat-ordinal.ts.net",
+        tailnet: "bat-ordinal.ts.net",
+        canonicalUrl: "https://hk-custom.bat-ordinal.ts.net",
+      }),
+      registry,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Tailscale/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+    fireEvent.change(screen.getByLabelText("Tailnet node name"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename & reconnect" }));
+
+    await waitFor(() => expect(postTailscaleRename).toHaveBeenCalledWith(null));
+    expect(expectRename).not.toHaveBeenCalled();
+  });
+
   it("retries failed Tailscale state and handles access control + collapsed Advanced + confirmed Sign out", async () => {
     const registry = makeRegistry({ "tailscale.enabled": true, "tailscale.control_url": "" });
     renderPanel({

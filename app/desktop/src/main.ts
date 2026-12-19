@@ -164,6 +164,7 @@ import {
   parseExpectRenameOrigin,
   parseHostIdentityPayload,
   runTailscaleRenamePoll,
+  shouldStartTailscaleRenameHandoff,
 } from "./tailscale-handoff";
 import {
   activateView,
@@ -2029,7 +2030,7 @@ function startTailscaleRenameHandoff(hostId: string, expectedOrigin: string): vo
       if (!outcome.ok || controller.signal.aborted) return;
 
       const existing = loadHosts(userDataDir()).hosts.find((h) => h.id === hostId);
-      if (!existing) return;
+      if (!existing || !shouldStartTailscaleRenameHandoff(existing, expectedOrigin)) return;
       const previousUrl = existing.url;
 
       const migrated = migrateHostUrl(
@@ -3374,7 +3375,9 @@ function registerIpcHandlers(): void {
     if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseRenamePayload(payload);
     if (!parsed) return { ok: false, error: "Invalid request" };
-    setHostName(userDataDir(), parsed.id, parsed.name, resolveHostsYamlPath());
+    setHostName(userDataDir(), parsed.id, parsed.name, resolveHostsYamlPath(), {
+      clearNameOverride: true,
+    });
     rebuildMenu();
     return { ok: true };
   });
@@ -3604,6 +3607,10 @@ function registerIpcHandlers(): void {
     if (!normalizedOrigin) return { ok: false, error: "Invalid request" };
     const entry = findViewByWebContentsId(views, event.sender.id);
     if (!entry) return { ok: false, error: "No host view" };
+    const existing = loadHosts(userDataDir()).hosts.find((h) => h.id === entry.hostId);
+    if (!shouldStartTailscaleRenameHandoff(existing, normalizedOrigin)) {
+      return { ok: true };
+    }
     startTailscaleRenameHandoff(entry.hostId, normalizedOrigin);
     return { ok: true };
   });

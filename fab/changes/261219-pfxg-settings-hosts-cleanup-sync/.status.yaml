@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 10
     acceptance_count: 21
-    acceptance_completed: 0
+    acceptance_completed: 21
 confidence:
     certain: 7
     confident: 0
@@ -30,24 +30,25 @@ confidence:
         disambiguation: 90.0
 stage_metrics:
     intake: {started_at: "2026-12-19T15:41:26Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-19T15:43:37Z", first_started_at: "2026-12-19T15:41:26Z", active_s: 96}
-    apply: {started_at: "2026-12-19T15:43:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:08:55Z", first_started_at: "2026-12-19T15:43:37Z", active_s: 1518}
-    review: {started_at: "2026-12-19T16:08:55Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T16:08:55Z"}
+    apply: {started_at: "2026-12-19T16:24:32Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:27:23Z", first_started_at: "2026-12-19T15:43:37Z", active_s: 1689}
+    review: {started_at: "2026-12-19T16:27:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:30:15Z", first_started_at: "2026-12-19T16:08:55Z", active_s: 1109}
+    hydrate: {started_at: "2026-12-19T16:30:15Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T16:30:15Z"}
 prs: []
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 3754
+    deleted: 230
+    net: 3524
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1995
+        deleted: 230
+        net: 1765
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-19T16:08:55Z"
+        added: 678
+        deleted: 19
+        net: 659
+    computed_at: "2026-12-19T16:27:23Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-19T16:08:55Z
+last_updated: 2026-12-19T16:30:15Z

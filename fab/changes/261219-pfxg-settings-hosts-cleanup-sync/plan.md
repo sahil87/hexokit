@@ -150,48 +150,52 @@ In `app/backend/cmd/xk/doctor.go`, `agentHooksCheck` SHALL consult an injectable
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Settings → Hosts` renders exactly one `MCP endpoint` row (under `Connections`, `scope="host"`, preferring `${status.canonicalUrl}/mcp`) and folds `Canonical URL` + Copy into `TailscaleProgressStrip` with no standalone `Canonical URL` or duplicate `remote-mcp-endpoint` row
-- [ ] A-002 R2: When Built-in Tailscale is off (`state === "off"`), `Access control` and `Advanced Tailscale` are hidden; on remote hosts in Desktop Shell, `Peer hosts on <host>` renders collapsed by default and expands on click; `This host` header carries a `Rename` button opening the `THIS HOST` card `Edit` dialog
-- [ ] A-003 R3: `Manager.Rename` and `Manager.ApplyConfig` clear `HostnameSuffixed` while a hostname change is pending and never flash `HostnameSuffixed: true` before control-plane evaluation
-- [ ] A-004 R4: `Tailnet node name` lives inside `▸ Advanced Tailscale`, requires explicit `Change… → Rename & reconnect` confirmation (no `onBlur` commit), displays an inline `hk-` prefix collision warning for non-`hk-` drafts, and invokes `expectShellTailscaleRename` before `postTailscaleRename` in Desktop Shell
-- [ ] A-005 R5: `runkitShell.tailscale.expectRename` (`tailscale:expect-rename`) validates strict `https://*.ts.net` origin, runs a bounded 30 s per-host poller, migrates `hosts.yaml` + `hosts.json` via `migrateHostUrl`, and reloads live views onto the new origin
-- [ ] A-006 R6: `HostEntry.nameOverride` is preserved in `hosts.json` v1; `hosts:check` derives `ping.instanceName || shortHostLabel(ping.hostname)` and refreshes auto-derived cached names (fixing stale `ip-10-xx-xx-xx`) while preserving explicit manual local aliases when `instanceName` is absent
-- [ ] A-007 R7: `host-identity:set` IPC + `ShellCanonicalUrlReporter` live-sync the active host's resolved display name from SPA to Desktop Shell (`hosts.yaml`, `hosts.json`, menu, views)
-- [ ] A-008 R8: `xk doctor` `agent hooks` row emits `[WARN]` (`OK: true, Warn: true`) naming uncovered installed events-capable CLIs and `xk agent setup` while exiting `0`
+- [x] A-001 R1: `Settings → Hosts` renders exactly one `MCP endpoint` row (under `Connections`, `scope="host"`, preferring `${status.canonicalUrl}/mcp`) and folds `Canonical URL` + Copy into `TailscaleProgressStrip` with no standalone `Canonical URL` or duplicate `remote-mcp-endpoint` row
+- [x] A-002 R2: When Built-in Tailscale is off (`state === "off"`), `Access control` and `Advanced Tailscale` are hidden; on remote hosts in Desktop Shell, `Peer hosts on <host>` renders collapsed by default and expands on click; `This host` header carries a `Rename` button opening the `THIS HOST` card `Edit` dialog
+- [x] A-003 R3: `Manager.Rename` and `Manager.ApplyConfig` clear `HostnameSuffixed` while a hostname change is pending and never flash `HostnameSuffixed: true` before control-plane evaluation
+- [x] A-004 R4: `Tailnet node name` lives inside `▸ Advanced Tailscale`, requires explicit `Change… → Rename & reconnect` confirmation (no `onBlur` commit), displays an inline `hk-` prefix collision warning for non-`hk-` drafts, and invokes `expectShellTailscaleRename` before `postTailscaleRename` in Desktop Shell
+- [x] A-005 R5: `runkitShell.tailscale.expectRename` (`tailscale:expect-rename`) validates strict `https://*.ts.net` origin, runs a bounded 30 s per-host poller, migrates `hosts.yaml` + `hosts.json` via `migrateHostUrl`, and reloads live views onto the new origin
+- [x] A-006 R6: `HostEntry.nameOverride` is preserved in `hosts.json` v1; `hosts:check` derives `ping.instanceName || shortHostLabel(ping.hostname)` and refreshes auto-derived cached names (fixing stale `ip-10-xx-xx-xx`) while preserving explicit manual local aliases when `instanceName` is absent
+- [x] A-007 R7: `host-identity:set` IPC + `ShellCanonicalUrlReporter` live-sync the active host's resolved display name from SPA to Desktop Shell (`hosts.yaml`, `hosts.json`, menu, views)
+- [x] A-008 R8: `xk doctor` `agent hooks` row emits `[WARN]` (`OK: true, Warn: true`) naming uncovered installed events-capable CLIs and `xk agent setup` while exiting `0`
 
 ### Behavioral Correctness
 
-- [ ] A-009 R3: Post-rename control-plane evaluation still sets `HostnameSuffixed: true` when Tailscale assigns a suffixed hostname (e.g., `aws-02-1` for desired `aws-02`), surfaced in both `TailscaleProgressStrip` and `Tailnet node name`
-- [ ] A-010 R6: `hosts:check` and `host-identity:set` always refresh cached name when the host explicitly sets `instance_name` (subject to collision avoidance), and never oscillate with `hosts.yaml` slug sanitization
+- [x] A-009 R3: Post-rename control-plane evaluation still sets `HostnameSuffixed: true` when Tailscale assigns a suffixed hostname (e.g., `aws-02-1` for desired `aws-02`), surfaced in both `TailscaleProgressStrip` and `Tailnet node name`
+- [x] A-010 R6: `hosts:check` and `host-identity:set` always refresh cached name when the host explicitly sets `instance_name` (subject to collision avoidance), and never oscillate with `hosts.yaml` slug sanitization
 
 ### Removal Verification
 
-- [ ] A-011 R1: No `remote-mcp-endpoint` row or standalone `Canonical URL` `PreferenceRow` remains in `SettingsRemoteThisHost`, and no silent `onBlur` `useTextSettingDraft` remains on `TailscaleHostnameRow`
+- [x] A-011 R1: No `remote-mcp-endpoint` row or standalone `Canonical URL` `PreferenceRow` remains in `SettingsRemoteThisHost`, and no silent `onBlur` `useTextSettingDraft` remains on `TailscaleHostnameRow`
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit and e2e tests cover `Settings → Hosts` with Tailscale ready, off, and suffixed, verifying single `MCP endpoint`, collapsed peers disclosure, and Option A `Rename` shortcut
-- [ ] A-013 R4: Unit tests cover `Tailnet node name` blur-does-not-commit, non-`hk-` prefix warning, and `Rename & reconnect` invoking `expectShellTailscaleRename` prior to `postTailscaleRename`
-- [ ] A-014 R6: Desktop `node --test` suite covers `nameOverride` persistence, auto-derived `ip-10-xx-xx-xx → aws-02` refresh, manual alias preservation, and `forceInstanceName` override
-- [ ] A-015 R8: `doctor_agent_hooks_test.go` covers 0-hooks + installed CLIs (`Warn: true`), partial-hooks + newly installed CLI (`Warn: true`), 0-hooks + 0 installed CLIs (`Warn: false`), and all-covered (`Warn: false`)
+- [x] A-012 R1: Unit and e2e tests cover `Settings → Hosts` with Tailscale ready, off, and suffixed, verifying single `MCP endpoint`, collapsed peers disclosure, and Option A `Rename` shortcut
+- [x] A-013 R4: Unit tests cover `Tailnet node name` blur-does-not-commit, non-`hk-` prefix warning, and `Rename & reconnect` invoking `expectShellTailscaleRename` prior to `postTailscaleRename`
+- [x] A-014 R6: Desktop `node --test` suite covers `nameOverride` persistence, auto-derived `ip-10-xx-xx-xx → aws-02` refresh, manual alias preservation, and `forceInstanceName` override
+- [x] A-015 R8: `doctor_agent_hooks_test.go` covers 0-hooks + installed CLIs (`Warn: true`), partial-hooks + newly installed CLI (`Warn: true`), 0-hooks + 0 installed CLIs (`Warn: false`), and all-covered (`Warn: false`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R5: `tailscale:expect-rename` rejects non-`https://*.ts.net` origins and unauthorized senders, cancels prior in-flight watchers for the same `hostId`, stops cleanly on timeout/host-removal/quit without leaking timers, and degrades gracefully in browser / older shells
-- [ ] A-017 R8: `agentHooksCheck` degrades cleanly to `[ OK ]` when `installedEventCLIsFn` returns an error, without failing `xk doctor`
+- [x] A-016 R5: `tailscale:expect-rename` rejects non-`https://*.ts.net` origins and unauthorized senders, cancels prior in-flight watchers for the same `hostId`, stops cleanly on timeout/host-removal/quit without leaking timers, and degrades gracefully in browser / older shells
+- [x] A-017 R8: `agentHooksCheck` degrades cleanly to `[ OK ]` when `installedEventCLIsFn` returns an error, without failing `xk doctor`
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: New Go, frontend, and desktop code follows surrounding naming, IPC validation, and test conventions (`just lint`, `tsc --noEmit`, `app/desktop` compile all clean)
-- [ ] A-019 No unnecessary duplication: Reuses `gigfacts.Read`, `migrateHostUrl`, `refreshCachedHostName`, `shortHostLabel`, `isTsnetOrigin`, and `CopyValueButton`
-- [ ] A-020 Subprocess & IPC security: No shell string execution in Go (`exec.CommandContext` only); all new Desktop Shell IPC channels gate on `isHostsSender` and strictly validate input types, lengths, and origins
-- [ ] A-021 Test intent comments: Every added or modified Playwright e2e `test()` carries a valid `Proves:` + `Steps:` JSDoc block per Constitution § Test Intent Comments
+- [x] A-018 Pattern consistency: New Go, frontend, and desktop code follows surrounding naming, IPC validation, and test conventions (`just lint`, `tsc --noEmit`, `app/desktop` compile all clean)
+- [x] A-019 No unnecessary duplication: Reuses `gigfacts.Read`, `migrateHostUrl`, `refreshCachedHostName`, `shortHostLabel`, `isTsnetOrigin`, and `CopyValueButton`
+- [x] A-020 Subprocess & IPC security: No shell string execution in Go (`exec.CommandContext` only); all new Desktop Shell IPC channels gate on `isHostsSender` and strictly validate input types, lengths, and origins
+- [x] A-021 Test intent comments: Every added or modified Playwright e2e `test()` carries a valid `Proves:` + `Steps:` JSDoc block per Constitution § Test Intent Comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality and refactors `Settings → Hosts` without making existing code redundant.
 
 ## Assumptions
 

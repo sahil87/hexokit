@@ -5,6 +5,7 @@ import {
   parseExpectRenameOrigin,
   parseHostIdentityPayload,
   runTailscaleRenamePoll,
+  shouldStartTailscaleRenameHandoff,
 } from "./tailscale-handoff";
 
 test("parseExpectRenameOrigin accepts strict https://*.ts.net origins and normalizes", () => {
@@ -125,4 +126,37 @@ test("runTailscaleRenamePoll stops immediately when aborted", async () => {
   });
   assert.deepEqual(outcome, { ok: false, reason: "aborted" });
   assert.equal(calls, 1);
+});
+
+test("shouldStartTailscaleRenameHandoff rejects undefined, loopback, custom-domain, and same-origin hosts while allowing distinct *.ts.net hosts", () => {
+  const expected = "https://hk-build-02.bat-ordinal.ts.net";
+  assert.equal(shouldStartTailscaleRenameHandoff(undefined, expected), false);
+  assert.equal(
+    shouldStartTailscaleRenameHandoff(
+      { id: "local", name: "mac", url: "http://127.0.0.1:6123" },
+      expected,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldStartTailscaleRenameHandoff(
+      { id: "corp", name: "corp", url: "https://box.corp.example" },
+      expected,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldStartTailscaleRenameHandoff(
+      { id: "same", name: "build-02", url: "https://hk-build-02.bat-ordinal.ts.net" },
+      expected,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldStartTailscaleRenameHandoff(
+      { id: "remote", name: "aws-02", url: "https://hk-aws-02.bat-ordinal.ts.net" },
+      expected,
+    ),
+    true,
+  );
 });

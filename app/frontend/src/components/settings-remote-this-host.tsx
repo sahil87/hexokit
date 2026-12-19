@@ -270,14 +270,15 @@ function TailscaleHostnameRow({
   const handleRename = async () => {
     if (!canSubmit || submitting) return;
     const nextValue = draftTrim === "" ? null : draftTrim;
-    const effectiveDesired = (draftTrim === "" ? status.desiredHostname : draftTrim)
-      .trim()
-      .toLowerCase();
+    const targetNode = draftTrim.toLowerCase();
+    const matchesCurrent =
+      targetNode === status.assignedHostname.trim().toLowerCase() ||
+      targetNode === status.desiredHostname.trim().toLowerCase();
     setSubmitting(true);
     setError("");
     try {
-      if (inShell && status.tailnet && effectiveDesired !== "") {
-        await expectShellTailscaleRename(`https://${effectiveDesired}.${status.tailnet}`);
+      if (inShell && status.tailnet && targetNode !== "" && !matchesCurrent) {
+        await expectShellTailscaleRename(`https://${targetNode}.${status.tailnet}`);
       }
       const next = await postTailscaleRename(nextValue);
       onStatusUpdate(next);
