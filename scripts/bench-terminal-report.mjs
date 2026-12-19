@@ -83,11 +83,195 @@ export function parseGoBench(text) {
   }));
 }
 
+function detectRelayFallback(requested, observed, features) {
+  if (!observed || observed === "unknown") {
+    return { requested, observed: observed || "unknown", fallback: false };
+  }
+  if (requested === "mux" && observed !== "mux") {
+    return {
+      requested,
+      observed,
+      fallback: true,
+      fallback_reason: `requested mux relay but observed ${observed}`,
+    };
+  }
+  if (requested === "legacy" && observed !== "legacy") {
+    return {
+      requested,
+      observed,
+      fallback: true,
+      fallback_reason: `requested legacy relay but observed ${observed}`,
+    };
+  }
+  if (requested === "auto" && features.includes("stream-mux") && observed === "legacy") {
+    return {
+      requested,
+      observed,
+      fallback: true,
+      fallback_reason: "requested auto with stream-mux capability but observed legacy relay",
+    };
+  }
+  return { requested, observed, fallback: false };
+}
+
+function detectEncodingFallback(requested, observed) {
+  if (!observed || observed === "unknown") {
+    return { requested, observed: observed || "unknown", fallback: false };
+  }
+  if (requested === "zstd" && observed !== "zstd") {
+    return {
+      requested,
+      observed,
+      fallback: true,
+      fallback_reason: `requested zstd encoding but observed ${observed} (missing zstd hello negotiation)`,
+    };
+  }
+  if (requested === "none" && observed !== "none") {
+    return {
+      requested,
+      observed,
+      fallback: true,
+      fallback_reason: `requested uncompressed encoding (none) but observed ${observed}`,
+    };
+  }
+  return { requested, observed, fallback: false };
+}
+
+function parseTcQdiscActive(text, port) {
+  const raw = String(text ?? "");
+  const hasNetem = /qdisc\s+netem\s+/.test(raw);
+  let rttMs = 0;
+  let mbit = 0;
+  const delayMatch = /delay\s+([\d.]+)\s*(ms|us|s)\b/.exec(raw);
+  if (delayMatch) {
+    const val = Number(delayMatch[1]);
+    const unit = delayMatch[2];
+    const delayMs = unit === "us" ? val / 1000 : unit === "s" ? val * 1000 : val;
+    rttMs = roundTo(delayMs * 2, 1) ?? 0;
+  }
+  const rateMatch = /rate\s+([\d.]+)\s*([KMG]?bit)\b/i.exec(raw);
+  if (rateMatch) {
+    const val = Number(rateMatch[1]);
+    const unit = rateMatch[2].toLowerCase();
+    if (unit === "mbit") mbit = val;
+    else if (unit === "kbit") mbit = roundTo(val / 1000, 3) ?? 0;
+    else if (unit === "gbit") mbit = val * 1000;
+    else mbit = roundTo(val / 1e6, 3) ?? 0;
+  }
+  const hexPort = port > 0 ? port.toString(16).padStart(4, "0") : "";
+  const hasDport =
+    port > 0 &&
+    (raw.includes(`dport ${port}`) ||
+      new RegExp(`0000${hexPort}\\/0000ffff`, "i").test(raw));
+  const hasSport =
+    port > 0 &&
+    (raw.includes(`sport ${port}`) ||
+      new RegExp(`${hexPort}0000\\/ffff0000`, "i").test(raw));
+  return { hasNetem, rttMs, mbit, hasDport, hasSport };
+}
+
+function assembleWanMetadata(wanInput, wanState) {
+  const metaReq =
+    wanInput.requested && typeof wanInput.requested === "object" ? wanInput.requested : null;
+  const stateReq =
+    wanState?.requested && typeof wanState.requested === "object" ? wanState.requested : null;
+  const hasExplicitReq = Boolean(metaReq || stateReq);
+  const metaReqEnabled = Boolean(metaReq?.enabled);
+
+  const requested = {
+    enabled: Boolean(metaReq?.enabled || stateReq?.enabled || wanInput.enabled),
+    rtt_ms: Number(
+      (metaReqEnabled ? metaReq?.rtt_ms : undefined) ??
+        stateReq?.rtt_ms ??
+        metaReq?.rtt_ms ??
+        wanInput.rtt_ms ??
+        0,
+    ),
+    mbit: Number(
+      (metaReqEnabled ? metaReq?.mbit : undefined) ??
+        stateReq?.mbit ??
+        metaReq?.mbit ??
+        wanInput.mbit ??
+        0,
+    ),
+  };
+
+  let enabled = Boolean(wanInput.enabled);
+  let rttMs = Number(wanInput.rtt_ms ?? 0);
+  let mbit = Number(wanInput.mbit ?? 0);
+  let note = wanInput.note ? String(wanInput.note) : "";
+  let observed =
+    wanInput.observed && typeof wanInput.observed === "object" ? wanInput.observed : null;
+
+  if (wanState && typeof wanState === "object") {
+    const port = Number(wanState.port ?? 0);
+    const parsed = parseTcQdiscActive(wanState.active, port);
+    const qdiscBefore = String(wanState.before ?? "").trim();
+    const qdiscActive = String(wanState.active ?? "").trim();
+    const qdiscAfter = String(wanState.after ?? "").trim();
+
+    if (requested.enabled) {
+      const portMatched = port === 0 || (parsed.hasDport && parsed.hasSport);
+      const rttMatched = Math.abs(parsed.rttMs - requested.rtt_ms) <= 1;
+      const mbitMatched =
+        requested.mbit === 0 || Math.abs(parsed.mbit - requested.mbit) <= 0.5;
+      const verified = Boolean(parsed.hasNetem && portMatched && rttMatched && mbitMatched);
+      observed = {
+        enabled: Boolean(parsed.hasNetem && portMatched),
+        rtt_ms: parsed.rttMs,
+        mbit: parsed.mbit,
+        port,
+        verified,
+        qdisc_before: qdiscBefore,
+        qdisc_active: qdiscActive,
+        qdisc_after: qdiscAfter,
+      };
+      if (!verified) {
+        enabled = false;
+        rttMs = 0;
+        mbit = 0;
+        if (!note) {
+          note = `degraded: tc wan shaping verification failed on port ${port || "unknown"}`;
+        }
+      }
+    } else {
+      const foreignPortNetem = parsed.hasNetem && port > 0 && (parsed.hasDport || parsed.hasSport);
+      observed = {
+        enabled: Boolean(foreignPortNetem),
+        rtt_ms: foreignPortNetem ? parsed.rttMs : 0,
+        mbit: foreignPortNetem ? parsed.mbit : 0,
+        port,
+        verified: !foreignPortNetem,
+        qdisc_before: qdiscBefore,
+        qdisc_active: qdiscActive,
+        qdisc_after: qdiscAfter,
+      };
+    }
+  } else if (requested.enabled && !enabled && !observed) {
+    observed = {
+      enabled: false,
+      rtt_ms: 0,
+      mbit: 0,
+      port: 0,
+      verified: false,
+    };
+  }
+
+  return {
+    enabled,
+    rtt_ms: rttMs,
+    mbit,
+    ...(hasExplicitReq || observed ? { requested } : {}),
+    ...(observed ? { observed } : {}),
+    ...(note ? { note } : {}),
+  };
+}
+
 /**
  * Assemble a Frozen Contract B Schema v1 document from raw browser JSON, raw
- * Go benchmark text, and metadata.
+ * Go benchmark text, metadata, and optional WAN shaping state.
  */
-export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
+export function buildSchemaV1({ browser = null, goText = "", meta = {}, wanState = null } = {}) {
   const browserMetrics =
     browser && typeof browser === "object"
       ? browser.metrics && typeof browser.metrics === "object"
@@ -101,6 +285,7 @@ export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
     "switch_cross_session_ms",
     "switch_isolated_ms",
     "outliers",
+    "switch_traces",
     "echo_idle_ms",
     "echo_baseline_ms",
     "echo_tax_ms",
@@ -129,12 +314,7 @@ export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
   }
 
   const wanInput = meta.wan && typeof meta.wan === "object" ? meta.wan : {};
-  const wan = {
-    enabled: Boolean(wanInput.enabled),
-    rtt_ms: Number(wanInput.rtt_ms ?? 0),
-    mbit: Number(wanInput.mbit ?? 0),
-    ...(wanInput.note ? { note: String(wanInput.note) } : {}),
-  };
+  const wan = assembleWanMetadata(wanInput, wanState ?? meta.wan_state ?? null);
 
   const hostInput = meta.host && typeof meta.host === "object" ? meta.host : {};
   const host = {
@@ -147,14 +327,50 @@ export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
     ? meta.tmux_features.map(String).filter(Boolean)
     : [];
 
+  const relayMode = String(meta.relay_mode ?? "auto");
+  const browserTransport =
+    browserMetrics.transport && typeof browserMetrics.transport === "object"
+      ? browserMetrics.transport
+      : null;
+  const observedRelay = String(
+    browserTransport?.observed_relay ?? meta.observed_relay ?? "unknown",
+  );
+  const relay =
+    meta.relay && typeof meta.relay === "object"
+      ? meta.relay
+      : detectRelayFallback(relayMode, observedRelay, features);
+
+  const encRequested = String(meta.enc_mode ?? meta.encoding?.requested ?? "zstd");
+  const observedEncoding = String(
+    browserTransport?.observed_encoding ?? meta.observed_encoding ?? "unknown",
+  );
+  const encoding =
+    meta.encoding && typeof meta.encoding === "object"
+      ? meta.encoding
+      : detectEncodingFallback(encRequested, observedEncoding);
+
+  const hasExtendedTransport =
+    Boolean(browserTransport) ||
+    meta.enc_mode !== undefined ||
+    meta.observed_relay !== undefined ||
+    meta.observed_encoding !== undefined ||
+    meta.relay !== undefined ||
+    meta.encoding !== undefined;
+
   return {
     schema: 1,
     timestamp: String(meta.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z")),
     label: String(meta.label ?? ""),
     git_sha: String(meta.git_sha ?? "unknown"),
+    ...(meta.git_dirty !== undefined ? { git_dirty: Boolean(meta.git_dirty) } : {}),
+    ...(meta.tmux_bin ? { tmux_bin: String(meta.tmux_bin) } : {}),
+    ...(meta.tmux_sha256 ? { tmux_sha256: String(meta.tmux_sha256) } : {}),
+    ...(meta.tmux_revision ? { tmux_revision: String(meta.tmux_revision) } : {}),
     tmux_version: String(meta.tmux_version ?? "unknown"),
     tmux_features: features,
-    relay_mode: String(meta.relay_mode ?? "auto"),
+    relay_mode: relayMode,
+    ...(hasExtendedTransport ? { relay, encoding } : {}),
+    ...(meta.trace_switch !== undefined ? { trace_switch: Boolean(meta.trace_switch) } : {}),
     host,
     wan,
     metrics,
@@ -190,9 +406,11 @@ export function formatDelta(before, after, decimals = 1) {
 
 function formatWan(wan) {
   if (!wan || !wan.enabled) {
-    return wan?.note ? `off (${wan.note})` : "off";
+    const suffix = wan?.observed?.verified === false ? " [unverified]" : "";
+    return wan?.note ? `off (${wan.note})${suffix}` : `off${suffix}`;
   }
-  return `${wan.rtt_ms}ms / ${wan.mbit}Mbps`;
+  const suffix = wan?.observed?.verified === false ? " [unverified]" : "";
+  return `${wan.rtt_ms}ms / ${wan.mbit}Mbps${suffix}`;
 }
 
 function formatEnvLine(prefix, doc) {
@@ -200,11 +418,19 @@ function formatEnvLine(prefix, doc) {
     Array.isArray(doc.tmux_features) && doc.tmux_features.length > 0
       ? ` (\`${doc.tmux_features.join(",")}\`)`
       : "";
+  const tmuxHash = doc.tmux_sha256 ? ` [${String(doc.tmux_sha256).slice(0, 12)}]` : "";
   const host = doc.host
     ? `${doc.host.os}/${doc.host.arch} (${doc.host.cpus} CPUs)`
     : "unknown";
   const labelPart = doc.label ? ` (\`${doc.label}\`)` : "";
-  return `- **${prefix}**: \`${doc.tmux_version}\`${features} · relay: \`${doc.relay_mode}\` · WAN: \`${formatWan(doc.wan)}\` · host: \`${host}\` · ref: \`${doc.git_sha}\`${labelPart}`;
+  const dirtyPart = doc.git_dirty ? " (dirty)" : "";
+  const relayPart = doc.relay
+    ? `${doc.relay.requested}→${doc.relay.observed}${doc.relay.fallback ? " FALLBACK" : ""}`
+    : doc.relay_mode;
+  const encPart = doc.encoding
+    ? ` · enc: \`${doc.encoding.requested}→${doc.encoding.observed}${doc.encoding.fallback ? " FALLBACK" : ""}\``
+    : "";
+  return `- **${prefix}**: \`${doc.tmux_version}\`${tmuxHash}${features} · relay: \`${relayPart}\`${encPart} · WAN: \`${formatWan(doc.wan)}\` · host: \`${host}\` · ref: \`${doc.git_sha}\`${dirtyPart}${labelPart}`;
 }
 
 function collectMetricRows(afterMetrics = {}, beforeMetrics = null) {
@@ -234,6 +460,12 @@ function collectMetricRows(afterMetrics = {}, beforeMetrics = null) {
           ? m.switch_same_session_ms.mask_rate * 100
           : undefined,
     );
+    addNumRow("Switch same-session write-complete p50 (ms)", (m) => m?.switch_same_session_ms?.write_complete_ms?.p50);
+    addNumRow("Switch same-session write-complete p95 (ms)", (m) => m?.switch_same_session_ms?.write_complete_ms?.p95);
+    addNumRow("Switch same-session write-complete p99 (ms)", (m) => m?.switch_same_session_ms?.write_complete_ms?.p99);
+    addNumRow("Switch same-session rAF-wait p50 (ms)", (m) => m?.switch_same_session_ms?.raf_wait_ms?.p50);
+    addNumRow("Switch same-session rAF-wait p95 (ms)", (m) => m?.switch_same_session_ms?.raf_wait_ms?.p95);
+    addNumRow("Switch same-session rAF-wait p99 (ms)", (m) => m?.switch_same_session_ms?.raf_wait_ms?.p99);
   }
 
   if (has("switch_cross_session_ms")) {
@@ -247,12 +479,24 @@ function collectMetricRows(afterMetrics = {}, beforeMetrics = null) {
           ? m.switch_cross_session_ms.mask_rate * 100
           : undefined,
     );
+    addNumRow("Switch cross-session write-complete p50 (ms)", (m) => m?.switch_cross_session_ms?.write_complete_ms?.p50);
+    addNumRow("Switch cross-session write-complete p95 (ms)", (m) => m?.switch_cross_session_ms?.write_complete_ms?.p95);
+    addNumRow("Switch cross-session write-complete p99 (ms)", (m) => m?.switch_cross_session_ms?.write_complete_ms?.p99);
+    addNumRow("Switch cross-session rAF-wait p50 (ms)", (m) => m?.switch_cross_session_ms?.raf_wait_ms?.p50);
+    addNumRow("Switch cross-session rAF-wait p95 (ms)", (m) => m?.switch_cross_session_ms?.raf_wait_ms?.p95);
+    addNumRow("Switch cross-session rAF-wait p99 (ms)", (m) => m?.switch_cross_session_ms?.raf_wait_ms?.p99);
   }
 
   if (has("switch_isolated_ms")) {
     addNumRow("Switch isolated p50 (ms)", (m) => m?.switch_isolated_ms?.p50);
     addNumRow("Switch isolated p95 (ms)", (m) => m?.switch_isolated_ms?.p95);
     addNumRow("Switch isolated p99 (ms)", (m) => m?.switch_isolated_ms?.p99);
+    addNumRow("Switch isolated write-complete p50 (ms)", (m) => m?.switch_isolated_ms?.write_complete_ms?.p50);
+    addNumRow("Switch isolated write-complete p95 (ms)", (m) => m?.switch_isolated_ms?.write_complete_ms?.p95);
+    addNumRow("Switch isolated write-complete p99 (ms)", (m) => m?.switch_isolated_ms?.write_complete_ms?.p99);
+    addNumRow("Switch isolated rAF-wait p50 (ms)", (m) => m?.switch_isolated_ms?.raf_wait_ms?.p50);
+    addNumRow("Switch isolated rAF-wait p95 (ms)", (m) => m?.switch_isolated_ms?.raf_wait_ms?.p95);
+    addNumRow("Switch isolated rAF-wait p99 (ms)", (m) => m?.switch_isolated_ms?.raf_wait_ms?.p99);
   }
 
   if (has("echo_idle_ms") || has("echo_baseline_ms") || has("echo_tax_ms")) {
@@ -369,6 +613,144 @@ function collectMetricRows(afterMetrics = {}, beforeMetrics = null) {
   return rows;
 }
 
+const DIST_METRIC_KEYS = [
+  "switch_same_session_ms",
+  "switch_cross_session_ms",
+  "switch_isolated_ms",
+  "echo_idle_ms",
+  "echo_under_flood_ms",
+];
+
+function sortedFeatureList(doc) {
+  return Array.isArray(doc?.tmux_features)
+    ? [...doc.tmux_features].map(String).filter(Boolean).sort()
+    : [];
+}
+
+function wanDegraded(doc) {
+  if (!doc?.wan) return false;
+  if (doc.wan.observed?.verified === false) return true;
+  if (doc.wan.requested?.enabled && !doc.wan.enabled) return true;
+  return String(doc.wan.note ?? "").toLowerCase().includes("degraded");
+}
+
+/**
+ * Validate single-run integrity and pairwise comparison comparability.
+ * Returns structured findings `{ code, severity: "invalid" | "warning", message }[]`.
+ */
+export function validateComparison(beforeDoc, afterDoc) {
+  const findings = [];
+  const sides = beforeDoc
+    ? [
+        { side: "Before", doc: beforeDoc },
+        { side: "After", doc: afterDoc },
+      ]
+    : [{ side: "Run", doc: afterDoc }];
+
+  for (const { side, doc } of sides) {
+    if (!doc) continue;
+    if (doc.git_dirty === true) {
+      findings.push({
+        code: "dirty_tree",
+        severity: "invalid",
+        message: `${side} working tree has uncommitted changes (git_dirty=true)`,
+      });
+    }
+    if (!doc.git_sha || doc.git_sha === "unknown") {
+      findings.push({
+        code: "unknown_sha",
+        severity: "invalid",
+        message: `${side} git_sha is missing or unknown`,
+      });
+    }
+    if (wanDegraded(doc)) {
+      findings.push({
+        code: "wan_mismatch",
+        severity: "invalid",
+        message: `${side} WAN shaping was degraded or unverified`,
+      });
+    }
+    if (doc.relay?.fallback === true) {
+      findings.push({
+        code: "relay_fallback",
+        severity: "invalid",
+        message: `${side} relay fell back (${doc.relay.fallback_reason || `${doc.relay.requested}→${doc.relay.observed}`})`,
+      });
+    }
+    if (doc.encoding?.fallback === true) {
+      findings.push({
+        code: "encoding_fallback",
+        severity: "invalid",
+        message: `${side} encoding fell back (${doc.encoding.fallback_reason || `${doc.encoding.requested}→${doc.encoding.observed}`})`,
+      });
+    }
+    for (const key of DIST_METRIC_KEYS) {
+      const dist = doc.metrics?.[key];
+      if (dist && typeof dist.n === "number" && dist.n === 0) {
+        findings.push({
+          code: "missing_samples",
+          severity: "invalid",
+          message: `${side} metric ${key} recorded 0 samples (n=0)`,
+        });
+      }
+    }
+  }
+
+  if (beforeDoc && afterDoc) {
+    const bWan = beforeDoc.wan ?? {};
+    const aWan = afterDoc.wan ?? {};
+    if (
+      Boolean(bWan.enabled) !== Boolean(aWan.enabled) ||
+      Number(bWan.rtt_ms ?? 0) !== Number(aWan.rtt_ms ?? 0) ||
+      Number(bWan.mbit ?? 0) !== Number(aWan.mbit ?? 0)
+    ) {
+      findings.push({
+        code: "wan_mismatch",
+        severity: "invalid",
+        message: `WAN shaping differs between Before (${formatWan(bWan)}) and After (${formatWan(aWan)})`,
+      });
+    }
+
+    const tmuxHashDiff =
+      Boolean(beforeDoc.tmux_sha256 && afterDoc.tmux_sha256) &&
+      beforeDoc.tmux_sha256 !== afterDoc.tmux_sha256;
+    const tmuxVerDiff =
+      (beforeDoc.tmux_version ?? "unknown") !== (afterDoc.tmux_version ?? "unknown");
+    const bFeats = sortedFeatureList(beforeDoc).join(",");
+    const aFeats = sortedFeatureList(afterDoc).join(",");
+    if (tmuxHashDiff || tmuxVerDiff || bFeats !== aFeats) {
+      findings.push({
+        code: "tmux_mismatch",
+        severity: "invalid",
+        message: `tmux binary/version/features differ between Before (${beforeDoc.tmux_version}) and After (${afterDoc.tmux_version})`,
+      });
+    }
+
+    const bh = beforeDoc.host ?? {};
+    const ah = afterDoc.host ?? {};
+    if (bh.os !== ah.os || bh.arch !== ah.arch || Number(bh.cpus ?? 0) !== Number(ah.cpus ?? 0)) {
+      findings.push({
+        code: "host_mismatch",
+        severity: "invalid",
+        message: `Host shape differs between Before (${bh.os}/${bh.arch}/${bh.cpus}) and After (${ah.os}/${ah.arch}/${ah.cpus})`,
+      });
+    }
+
+    const bKeys = Object.keys(beforeDoc.metrics ?? {}).filter((k) => k !== "outliers" && k !== "switch_traces");
+    const aKeys = new Set(Object.keys(afterDoc.metrics ?? {}).filter((k) => k !== "outliers" && k !== "switch_traces"));
+    const overlap = bKeys.filter((k) => aKeys.has(k));
+    if ((bKeys.length > 0 || aKeys.size > 0) && overlap.length === 0) {
+      findings.push({
+        code: "missing_samples",
+        severity: "invalid",
+        message: "Before and After share zero comparable metric workloads",
+      });
+    }
+  }
+
+  return findings;
+}
+
 /**
  * Render a paste-ready PR-body Markdown block. When `beforeDoc` is provided,
  * renders `Metric | Before | After | Delta`; otherwise `Metric | Value`.
@@ -386,10 +768,7 @@ export function renderMarkdownReport(afterDoc, beforeDoc = null) {
   const rows = collectMetricRows(afterDoc?.metrics, beforeDoc?.metrics ?? null);
   if (rows.length === 0) {
     lines.push("_No metrics recorded._");
-    return `${lines.join("\n")}\n`;
-  }
-
-  if (beforeDoc) {
+  } else if (beforeDoc) {
     lines.push("| Metric | Before | After | Delta |");
     lines.push("|---|---:|---:|---:|");
     for (const r of rows) {
@@ -402,6 +781,15 @@ export function renderMarkdownReport(afterDoc, beforeDoc = null) {
       lines.push(`| ${r.label} | ${r.after} |`);
     }
   }
+
+  const findings = validateComparison(beforeDoc, afterDoc);
+  if (findings.length > 0) {
+    lines.push("", "#### Comparison Validity", "");
+    for (const f of findings) {
+      lines.push(`- **[${f.severity}] \`${f.code}\`**: ${f.message}`);
+    }
+  }
+
   return `${lines.join("\n")}\n`;
 }
 
@@ -427,16 +815,18 @@ function main() {
       browser: { type: "string" },
       go: { type: "string" },
       meta: { type: "string" },
+      "wan-state": { type: "string" },
       save: { type: "string" },
       compare: { type: "string" },
       after: { type: "string" },
+      strict: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
 
   if (values.help) {
     process.stdout.write(
-      "Usage: bench-terminal-report.mjs [--browser <file>] [--go <file>] [--meta <file>] [--save <out.json>] [--compare <base.json>] [--after <after.json>]\n",
+      "Usage: bench-terminal-report.mjs [--browser <file>] [--go <file>] [--meta <file>] [--wan-state <file>] [--save <out.json>] [--compare <base.json>] [--after <after.json>] [--strict]\n",
     );
     return;
   }
@@ -448,7 +838,8 @@ function main() {
     const browser = values.browser ? readJsonFile(values.browser, "--browser") : null;
     const goText = values.go ? fs.readFileSync(values.go, "utf8") : "";
     const meta = values.meta ? readJsonFile(values.meta, "--meta") : {};
-    afterDoc = buildSchemaV1({ browser, goText, meta });
+    const wanState = values["wan-state"] ? readJsonFile(values["wan-state"], "--wan-state") : null;
+    afterDoc = buildSchemaV1({ browser, goText, meta, wanState });
   }
 
   if (values.save) {
@@ -458,6 +849,18 @@ function main() {
 
   const beforeDoc = values.compare ? readJsonFile(values.compare, "--compare") : null;
   process.stdout.write(renderMarkdownReport(afterDoc, beforeDoc));
+
+  if (values.strict) {
+    const invalid = validateComparison(beforeDoc, afterDoc).filter(
+      (f) => f.severity === "invalid",
+    );
+    if (invalid.length > 0) {
+      process.stderr.write(
+        `bench-terminal-report: strict comparison failed (${invalid.map((f) => f.code).join(", ")})\n`,
+      );
+      process.exit(1);
+    }
+  }
 }
 
 const isEntrypoint =

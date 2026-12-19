@@ -31,6 +31,7 @@ import {
   waitForMarkerInTerminal,
   type Percentiles,
 } from "../e2e/_perf";
+import type { SwitchTraceEvent, SwitchTraceNav } from "../../src/lib/switch-trace";
 import { READY_TIMEOUT, gotoServerReady, gotoWindow, resolveWindow, seedComposeStrip } from "../e2e/_ready";
 import {
   TMUX_SERVER,
@@ -56,6 +57,7 @@ const BOARD_CPU_SAMPLE_MS = 4_000;
 const CAT_20MB_LINE_COUNT = 283_400; // ~20.97 MB of ANSI-styled 74B lines
 const TUI_FRAME_COUNT = 300; // 5s at 60 Hz
 const TERMINALS_WS_RE = /\/ws\/terminals(\?|$)/;
+const TRACE_SWITCH = process.env.BENCH_TRACE_SWITCH === "1";
 
 const ONLY_SET = new Set(
   (process.env.BENCH_ONLY ?? "switch,echo,flood,board")
@@ -70,6 +72,22 @@ type SwitchWorkloadName =
   | "switch_same_session"
   | "switch_cross_session"
   | "switch_isolated";
+
+interface DistributionSummary extends Percentiles {
+  n: number;
+  min: number;
+  max: number;
+  gt_500ms: number;
+  gt_1000ms: number;
+  trials_ms: number[];
+}
+
+interface StageTimingSummary extends Percentiles {
+  n: number;
+  min: number;
+  max: number;
+  trials_ms: number[];
+}
 
 interface SwitchOutlierFrame {
   rel_ms: number;
@@ -88,8 +106,52 @@ interface SwitchOutlier {
   frames: SwitchOutlierFrame[];
 }
 
-interface SwitchMetrics extends Percentiles {
+interface SwitchMetrics extends DistributionSummary {
   mask_rate: number;
+  write_complete_ms?: StageTimingSummary;
+  raf_wait_ms?: StageTimingSummary;
+}
+
+interface SwitchIsolatedMetrics extends DistributionSummary {
+  write_complete_ms?: StageTimingSummary;
+  raf_wait_ms?: StageTimingSummary;
+}
+
+interface ClockAlignmentSample {
+  offsetMs: number;
+  rttMs: number;
+  uncertaintyMs: number;
+  seq?: number;
+  measuredAtMonoMs?: number;
+}
+
+interface SwitchTraceTrialRecord {
+  workload: SwitchWorkloadName;
+  trial: number;
+  target_window_id: string;
+  target_term_window_id: string;
+  duration_ms: number;
+  write_complete_ms?: number;
+  raf_wait_ms?: number;
+  nav: SwitchTraceNav | null;
+  events: SwitchTraceEvent[];
+}
+
+interface SwitchTracesPayload {
+  clock_alignment: {
+    node_to_browser: ClockAlignmentSample | null;
+    browser_to_backend: ClockAlignmentSample | null;
+  };
+  trials: SwitchTraceTrialRecord[];
+}
+
+interface TransportSummary {
+  observed_relay: "mux" | "legacy" | "mixed" | "unknown";
+  observed_encoding: "zstd" | "none" | "mixed" | "unknown";
+  terminals_sockets: number;
+  opened_mux_true: number;
+  opened_mux_false: number;
+  hello_zstd_sockets: number;
 }
 
 interface BoardScaleEntry {
@@ -108,12 +170,14 @@ interface BoardScaleEntry {
 interface BrowserMetrics {
   switch_same_session_ms?: SwitchMetrics;
   switch_cross_session_ms?: SwitchMetrics;
-  switch_isolated_ms?: Percentiles;
+  switch_isolated_ms?: SwitchIsolatedMetrics;
   outliers?: SwitchOutlier[];
-  echo_idle_ms?: Percentiles;
+  switch_traces?: SwitchTracesPayload;
+  transport?: TransportSummary;
+  echo_idle_ms?: DistributionSummary;
   echo_baseline_ms?: number;
   echo_tax_ms?: number;
-  echo_under_flood_ms?: Percentiles;
+  echo_under_flood_ms?: DistributionSummary;
   flood_cat_20mb?: {
     wall_ms: number;
     ws_kb: number;
@@ -136,6 +200,112 @@ interface BrowserMetrics {
 const collectedMetrics: BrowserMetrics = {};
 const activeSessions = new Set<string>();
 let benchTmpDir = "";
+
+const transportTracker = {
+  sockets: new Map<string, { sawHelloZstd: boolean; sawFrame: boolean }>(),
+  openedMuxTrue: 0,
+  openedMuxFalse: 0,
+};
+
+function recordTransportSocket(key: string): void {
+  if (!transportTracker.sockets.has(key)) {
+    transportTracker.sockets.set(key, { sawHelloZstd: false, sawFrame: false });
+  }
+}
+
+function recordTransportFrame(key: string, opcode: number, payloadData: string): void {
+  const sock = transportTracker.sockets.get(key) ?? { sawHelloZstd: false, sawFrame: false };
+  sock.sawFrame = true;
+  transportTracker.sockets.set(key, sock);
+  if (opcode !== 1) return;
+  try {
+    const parsed: unknown = JSON.parse(payloadData);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    const rec = parsed as Record<string, unknown>;
+    if (rec.op === "hello" && rec.enc === "zstd") {
+      sock.sawHelloZstd = true;
+    } else if (rec.op === "opened") {
+      if (rec.mux === true) transportTracker.openedMuxTrue += 1;
+      else transportTracker.openedMuxFalse += 1;
+    }
+  } catch {
+    // ignore non-JSON text frames
+  }
+}
+
+function buildTransportSummary(): TransportSummary {
+  let observedRelay: TransportSummary["observed_relay"] = "unknown";
+  if (transportTracker.openedMuxTrue > 0 && transportTracker.openedMuxFalse === 0) {
+    observedRelay = "mux";
+  } else if (transportTracker.openedMuxFalse > 0 && transportTracker.openedMuxTrue === 0) {
+    observedRelay = "legacy";
+  } else if (transportTracker.openedMuxTrue > 0 && transportTracker.openedMuxFalse > 0) {
+    observedRelay = "mixed";
+  }
+
+  let helloZstdSockets = 0;
+  let plainSockets = 0;
+  for (const sock of transportTracker.sockets.values()) {
+    if (sock.sawHelloZstd) helloZstdSockets += 1;
+    else if (sock.sawFrame) plainSockets += 1;
+  }
+
+  let observedEncoding: TransportSummary["observed_encoding"] = "unknown";
+  if (helloZstdSockets > 0 && plainSockets === 0) {
+    observedEncoding = "zstd";
+  } else if (plainSockets > 0 && helloZstdSockets === 0) {
+    observedEncoding = "none";
+  } else if (helloZstdSockets > 0 && plainSockets > 0) {
+    observedEncoding = "mixed";
+  }
+
+  return {
+    observed_relay: observedRelay,
+    observed_encoding: observedEncoding,
+    terminals_sockets: transportTracker.sockets.size,
+    opened_mux_true: transportTracker.openedMuxTrue,
+    opened_mux_false: transportTracker.openedMuxFalse,
+    hello_zstd_sockets: helloZstdSockets,
+  };
+}
+
+function summarizeDistribution(samples: number[]): DistributionSummary {
+  const trials = samples.map((v) => roundTo(v, 2));
+  if (trials.length === 0) {
+    return {
+      p50: 0,
+      p95: 0,
+      p99: 0,
+      n: 0,
+      min: 0,
+      max: 0,
+      gt_500ms: 0,
+      gt_1000ms: 0,
+      trials_ms: [],
+    };
+  }
+  return {
+    ...percentiles(trials),
+    n: trials.length,
+    min: roundTo(Math.min(...trials), 2),
+    max: roundTo(Math.max(...trials), 2),
+    gt_500ms: trials.filter((v) => v > 500).length,
+    gt_1000ms: trials.filter((v) => v > 1000).length,
+    trials_ms: trials,
+  };
+}
+
+function summarizeStageTimings(samples: number[]): StageTimingSummary | undefined {
+  if (samples.length === 0) return undefined;
+  const trials = samples.map((v) => roundTo(v, 2));
+  return {
+    ...percentiles(trials),
+    n: trials.length,
+    min: roundTo(Math.min(...trials), 2),
+    max: roundTo(Math.max(...trials), 2),
+    trials_ms: trials,
+  };
+}
 
 function roundTo(val: number, decimals = 2): number {
   if (!Number.isFinite(val)) return 0;
@@ -410,22 +580,77 @@ interface CdpSample {
   wsBytes: number;
 }
 
+let transportSessionSeq = 0;
+
+async function attachTransportObserver(page: Page): Promise<() => Promise<void>> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  const sessionTag = `s${++transportSessionSeq}`;
+  const reqUrls = new Map<string, string>();
+  cdp.on("Network.webSocketCreated", (e) => {
+    reqUrls.set(e.requestId, e.url);
+    if (TERMINALS_WS_RE.test(e.url)) {
+      recordTransportSocket(`${sessionTag}:${e.requestId}`);
+    }
+  });
+  cdp.on("Network.webSocketFrameReceived", (e) => {
+    const url = reqUrls.get(e.requestId) ?? "";
+    if (!TERMINALS_WS_RE.test(url)) return;
+    recordTransportFrame(
+      `${sessionTag}:${e.requestId}`,
+      e.response.opcode,
+      e.response.payloadData,
+    );
+  });
+  return async () => {
+    await cdp.detach().catch(() => {});
+  };
+}
+
+async function measureNodeToBrowserAlignment(page: Page): Promise<ClockAlignmentSample> {
+  let best: ClockAlignmentSample | null = null;
+  for (let i = 0; i < 3; i++) {
+    const t0 = performance.now();
+    const browserNow = await page.evaluate(() => performance.now());
+    const t1 = performance.now();
+    const rttMs = Math.max(0, t1 - t0);
+    const candidate: ClockAlignmentSample = {
+      offsetMs: roundTo(browserNow - (t0 + t1) / 2, 3),
+      rttMs: roundTo(rttMs, 3),
+      uncertaintyMs: roundTo(rttMs / 2, 3),
+    };
+    if (!best || candidate.rttMs < best.rttMs) {
+      best = candidate;
+    }
+  }
+  return best ?? { offsetMs: 0, rttMs: 0, uncertaintyMs: 0 };
+}
+
 async function attachBenchCdp(browser: Browser, page: Page) {
   const browserCdp: CDPSession = await browser.newBrowserCDPSession();
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
   await cdp.send("Network.enable");
 
+  const sessionTag = `b${++transportSessionSeq}`;
   const reqUrls = new Map<string, string>();
   let wsFrames = 0;
   let wsBytes = 0;
 
   cdp.on("Network.webSocketCreated", (e) => {
     reqUrls.set(e.requestId, e.url);
+    if (TERMINALS_WS_RE.test(e.url)) {
+      recordTransportSocket(`${sessionTag}:${e.requestId}`);
+    }
   });
   cdp.on("Network.webSocketFrameReceived", (e) => {
     const url = reqUrls.get(e.requestId) ?? "";
     if (!TERMINALS_WS_RE.test(url)) return;
+    recordTransportFrame(
+      `${sessionTag}:${e.requestId}`,
+      e.response.opcode,
+      e.response.payloadData,
+    );
     wsFrames += 1;
     const frame = e.response;
     wsBytes +=
@@ -635,6 +860,7 @@ async function attachSwitchWsTracer(page: Page): Promise<SwitchWsTracer> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
 
+  const sessionTag = `sw${++transportSessionSeq}`;
   const reqUrls = new Map<string, string>();
   const ring: RawWsFrame[] = [];
 
@@ -647,6 +873,9 @@ async function attachSwitchWsTracer(page: Page): Promise<SwitchWsTracer> {
 
   cdp.on("Network.webSocketCreated", (e) => {
     reqUrls.set(e.requestId, e.url);
+    if (TERMINALS_WS_RE.test(e.url)) {
+      recordTransportSocket(`${sessionTag}:${e.requestId}`);
+    }
   });
   cdp.on("Network.webSocketFrameSent", (e) => {
     const url = reqUrls.get(e.requestId) ?? "";
@@ -656,6 +885,11 @@ async function attachSwitchWsTracer(page: Page): Promise<SwitchWsTracer> {
   cdp.on("Network.webSocketFrameReceived", (e) => {
     const url = reqUrls.get(e.requestId) ?? "";
     if (!TERMINALS_WS_RE.test(url)) return;
+    recordTransportFrame(
+      `${sessionTag}:${e.requestId}`,
+      e.response.opcode,
+      e.response.payloadData,
+    );
     pushFrame(decodeWsFrame("recv", e.response.opcode, e.response.payloadData, performance.now()));
   });
 
@@ -697,13 +931,30 @@ async function runSidebarSwitchTrial(
   targetRowWindowId: string,
   targetTermWindowId: string,
   targetMarker: string,
-): Promise<{ ms: number; masked: boolean; frames: SwitchOutlierFrame[] }> {
+  traceEnabled = false,
+): Promise<{
+  ms: number;
+  masked: boolean;
+  frames: SwitchOutlierFrame[];
+  traceSnap: {
+    nav: SwitchTraceNav | null;
+    events: SwitchTraceEvent[];
+    writeCompleteMs?: number;
+    rafWaitMs?: number;
+  } | null;
+}> {
   const row = page
     .locator("nav[aria-label='Groups']")
     .locator(`[data-window-id="${targetRowWindowId}"]`)
     .getByRole("button")
     .first();
   await expect(row).toBeVisible({ timeout: READY_TIMEOUT });
+
+  if (traceEnabled) {
+    await page.evaluate(() => {
+      window.__rkSwitchTrace?.clear();
+    });
+  }
 
   // Stamp t0 and dispatch the row click in-page, then poll the target terminal
   // buffer on requestAnimationFrame in the same evaluation so Playwright
@@ -787,7 +1038,40 @@ async function runSidebarSwitchTrial(
     timeout: READY_TIMEOUT,
   });
 
-  return { ms, masked, frames };
+  let traceSnap: {
+    nav: SwitchTraceNav | null;
+    events: SwitchTraceEvent[];
+    writeCompleteMs?: number;
+    rafWaitMs?: number;
+  } | null = null;
+  if (traceEnabled) {
+    // Allow one rAF tick for `first_raf_observed` to commit after write completion.
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    traceSnap = await page.evaluate(
+      ({ isBorrowed }) => {
+        const snap = window.__rkSwitchTrace?.snapshot();
+        if (!snap) return null;
+        const nav = snap.navigations[0] ?? null;
+        const writeCompleteMs = isBorrowed
+          ? nav?.borrowedWriteCompleteMs
+          : nav?.writeCompleteMs;
+        const rafWaitMs = isBorrowed
+          ? nav?.borrowedRafWaitMs
+          : nav?.rafWaitMs;
+        return {
+          nav,
+          events: snap.events,
+          ...(typeof writeCompleteMs === "number" ? { writeCompleteMs } : {}),
+          ...(typeof rafWaitMs === "number" ? { rafWaitMs } : {}),
+        };
+      },
+      { isBorrowed: targetRowWindowId !== targetTermWindowId },
+    );
+  }
+
+  return { ms, masked, frames, traceSnap };
 }
 
 test.describe("Terminal Benchmark Suite", () => {
@@ -803,6 +1087,7 @@ test.describe("Terminal Benchmark Suite", () => {
     if (benchTmpDir) {
       fs.rmSync(benchTmpDir, { recursive: true, force: true });
     }
+    collectedMetrics.transport = buildTransportSummary();
     const outPath = process.env.BENCH_BROWSER_OUT_JSON;
     if (outPath) {
       fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
@@ -865,6 +1150,9 @@ test.describe("Terminal Benchmark Suite", () => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       const wsTracer = await attachSwitchWsTracer(page);
       const outliers: SwitchOutlier[] = [];
+      const traceTrials: SwitchTraceTrialRecord[] = [];
+      let nodeToBrowserAlign: ClockAlignmentSample | null = null;
+      let browserToBackendAlign: ClockAlignmentSample | null = null;
 
       try {
         // Warm up SPA + sidebar before timing.
@@ -877,7 +1165,9 @@ test.describe("Terminal Benchmark Suite", () => {
         }
 
         // 1) Same-session switch (20 trials)
-        await page.goto(`${BASE}/${TMUX_SERVER}/${encodeURIComponent(swA)}`);
+        await page.goto(
+          `${BASE}/${TMUX_SERVER}/${encodeURIComponent(swA)}${TRACE_SWITCH ? "?trace=switch" : ""}`,
+        );
         await waitForMarkerInTerminal(page, swA, "BENCH_SW_A", READY_TIMEOUT);
         await expect(
           page
@@ -889,26 +1179,63 @@ test.describe("Terminal Benchmark Suite", () => {
         await runSidebarSwitchTrial(page, wsTracer, swB, swB, "BENCH_SW_B");
         await runSidebarSwitchTrial(page, wsTracer, swA, swA, "BENCH_SW_A");
 
+        if (TRACE_SWITCH) {
+          nodeToBrowserAlign = await measureNodeToBrowserAlignment(page);
+          browserToBackendAlign = await page.evaluate(
+            async () => (await window.__rkSwitchTrace?.syncBackendClock()) ?? null,
+          );
+        }
+
         const sameSamples: number[] = [];
+        const sameWriteComplete: number[] = [];
+        const sameRafWait: number[] = [];
         let sameMasks = 0;
         for (let i = 0; i < SWITCH_TRIALS; i++) {
           const toB = i % 2 === 0;
           const targetId = toB ? swB : swA;
           const targetMarker = toB ? "BENCH_SW_B" : "BENCH_SW_A";
-          const { ms, masked, frames } = await runSidebarSwitchTrial(
+          const { ms, masked, frames, traceSnap } = await runSidebarSwitchTrial(
             page,
             wsTracer,
             targetId,
             targetId,
             targetMarker,
+            TRACE_SWITCH,
           );
           sameSamples.push(ms);
           if (masked) sameMasks += 1;
+          if (traceSnap) {
+            if (typeof traceSnap.writeCompleteMs === "number") {
+              sameWriteComplete.push(traceSnap.writeCompleteMs);
+            }
+            if (typeof traceSnap.rafWaitMs === "number") {
+              sameRafWait.push(traceSnap.rafWaitMs);
+            }
+            traceTrials.push({
+              workload: "switch_same_session",
+              trial: i + 1,
+              target_window_id: targetId,
+              target_term_window_id: targetId,
+              duration_ms: roundTo(ms, 2),
+              ...(typeof traceSnap.writeCompleteMs === "number"
+                ? { write_complete_ms: roundTo(traceSnap.writeCompleteMs, 2) }
+                : {}),
+              ...(typeof traceSnap.rafWaitMs === "number"
+                ? { raf_wait_ms: roundTo(traceSnap.rafWaitMs, 2) }
+                : {}),
+              nav: traceSnap.nav,
+              events: traceSnap.events,
+            });
+          }
           recordSwitchOutlier(outliers, "switch_same_session", i + 1, targetId, ms, frames);
         }
+        const sameWriteSummary = summarizeStageTimings(sameWriteComplete);
+        const sameRafSummary = summarizeStageTimings(sameRafWait);
         collectedMetrics.switch_same_session_ms = {
-          ...percentiles(sameSamples),
+          ...summarizeDistribution(sameSamples),
           mask_rate: roundTo(sameMasks / SWITCH_TRIALS, 3),
+          ...(sameWriteSummary ? { write_complete_ms: sameWriteSummary } : {}),
+          ...(sameRafSummary ? { raf_wait_ms: sameRafSummary } : {}),
         };
 
         // 2) Cross-session switch (20 trials)
@@ -917,25 +1244,55 @@ test.describe("Terminal Benchmark Suite", () => {
         await runSidebarSwitchTrial(page, wsTracer, cs1, cs1, "BENCH_CS_1");
 
         const crossSamples: number[] = [];
+        const crossWriteComplete: number[] = [];
+        const crossRafWait: number[] = [];
         let crossMasks = 0;
         for (let i = 0; i < SWITCH_TRIALS; i++) {
           const to2 = i % 2 === 0;
           const targetId = to2 ? cs2 : cs1;
           const targetMarker = to2 ? "BENCH_CS_2" : "BENCH_CS_1";
-          const { ms, masked, frames } = await runSidebarSwitchTrial(
+          const { ms, masked, frames, traceSnap } = await runSidebarSwitchTrial(
             page,
             wsTracer,
             targetId,
             targetId,
             targetMarker,
+            TRACE_SWITCH,
           );
           crossSamples.push(ms);
           if (masked) crossMasks += 1;
+          if (traceSnap) {
+            if (typeof traceSnap.writeCompleteMs === "number") {
+              crossWriteComplete.push(traceSnap.writeCompleteMs);
+            }
+            if (typeof traceSnap.rafWaitMs === "number") {
+              crossRafWait.push(traceSnap.rafWaitMs);
+            }
+            traceTrials.push({
+              workload: "switch_cross_session",
+              trial: i + 1,
+              target_window_id: targetId,
+              target_term_window_id: targetId,
+              duration_ms: roundTo(ms, 2),
+              ...(typeof traceSnap.writeCompleteMs === "number"
+                ? { write_complete_ms: roundTo(traceSnap.writeCompleteMs, 2) }
+                : {}),
+              ...(typeof traceSnap.rafWaitMs === "number"
+                ? { raf_wait_ms: roundTo(traceSnap.rafWaitMs, 2) }
+                : {}),
+              nav: traceSnap.nav,
+              events: traceSnap.events,
+            });
+          }
           recordSwitchOutlier(outliers, "switch_cross_session", i + 1, targetId, ms, frames);
         }
+        const crossWriteSummary = summarizeStageTimings(crossWriteComplete);
+        const crossRafSummary = summarizeStageTimings(crossRafWait);
         collectedMetrics.switch_cross_session_ms = {
-          ...percentiles(crossSamples),
+          ...summarizeDistribution(crossSamples),
           mask_rate: roundTo(crossMasks / SWITCH_TRIALS, 3),
+          ...(crossWriteSummary ? { write_complete_ms: crossWriteSummary } : {}),
+          ...(crossRafSummary ? { raf_wait_ms: crossRafSummary } : {}),
         };
 
         // 3) Isolated / borrowed foreign tile switch (20 trials)
@@ -944,22 +1301,64 @@ test.describe("Terminal Benchmark Suite", () => {
         await runSidebarSwitchTrial(page, wsTracer, hostA, isoA, "BENCH_ISO_A");
 
         const isoSamples: number[] = [];
+        const isoWriteComplete: number[] = [];
+        const isoRafWait: number[] = [];
         for (let i = 0; i < SWITCH_TRIALS; i++) {
           const toB = i % 2 === 0;
+          const targetRowId = toB ? hostB : hostA;
           const targetTermId = toB ? isoB : isoA;
-          const { ms, frames } = await runSidebarSwitchTrial(
+          const { ms, frames, traceSnap } = await runSidebarSwitchTrial(
             page,
             wsTracer,
-            toB ? hostB : hostA,
+            targetRowId,
             targetTermId,
             toB ? "BENCH_ISO_B" : "BENCH_ISO_A",
+            TRACE_SWITCH,
           );
           isoSamples.push(ms);
+          if (traceSnap) {
+            if (typeof traceSnap.writeCompleteMs === "number") {
+              isoWriteComplete.push(traceSnap.writeCompleteMs);
+            }
+            if (typeof traceSnap.rafWaitMs === "number") {
+              isoRafWait.push(traceSnap.rafWaitMs);
+            }
+            traceTrials.push({
+              workload: "switch_isolated",
+              trial: i + 1,
+              target_window_id: targetRowId,
+              target_term_window_id: targetTermId,
+              duration_ms: roundTo(ms, 2),
+              ...(typeof traceSnap.writeCompleteMs === "number"
+                ? { write_complete_ms: roundTo(traceSnap.writeCompleteMs, 2) }
+                : {}),
+              ...(typeof traceSnap.rafWaitMs === "number"
+                ? { raf_wait_ms: roundTo(traceSnap.rafWaitMs, 2) }
+                : {}),
+              nav: traceSnap.nav,
+              events: traceSnap.events,
+            });
+          }
           recordSwitchOutlier(outliers, "switch_isolated", i + 1, targetTermId, ms, frames);
         }
-        collectedMetrics.switch_isolated_ms = percentiles(isoSamples);
+        const isoWriteSummary = summarizeStageTimings(isoWriteComplete);
+        const isoRafSummary = summarizeStageTimings(isoRafWait);
+        collectedMetrics.switch_isolated_ms = {
+          ...summarizeDistribution(isoSamples),
+          ...(isoWriteSummary ? { write_complete_ms: isoWriteSummary } : {}),
+          ...(isoRafSummary ? { raf_wait_ms: isoRafSummary } : {}),
+        };
         if (outliers.length > 0) {
           collectedMetrics.outliers = outliers;
+        }
+        if (TRACE_SWITCH) {
+          collectedMetrics.switch_traces = {
+            clock_alignment: {
+              node_to_browser: nodeToBrowserAlign,
+              browser_to_backend: browserToBackendAlign,
+            },
+            trials: traceTrials,
+          };
         }
       } finally {
         await wsTracer.detach();
@@ -986,6 +1385,7 @@ test.describe("Terminal Benchmark Suite", () => {
       await idleCtx.addInitScript(INSTALL_SEND_STAMP);
       await idleCtx.addInitScript(INSTALL_RECV_STAMP);
       const idlePage = await idleCtx.newPage();
+      const detachIdleObs = await attachTransportObserver(idlePage);
       await seedComposeStrip(idlePage, false);
 
       const idleWinId = (await resolveWindow(idlePage, TMUX_SERVER, idleSess, "cat")).windowId;
@@ -1049,11 +1449,12 @@ test.describe("Terminal Benchmark Suite", () => {
         baseSamples.push(performance.now() - t0);
       }
 
-      const idlePct = percentiles(idleSamples);
+      const idlePct = summarizeDistribution(idleSamples);
       const baseP50 = roundTo(percentile(baseSamples, 50), 2);
       collectedMetrics.echo_idle_ms = idlePct;
       collectedMetrics.echo_baseline_ms = baseP50;
       collectedMetrics.echo_tax_ms = roundTo(idlePct.p50 - baseP50, 2);
+      await detachIdleObs();
 
       // 2) Echo under sibling pane flood on one board (sharing /ws/terminals)
       const siblingScript = path.join(benchTmpDir, "sibling-flood.mjs");
@@ -1078,6 +1479,7 @@ test.describe("Terminal Benchmark Suite", () => {
       });
       await floodCtx.addInitScript(INSTALL_SEND_STAMP);
       const floodPage = await floodCtx.newPage();
+      const detachFloodObs = await attachTransportObserver(floodPage);
       await seedComposeStrip(floodPage, false);
 
       const catWinId = (await resolveWindow(floodPage, TMUX_SERVER, catSess, "echo-cat")).windowId;
@@ -1117,8 +1519,9 @@ test.describe("Terminal Benchmark Suite", () => {
         const timing = await measureEcho(floodPage, catWinId, CHARS[i % 2], ECHO_DEADLINE_MS);
         underFloodSamples.push(timing.full);
       }
-      collectedMetrics.echo_under_flood_ms = percentiles(underFloodSamples);
+      collectedMetrics.echo_under_flood_ms = summarizeDistribution(underFloodSamples);
 
+      await detachFloodObs();
       await floodCtx.close();
       await unpinWindow(idlePage.request, floodBoard, TMUX_SERVER, catWinId).catch(() => {});
       await unpinWindow(idlePage.request, floodBoard, TMUX_SERVER, floodWinId).catch(() => {});

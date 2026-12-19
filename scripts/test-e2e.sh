@@ -195,10 +195,51 @@ E2E_DATA_HOME="$E2E_STATE_HOME/data"
 DEV_PGIDS=()
 _bench_wan_active=0
 
+capture_lo_qdisc_state() {
+  if ! command -v tc >/dev/null 2>&1; then
+    printf 'tc unavailable\n'
+    return 0
+  fi
+  local q f
+  q="$(tc qdisc show dev lo 2>/dev/null || true)"
+  f="$(tc filter show dev lo 2>/dev/null || true)"
+  if [ -n "$f" ]; then
+    printf '%s\n%s\n' "$q" "$f"
+  else
+    printf '%s\n' "$q"
+  fi
+}
+
+write_wan_state_file() {
+  local phase="$1" port="$2" text="$3"
+  [ -n "${BENCH_WAN_STATE_FILE:-}" ] || return 0
+  WAN_STATE_PHASE="$phase" WAN_STATE_PORT="$port" WAN_STATE_TEXT="$text" \
+  WAN_STATE_REQ_ENABLED="${BENCH_WAN_REQUESTED:-${RK_BENCH_WAN:-0}}" \
+  WAN_STATE_REQ_RTT="${BENCH_WAN_REQUESTED_RTT:-${RK_BENCH_WAN_RTT:-0}}" \
+  WAN_STATE_REQ_MBIT="${BENCH_WAN_REQUESTED_MBIT:-${RK_BENCH_WAN_MBIT:-0}}" \
+  node -e '
+    const fs = require("node:fs");
+    const path = process.argv[1];
+    let doc = {};
+    try { doc = JSON.parse(fs.readFileSync(path, "utf8")); } catch {}
+    doc.port = Number(process.env.WAN_STATE_PORT || 0);
+    doc.requested = {
+      enabled: process.env.WAN_STATE_REQ_ENABLED === "1",
+      rtt_ms: Number(process.env.WAN_STATE_REQ_RTT || 0),
+      mbit: Number(process.env.WAN_STATE_REQ_MBIT || 0),
+    };
+    doc[process.env.WAN_STATE_PHASE] = process.env.WAN_STATE_TEXT || "";
+    fs.writeFileSync(path, JSON.stringify(doc, null, 2) + "\n");
+  ' "$BENCH_WAN_STATE_FILE"
+}
+
 cleanup() {
   if [ "${_bench_wan_active:-0}" = "1" ]; then
     "$SCRIPT_DIR/gui-perf-link.sh" off >/dev/null 2>&1 || true
     _bench_wan_active=0
+    if [ -n "${BENCH_WAN_STATE_FILE:-}" ] && [ -n "${BENCH_BACKEND_PORT:-}" ]; then
+      write_wan_state_file "after" "$BENCH_BACKEND_PORT" "$(capture_lo_qdisc_state)" || true
+    fi
   fi
   # Kill ONLY the dev server's own process group — never `kill 0`.
   #
@@ -457,12 +498,12 @@ if [ -n "${RK_E2E_APP_ROOT:-}" ]; then
     (cd "$RK_E2E_APP_ROOT/app/backend" && go build -o "$E2E_STATE_HOME/rk" ./cmd/xk)
     (cd "$RK_E2E_APP_ROOT/app/frontend" && VITE_RK_TEST_TERMINALS=1 pnpm exec vite build --outDir "$E2E_STATE_HOME/dist")
     _p="${RIG_PORT[0]}"; _f="${RIG_FAMILY[0]}"; _s="${RIG_STATE[0]}"
-    spawn_group "cd \"$RK_E2E_APP_ROOT/app/backend\" && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[0]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
+    spawn_group "cd \"$RK_E2E_APP_ROOT/app/backend\" && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[0]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} RK_TERMINAL_ENC=${RK_TERMINAL_ENC:-zstd} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
     spawn_group "cd \"$RK_E2E_APP_ROOT/app/frontend\" && RK_PORT=$_p RK_HOST=127.0.0.1 exec pnpm exec vite preview --outDir \"$E2E_STATE_HOME/dist\" --port $_p --strictPort"
   else
     # RK_E2E_APP_ROOT (the demo lane's --before pass) serves another checkout's
     # code: `just dev` must resolve THAT tree's justfile and entrypoint.
-    spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
+    spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} RK_TERMINAL_ENC=${RK_TERMINAL_ENC:-zstd} XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
   fi
 else
   # Build the backend binary once into the run's state home and run it directly
@@ -483,7 +524,7 @@ else
   fi
   for (( i=0; i<E2E_WORKERS; i++ )); do
     _p="${RIG_PORT[$i]}"; _f="${RIG_FAMILY[$i]}"; _s="${RIG_STATE[$i]}"
-    spawn_group "cd $REPO_ROOT/app/backend && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
+    spawn_group "cd $REPO_ROOT/app/backend && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} RK_TERMINAL_ENC=${RK_TERMINAL_ENC:-zstd} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
     if [ "${RK_E2E_LANE:-web}" = "bench" ]; then
       spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 exec pnpm exec vite preview --outDir \"$E2E_STATE_HOME/dist\" --port $_p --strictPort"
     else
@@ -556,11 +597,26 @@ E2E_RIGS+="]"
 # E2E_TMUX_FAMILY stays the worktree-level anchor so global teardown sweeps
 # every rig's sub-family; the other vars describe rig 0.
 run_playwright() {
+  if [ -n "${BENCH_WAN_STATE_FILE:-}" ]; then
+    write_wan_state_file "before" "$BENCH_BACKEND_PORT" "$(capture_lo_qdisc_state)"
+  fi
   if [ "${RK_BENCH_WAN:-0}" = "1" ]; then
     "$SCRIPT_DIR/gui-perf-link.sh" on "$BENCH_BACKEND_PORT" "${RK_BENCH_WAN_RTT:-100}" "${RK_BENCH_WAN_MBIT:-20}" >&2
     _bench_wan_active=1
   fi
-  cd "$PLAYWRIGHT_DIR" && RK_PORT=$E2E_PORT E2E_PORT=$E2E_PORT E2E_TMUX_SERVER="$E2E_TMUX_SERVER" E2E_TMUX_FAMILY="$E2E_TMUX_FAMILY" RK_CODE_SERVER_PORT="$RK_CODE_SERVER_PORT" XDG_STATE_HOME="${RIG_STATE[0]}" RK_CONFIG_DIR="$RK_CONFIG_DIR" E2E_RIGS="$E2E_RIGS" RK_E2E_WORKERS="$E2E_WORKERS" BENCH_BACKEND_PORT="$BENCH_BACKEND_PORT" BENCH_BACKEND_PID_FILE="$BENCH_BACKEND_PID_FILE" without_lock_fd pnpm exec playwright test ${PLAYWRIGHT_CONFIG_ARGS[@]+"${PLAYWRIGHT_CONFIG_ARGS[@]}"} "$@"
+  if [ -n "${BENCH_WAN_STATE_FILE:-}" ]; then
+    write_wan_state_file "active" "$BENCH_BACKEND_PORT" "$(capture_lo_qdisc_state)"
+  fi
+  local pw_rc=0
+  ( cd "$PLAYWRIGHT_DIR" && RK_PORT=$E2E_PORT E2E_PORT=$E2E_PORT E2E_TMUX_SERVER="$E2E_TMUX_SERVER" E2E_TMUX_FAMILY="$E2E_TMUX_FAMILY" RK_CODE_SERVER_PORT="$RK_CODE_SERVER_PORT" XDG_STATE_HOME="${RIG_STATE[0]}" RK_CONFIG_DIR="$RK_CONFIG_DIR" E2E_RIGS="$E2E_RIGS" RK_E2E_WORKERS="$E2E_WORKERS" BENCH_BACKEND_PORT="$BENCH_BACKEND_PORT" BENCH_BACKEND_PID_FILE="$BENCH_BACKEND_PID_FILE" without_lock_fd pnpm exec playwright test ${PLAYWRIGHT_CONFIG_ARGS[@]+"${PLAYWRIGHT_CONFIG_ARGS[@]}"} "$@" ) || pw_rc=$?
+  if [ "${_bench_wan_active:-0}" = "1" ]; then
+    "$SCRIPT_DIR/gui-perf-link.sh" off >&2 || true
+    _bench_wan_active=0
+  fi
+  if [ -n "${BENCH_WAN_STATE_FILE:-}" ]; then
+    write_wan_state_file "after" "$BENCH_BACKEND_PORT" "$(capture_lo_qdisc_state)"
+  fi
+  return "$pw_rc"
 }
 
 # Concurrency throttle (load, not correctness — the derived identity already

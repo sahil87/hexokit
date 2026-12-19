@@ -282,6 +282,7 @@ import { SessionTiles } from "@/components/session-tiles/session-tiles";
 import { TmuxCommandsDialog } from "@/components/tmux-commands-dialog";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { relayMux } from "@/lib/relay-mux";
+import { beginSwitchTraceNav, isSwitchTraceEnabled, recordSwitchTraceStage } from "@/lib/switch-trace";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
@@ -3420,6 +3421,17 @@ function AppShell() {
   const applyOverlayTransition = useCallback(
     (prev: SwitchOverlay, next: OverlayTransition) => {
       if (prev.seq !== overlaySeqRef.current || next.overlay === prev) return;
+      if (isSwitchTraceEnabled()) {
+        recordSwitchTraceStage({
+          stage: "selected_window_update",
+          navId: prev.seq,
+          targetWindowId: prev.windowId,
+          windowId: prev.windowId,
+          role: "host",
+          activeWindowId: activeWindowRef.current?.windowId,
+          overlayReason: next.ended ?? `post_${next.overlay?.post ?? "snapshot"}`,
+        });
+      }
       commitOverlay(next.overlay);
       if (next.ended === null) return;
       if (deadlineTimerRef.current !== null) {
@@ -3460,6 +3472,15 @@ function AppShell() {
     ) => {
       clearSwitchTimers();
       const seq = opts.seq ?? ++overlaySeqRef.current;
+      if (isSwitchTraceEnabled()) {
+        recordSwitchTraceStage({
+          stage: "select_post_start",
+          navId: seq,
+          targetWindowId: target.windowId,
+          windowId: target.windowId,
+          role: "host",
+        });
+      }
       const grace = opts.graceMask ? armGraceMask(undefined, opts.estimatedEligibility ?? false) : undefined;
       const feedback = opts.gate ?? grace;
       if (!feedback) abandonSwitchFeedback();
@@ -3495,6 +3516,17 @@ function AppShell() {
       const settle = (outcome: SwitchPostOutcome) => {
         const cur = overlayRef.current;
         if (seq !== overlaySeqRef.current || !cur || cur.seq !== seq) return;
+        if (isSwitchTraceEnabled()) {
+          recordSwitchTraceStage({
+            stage: "select_post_settled",
+            navId: seq,
+            targetWindowId: target.windowId,
+            windowId: target.windowId,
+            role: "host",
+            ok: outcome.kind === "resolved",
+            activeWindowId: outcome.kind === "resolved" ? outcome.resp.activeWindow : undefined,
+          });
+        }
         const next = onPostSettled(cur, seq, outcome, snapshotTokenRef.current);
         if (next.overlay?.post === "ok" || next.overlay?.post === "verified") paint.openForReceipt?.();
         applyOverlayTransition(cur, next);
@@ -3518,6 +3550,26 @@ function AppShell() {
       onSnapshot(cur, { server, activeWindowId: activeWindow?.windowId, token: rawSessions }),
     );
   }, [rawSessions, activeWindow, switchOverlay, server, applyOverlayTransition]);
+
+  useEffect(() => {
+    if (!isSwitchTraceEnabled() || !windowParam) return;
+    recordSwitchTraceStage({
+      stage: "route_update",
+      windowId: windowParam,
+      role: "host",
+    });
+  }, [server, windowParam]);
+
+  useEffect(() => {
+    if (!isSwitchTraceEnabled() || overlayRef.current || !activeWindow?.windowId) return;
+    recordSwitchTraceStage({
+      stage: "selected_window_update",
+      windowId: activeWindow.windowId,
+      role: "host",
+      activeWindowId: activeWindow.windowId,
+      overlayReason: "sse_active",
+    });
+  }, [server, activeWindow?.windowId]);
 
   // End the overlay and abandon its paint feedback (route leave, `$server`
   // change, unmount). `abandonSwitchFeedback` (not a bare mask teardown) also
@@ -3772,6 +3824,14 @@ function AppShell() {
       const startedAt = Date.now();
       const previousWindowId = windowParamRef.current;
       const seq = ++overlaySeqRef.current;
+      if (isSwitchTraceEnabled()) {
+        beginSwitchTraceNav({
+          navId: seq,
+          server,
+          fromWindowId: previousWindowId ?? "",
+          targetWindowId: windowId,
+        });
+      }
       const { order, estimateTtySwitch, currentWindowId } = switchTransitionRef.current;
       const gated = estimateTtySwitch(windowId);
       const runSwitch = (gate?: ReturnType<typeof beginWindowSwitchGate>) => {

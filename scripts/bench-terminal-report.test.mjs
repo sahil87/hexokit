@@ -11,6 +11,7 @@ import {
   formatDelta,
   parseGoBench,
   renderMarkdownReport,
+  validateComparison,
 } from "./bench-terminal-report.mjs";
 
 const REPORT_SCRIPT = fileURLToPath(
@@ -364,6 +365,282 @@ test("CLI saves Schema v1 JSON and compares two files cleanly", () => {
     );
     assert.match(compareMd, /\| Metric \| Before \| After \| Delta \|/);
     assert.match(compareMd, /\| Echo idle p50 \(ms\) \| 10\.0 \| 10\.0 \| 0\.0 \(0\.0%\) \|/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("buildSchemaV1 records extended metadata, detects relay/encoding fallbacks, and verifies WAN shaping", () => {
+  const fullSha = "b18944e29e1070f8a87826c684bd2134825839b5";
+  const tmuxSha = "5f4b3f91e9c7343f0ae13ef4fe061381e3ad032d7fccbcd8142bcee6c542e489";
+
+  // 1) Clean mux + zstd + verified Linux hex tc WAN shaping
+  const cleanWan = buildSchemaV1({
+    browser: {
+      transport: {
+        observed_relay: "mux",
+        observed_encoding: "zstd",
+        terminals_sockets: 1,
+        opened_mux_true: 2,
+        opened_mux_false: 0,
+        hello_zstd_sockets: 1,
+      },
+      switch_cross_session_ms: {
+        p50: 14.2,
+        p95: 19.8,
+        p99: 22.1,
+        mask_rate: 0,
+        n: 20,
+        min: 9.4,
+        max: 22.1,
+        gt_500ms: 0,
+        gt_1000ms: 0,
+        trials_ms: Array.from({ length: 20 }, (_, i) => 10 + i * 0.5),
+        write_complete_ms: {
+          p50: 8.1,
+          p95: 12.3,
+          p99: 14.0,
+          n: 20,
+          min: 5.2,
+          max: 14.0,
+          trials_ms: Array.from({ length: 20 }, () => 8.1),
+        },
+        raf_wait_ms: {
+          p50: 6.1,
+          p95: 11.4,
+          p99: 13.8,
+          n: 20,
+          min: 0.4,
+          max: 13.8,
+          trials_ms: Array.from({ length: 20 }, () => 6.1),
+        },
+      },
+    },
+    meta: {
+      git_sha: fullSha,
+      git_dirty: false,
+      tmux_bin: "/tmp/hk-tmux/tmux",
+      tmux_sha256: tmuxSha,
+      tmux_revision: "b2eb1b7504f97863175de261dd8ead21b8380305",
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["option-notify", "stream-mux", "stream-mux-paced"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      wan: { enabled: true, rtt_ms: 100, mbit: 20 },
+    },
+    wanState: {
+      port: 21102,
+      requested: { enabled: true, rtt_ms: 100, mbit: 20 },
+      before: "qdisc noqueue 0: root refcnt 2",
+      active: [
+        "qdisc prio 1: root refcnt 2 bands 3 priomap 0 0 0",
+        "qdisc netem 30: parent 1:3 limit 1000 delay 50ms rate 20Mbit",
+        "filter parent 1: protocol ip pref 1 u32 fh 800::800 order 2048 key ht 800 bkt 0 flowid 1:3 match 0000526e/0000ffff at 20",
+        "filter parent 1: protocol ip pref 1 u32 fh 800::801 order 2049 key ht 800 bkt 0 flowid 1:3 match 526e0000/ffff0000 at 20",
+      ].join("\n"),
+      after: "qdisc noqueue 0: root refcnt 2",
+    },
+  });
+
+  assert.equal(cleanWan.git_sha, fullSha);
+  assert.equal(cleanWan.git_dirty, false);
+  assert.equal(cleanWan.tmux_sha256, tmuxSha);
+  assert.deepEqual(cleanWan.relay, { requested: "mux", observed: "mux", fallback: false });
+  assert.deepEqual(cleanWan.encoding, { requested: "zstd", observed: "zstd", fallback: false });
+  assert.equal(cleanWan.wan.enabled, true);
+  assert.equal(cleanWan.wan.observed.verified, true);
+  assert.equal(cleanWan.wan.observed.port, 21102);
+  assert.equal(cleanWan.metrics.switch_cross_session_ms.n, 20);
+  assert.equal(cleanWan.metrics.switch_cross_session_ms.trials_ms.length, 20);
+
+  const md = renderMarkdownReport(cleanWan);
+  assert.match(md, /Switch cross-session write-complete p50 \(ms\) \| 8\.1/);
+  assert.match(md, /Switch cross-session rAF-wait p50 \(ms\) \| 6\.1/);
+  assert.doesNotMatch(md, /Comparison Validity/);
+
+  // 2) Missing zstd hello negotiation + unexpected legacy relay + unverified WAN
+  const fallbackDoc = buildSchemaV1({
+    browser: {
+      transport: {
+        observed_relay: "legacy",
+        observed_encoding: "none",
+      },
+      switch_cross_session_ms: { p50: 40, p95: 60, p99: 80, mask_rate: 0 },
+    },
+    meta: {
+      git_sha: fullSha,
+      git_dirty: false,
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux"],
+      relay_mode: "auto",
+      enc_mode: "zstd",
+      wan: { enabled: true, rtt_ms: 100, mbit: 20 },
+    },
+    wanState: {
+      port: 21102,
+      requested: { enabled: true, rtt_ms: 100, mbit: 20 },
+      before: "qdisc noqueue 0: root",
+      active: "qdisc noqueue 0: root",
+      after: "qdisc noqueue 0: root",
+    },
+  });
+
+  assert.equal(fallbackDoc.relay.fallback, true);
+  assert.match(fallbackDoc.relay.fallback_reason, /stream-mux/);
+  assert.equal(fallbackDoc.encoding.fallback, true);
+  assert.match(fallbackDoc.encoding.fallback_reason, /missing zstd hello negotiation/);
+  assert.equal(fallbackDoc.wan.enabled, false);
+  assert.equal(fallbackDoc.wan.observed.verified, false);
+
+  // 3) Degraded --wan regression: meta.wan.requested.enabled=true with wanState.requested.enabled=false
+  const degradedWan = buildSchemaV1({
+    browser: {
+      switch_cross_session_ms: { p50: 45, p95: 65, p99: 85, mask_rate: 0, n: 20 },
+    },
+    meta: {
+      git_sha: fullSha,
+      git_dirty: false,
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      wan: {
+        enabled: false,
+        rtt_ms: 0,
+        mbit: 0,
+        requested: { enabled: true, rtt_ms: 100, mbit: 20 },
+        note: "degraded: passwordless sudo/tc unavailable",
+      },
+    },
+    wanState: {
+      port: 21102,
+      requested: { enabled: false, rtt_ms: 0, mbit: 0 },
+      before: "qdisc noqueue 0: root",
+      active: "qdisc noqueue 0: root",
+      after: "qdisc noqueue 0: root",
+    },
+  });
+
+  assert.deepEqual(degradedWan.wan.requested, { enabled: true, rtt_ms: 100, mbit: 20 });
+  assert.equal(degradedWan.wan.enabled, false);
+  assert.equal(degradedWan.wan.observed.verified, false);
+  assert.equal(degradedWan.wan.note, "degraded: passwordless sudo/tc unavailable");
+  const degradedFindings = validateComparison(null, degradedWan);
+  assert.ok(
+    degradedFindings.some((f) => f.code === "wan_mismatch"),
+    "expected validateComparison to flag wan_mismatch on degraded --wan run",
+  );
+});
+
+test("renderMarkdownReport remains backward-compatible with legacy Schema v1 reference snapshots", () => {
+  const legacyBefore = {
+    schema: 1,
+    timestamp: "2026-12-19T08:34:30Z",
+    label: "wan-legacy",
+    git_sha: "8b14f3cbb",
+    tmux_version: "tmux 3.8a-hk7",
+    tmux_features: ["option-notify", "no-target", "no-pty", "stream-mux", "stream-mux-paced"],
+    relay_mode: "legacy",
+    host: { os: "linux", arch: "x64", cpus: 8 },
+    wan: { enabled: true, rtt_ms: 100, mbit: 20 },
+    metrics: {
+      switch_cross_session_ms: { p50: 150.2, p95: 170.0, p99: 185.0, mask_rate: 0 },
+      echo_idle_ms: { p50: 113.6, p95: 136.59, p99: 206.51 },
+    },
+  };
+  const legacyAfter = {
+    ...legacyBefore,
+    label: "wan-mux",
+    relay_mode: "mux",
+    metrics: {
+      switch_cross_session_ms: { p50: 147.25, p95: 153.11, p99: 159.42, mask_rate: 0 },
+      echo_idle_ms: { p50: 110.0, p95: 130.0, p99: 190.0 },
+    },
+  };
+
+  const md = renderMarkdownReport(legacyAfter, legacyBefore);
+  assert.match(md, /\| Switch cross-session p50 \(ms\) \| 150\.2 \| 147\.3 \| -2\.9 \(-2\.0%\) \|/);
+  assert.doesNotMatch(md, /write-complete/);
+  assert.doesNotMatch(md, /rAF-wait/);
+  assert.doesNotMatch(md, /Comparison Validity/);
+});
+
+test("validateComparison detects every invalid comparison condition and CLI --strict exits non-zero", () => {
+  const base = buildSchemaV1({
+    browser: {
+      switch_cross_session_ms: { p50: 10, p95: 15, p99: 20, mask_rate: 0, n: 20 },
+    },
+    meta: {
+      git_sha: "b18944e29e1070f8a87826c684bd2134825839b5",
+      git_dirty: false,
+      tmux_sha256: "aaaa",
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      observed_relay: "mux",
+      observed_encoding: "zstd",
+      host: { os: "linux", arch: "x64", cpus: 8 },
+      wan: { enabled: false, rtt_ms: 0, mbit: 0 },
+    },
+  });
+
+  const broken = buildSchemaV1({
+    browser: {
+      echo_idle_ms: { p50: 5, p95: 8, p99: 9, n: 0 },
+    },
+    meta: {
+      git_sha: "unknown",
+      git_dirty: true,
+      tmux_sha256: "bbbb",
+      tmux_version: "tmux 3.8a-hk5",
+      tmux_features: ["option-notify"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      observed_relay: "legacy",
+      observed_encoding: "none",
+      host: { os: "linux", arch: "arm64", cpus: 4 },
+      wan: { enabled: true, rtt_ms: 100, mbit: 20 },
+    },
+  });
+
+  const findings = validateComparison(base, broken);
+  const codes = new Set(findings.map((f) => f.code));
+  for (const expected of [
+    "dirty_tree",
+    "unknown_sha",
+    "wan_mismatch",
+    "relay_fallback",
+    "encoding_fallback",
+    "tmux_mismatch",
+    "host_mismatch",
+    "missing_samples",
+  ]) {
+    assert.ok(codes.has(expected), `expected finding code ${expected}, got ${[...codes].join(",")}`);
+  }
+
+  const md = renderMarkdownReport(broken, base);
+  assert.match(md, /#### Comparison Validity/);
+  assert.match(md, /`dirty_tree`/);
+  assert.match(md, /`encoding_fallback`/);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rk-bench-strict-"));
+  try {
+    const baseFile = path.join(tmpDir, "base.json");
+    const brokenFile = path.join(tmpDir, "broken.json");
+    fs.writeFileSync(baseFile, JSON.stringify(base));
+    fs.writeFileSync(brokenFile, JSON.stringify(broken));
+    let exitedNonZero = false;
+    try {
+      execFileSync(
+        process.execPath,
+        [REPORT_SCRIPT, "--compare", baseFile, "--after", brokenFile, "--strict"],
+        { encoding: "utf8", stdio: "pipe", timeout: 10_000 },
+      );
+    } catch (err) {
+      exitedNonZero = err.status !== 0;
+    }
+    assert.equal(exitedNonZero, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

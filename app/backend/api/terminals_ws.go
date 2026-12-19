@@ -164,14 +164,74 @@ type openOp struct {
 // ride the open op (an open is rebuilt from this decode field-by-field, so a
 // field added to openOp must be added here too or it is silently dropped).
 type controlIn struct {
-	Op       string `json:"op"`
-	ID       uint32 `json:"id"`
-	Server   string `json:"server"`
-	WindowID string `json:"windowId"`
-	Cols     uint16 `json:"cols"`
-	Rows     uint16 `json:"rows"`
-	Isolate  bool   `json:"isolate,omitempty"`
-	NoSelect bool   `json:"noSelect,omitempty"`
+	Op           string  `json:"op"`
+	ID           uint32  `json:"id"`
+	Server       string  `json:"server"`
+	WindowID     string  `json:"windowId"`
+	Cols         uint16  `json:"cols"`
+	Rows         uint16  `json:"rows"`
+	Isolate      bool    `json:"isolate,omitempty"`
+	NoSelect     bool    `json:"noSelect,omitempty"`
+	Seq          uint64  `json:"seq,omitempty"`
+	ClientMonoMs float64 `json:"clientMonoMs,omitempty"`
+}
+
+// traceProcessStart anchors Go's monotonic clock for opt-in switch tracing.
+var traceProcessStart = time.Now()
+
+func traceMonoMs() float64 {
+	return float64(time.Since(traceProcessStart).Nanoseconds()) / 1e6
+}
+
+// ServerTraceStage names a backend stream lifecycle stage for opt-in switch tracing.
+type ServerTraceStage string
+
+const (
+	TraceStageOpenStart   ServerTraceStage = "open_start"
+	TraceStageOpenDone    ServerTraceStage = "open_done"
+	TraceStageSwitchStart ServerTraceStage = "switch_start"
+	TraceStageSwitchDone  ServerTraceStage = "switch_done"
+	TraceStageFirstData   ServerTraceStage = "first_data"
+	TraceStageClose       ServerTraceStage = "close"
+)
+
+// ParseServerTraceStage parses a server trace stage token.
+func ParseServerTraceStage(raw string) (ServerTraceStage, bool) {
+	switch ServerTraceStage(strings.TrimSpace(raw)) {
+	case TraceStageOpenStart:
+		return TraceStageOpenStart, true
+	case TraceStageOpenDone:
+		return TraceStageOpenDone, true
+	case TraceStageSwitchStart:
+		return TraceStageSwitchStart, true
+	case TraceStageSwitchDone:
+		return TraceStageSwitchDone, true
+	case TraceStageFirstData:
+		return TraceStageFirstData, true
+	case TraceStageClose:
+		return TraceStageClose, true
+	default:
+		return "", false
+	}
+}
+
+type traceSyncAckFrame struct {
+	Op           string  `json:"op"` // "trace_sync_ack"
+	Seq          uint64  `json:"seq"`
+	ClientMonoMs float64 `json:"clientMonoMs"`
+	ServerMonoMs float64 `json:"serverMonoMs"`
+}
+
+type traceEventFrame struct {
+	Op           string           `json:"op"` // "trace"
+	Stage        ServerTraceStage `json:"stage"`
+	ID           uint32           `json:"id"`
+	WindowID     string           `json:"windowId,omitempty"`
+	Isolate      bool             `json:"isolate,omitempty"`
+	Mux          bool             `json:"mux,omitempty"`
+	Bytes        int              `json:"bytes,omitempty"`
+	Code         int              `json:"code,omitempty"`
+	ServerMonoMs float64          `json:"serverMonoMs"`
 }
 
 // TerminalMuxMode selects the terminal WebSocket relay transport.
@@ -287,6 +347,26 @@ type stream struct {
 	// Server's attach registry. Set at publish alongside cmd/muxHandle; nil on a
 	// placeholder, the control pseudo-stream, or a failed attach.
 	unregister func()
+
+	traceMu         sync.Mutex
+	traceWindowID   string
+	traceIsolate    bool
+	traceIsSwitch   bool
+	firstDataTraced atomic.Bool
+}
+
+func (st *stream) setTraceTarget(windowID string, isolate, isSwitch bool) {
+	st.traceMu.Lock()
+	st.traceWindowID = windowID
+	st.traceIsolate = isolate
+	st.traceIsSwitch = isSwitch
+	st.traceMu.Unlock()
+}
+
+func (st *stream) getTraceTarget() (string, bool, bool) {
+	st.traceMu.Lock()
+	defer st.traceMu.Unlock()
+	return st.traceWindowID, st.traceIsolate, st.traceIsSwitch
 }
 
 // attachRegistry maps the pid of each relay-forked attach process (and the
@@ -424,6 +504,7 @@ type terminalsConn struct {
 	device      string
 	connectedAt time.Time
 	forceLegacy bool
+	traceSwitch bool
 	// lastInbound is the unix-second time of the last inbound frame, stored
 	// where the liveness deadline is re-armed; the attach registry reads it
 	// through a closure so viewer idle is never a copied stale value.
@@ -477,6 +558,7 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	forceLegacy := r.URL.Query().Get("relay") == string(TerminalMuxLegacy)
+	traceSwitch := r.URL.Query().Get("trace") == "switch"
 
 	var zstdEnc *terminalsZstdEncoder
 	if negotiateTerminalEnc(r.URL.Query().Get("enc"), terminalEncModeFromEnv()) == TerminalEncZstd {
@@ -511,6 +593,7 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 		device:      deviceClass(r.UserAgent()),
 		connectedAt: time.Now(),
 		forceLegacy: forceLegacy,
+		traceSwitch: traceSwitch,
 	}
 	tc.writeFrame = func(f outFrame) error {
 		conn.SetWriteDeadline(time.Now().Add(terminalsWriteWait))
@@ -602,6 +685,17 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 			if b, e := json.Marshal(pongFrame{Op: "pong"}); e == nil {
 				tc.enqueueControl(b)
 			}
+		case "trace_sync":
+			if tc.traceSwitch {
+				if b, e := json.Marshal(traceSyncAckFrame{
+					Op:           "trace_sync_ack",
+					Seq:          ctl.Seq,
+					ClientMonoMs: ctl.ClientMonoMs,
+					ServerMonoMs: traceMonoMs(),
+				}); e == nil {
+					tc.enqueueControl(b)
+				}
+			}
 		default:
 			// Unknown op — ignore (forward-compat; the socket stays live).
 		}
@@ -689,8 +783,15 @@ func (tc *terminalsConn) startStream(op openOp) {
 		queue:  make(chan outFrame, streamQueueDepth),
 		closed: make(chan struct{}),
 	}
+	if tc.traceSwitch {
+		st.setTraceTarget(op.WindowID, op.Isolate, false)
+	}
 	tc.streams[op.ID] = st
 	tc.mu.Unlock()
+
+	if tc.traceSwitch {
+		tc.emitTrace(TraceStageOpenStart, op.ID, op.WindowID, op.Isolate, false, 0, 0)
+	}
 
 	go tc.attachStream(op, st)
 }
@@ -718,6 +819,9 @@ func (tc *terminalsConn) switchStream(op openOp) {
 	if old != nil && old.muxHandle != nil && old.server == targetServer {
 		seq := old.switchSeq.Add(1)
 		tc.mu.Unlock()
+		if tc.traceSwitch {
+			tc.emitTrace(TraceStageSwitchStart, op.ID, op.WindowID, op.Isolate, true, 0, 0)
+		}
 		go func() {
 			isolate := op.Isolate
 			if !isolate && tc.s.tmux != nil {
@@ -750,6 +854,9 @@ func (tc *terminalsConn) switchStream(op openOp) {
 				return
 			default:
 			}
+			if tc.traceSwitch {
+				old.setTraceTarget(op.WindowID, isolate, true)
+			}
 			if err := old.muxHandle.SwitchAsync(tmuxmux.SwitchReq{
 				WindowID: op.WindowID,
 				Cols:     op.Cols,
@@ -768,8 +875,15 @@ func (tc *terminalsConn) switchStream(op openOp) {
 		queue:  make(chan outFrame, streamQueueDepth),
 		closed: make(chan struct{}),
 	}
+	if tc.traceSwitch {
+		newSt.setTraceTarget(op.WindowID, op.Isolate, true)
+	}
 	tc.streams[op.ID] = newSt
 	tc.mu.Unlock()
+
+	if tc.traceSwitch {
+		tc.emitTrace(TraceStageSwitchStart, op.ID, op.WindowID, op.Isolate, false, 0, 0)
+	}
 
 	go func() {
 		if old != nil {
@@ -1093,6 +1207,14 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 	case <-tc.done:
 		return
 	}
+	if tc.traceSwitch {
+		wid, traceIso, isSw := st.getTraceTarget()
+		stage := TraceStageOpenDone
+		if isSw {
+			stage = TraceStageSwitchDone
+		}
+		tc.emitTrace(stage, op.ID, wid, traceIso || iso, false, 0, 0)
+	}
 
 	// Per-stream PTY reader = the send-queue producer. A full queue blocks this
 	// goroutine on the channel send (backpressure — the PTY reader pauses,
@@ -1178,6 +1300,14 @@ func (tc *terminalsConn) attachMuxStream(op openOp, st *stream, server string, f
 	case <-tc.done:
 		return
 	}
+	if tc.traceSwitch {
+		wid, _, isSw := st.getTraceTarget()
+		stage := TraceStageOpenDone
+		if isSw {
+			stage = TraceStageSwitchDone
+		}
+		tc.emitTrace(stage, op.ID, wid, isolate, true, 0, 0)
+	}
 
 	go tc.pumpMux(st)
 }
@@ -1199,6 +1329,18 @@ func (tc *terminalsConn) pumpMux(st *stream) {
 				case <-tc.done:
 					return
 				}
+				if tc.traceSwitch {
+					st.firstDataTraced.Store(false)
+					wid, traceIso, isSw := st.getTraceTarget()
+					if ev.Opened.WindowID != "" {
+						wid = ev.Opened.WindowID
+					}
+					stage := TraceStageOpenDone
+					if isSw {
+						stage = TraceStageSwitchDone
+					}
+					tc.emitTrace(stage, st.id, wid, traceIso, true, 0, 0)
+				}
 				continue
 			}
 			if ev.Closed != nil {
@@ -1214,6 +1356,10 @@ func (tc *terminalsConn) pumpMux(st *stream) {
 				return
 			}
 			if len(ev.Data) > 0 {
+				if tc.traceSwitch && !st.firstDataTraced.Swap(true) {
+					wid, traceIso, _ := st.getTraceTarget()
+					tc.emitTrace(TraceStageFirstData, st.id, wid, traceIso, true, len(ev.Data), 0)
+				}
 				frame := make([]byte, 4+len(ev.Data))
 				binary.BigEndian.PutUint32(frame[:4], st.id)
 				copy(frame[4:], ev.Data)
@@ -1314,6 +1460,10 @@ func (tc *terminalsConn) pumpPTY(st *stream) {
 		if len(payload) == 0 {
 			// The chunk was entirely query/held bytes — nothing browser-bound.
 			continue
+		}
+		if tc.traceSwitch && !st.firstDataTraced.Swap(true) {
+			wid, traceIso, _ := st.getTraceTarget()
+			tc.emitTrace(TraceStageFirstData, st.id, wid, traceIso, false, len(payload), 0)
 		}
 		// Prefix a fresh copy with the u32 BE stream id (buf is reused, and the
 		// filter's output may alias it).
@@ -1492,12 +1642,18 @@ func (tc *terminalsConn) resizeStream(id uint32, cols, rows uint16) {
 func (tc *terminalsConn) closeStream(id uint32, code int, reason string) {
 	tc.mu.Lock()
 	st := tc.streams[id]
+	var isMux bool
 	if st != nil {
+		isMux = st.muxHandle != nil
 		delete(tc.streams, id)
 	}
 	tc.mu.Unlock()
 	if st == nil {
 		return
+	}
+	if tc.traceSwitch {
+		wid, traceIso, _ := st.getTraceTarget()
+		tc.emitTrace(TraceStageClose, id, wid, traceIso, isMux, 0, code)
 	}
 	st.teardown()
 	tc.emitClosed(id, code, reason)
@@ -1512,6 +1668,7 @@ func (tc *terminalsConn) closeStreamIf(st *stream, code int, reason string) {
 	}
 	tc.mu.Lock()
 	cur := tc.streams[st.id]
+	isMux := st.muxHandle != nil
 	if cur == st {
 		delete(tc.streams, st.id)
 	}
@@ -1519,6 +1676,10 @@ func (tc *terminalsConn) closeStreamIf(st *stream, code int, reason string) {
 	if cur != st {
 		st.teardown()
 		return
+	}
+	if tc.traceSwitch {
+		wid, traceIso, _ := st.getTraceTarget()
+		tc.emitTrace(TraceStageClose, st.id, wid, traceIso, isMux, 0, code)
 	}
 	st.teardown()
 	tc.emitClosed(st.id, code, reason)
@@ -1566,6 +1727,26 @@ func mustMarshalOpened(id uint32, mux bool) []byte {
 func (tc *terminalsConn) emitClosed(id uint32, code int, reason string) {
 	b, _ := json.Marshal(closedFrame{Op: "closed", ID: id, Code: code, Reason: reason})
 	tc.enqueueControl(b)
+}
+
+func (tc *terminalsConn) emitTrace(stage ServerTraceStage, id uint32, windowID string, isolate, mux bool, bytes, code int) {
+	if tc == nil || !tc.traceSwitch {
+		return
+	}
+	b, err := json.Marshal(traceEventFrame{
+		Op:           "trace",
+		Stage:        stage,
+		ID:           id,
+		WindowID:     windowID,
+		Isolate:      isolate,
+		Mux:          mux,
+		Bytes:        bytes,
+		Code:         code,
+		ServerMonoMs: traceMonoMs(),
+	})
+	if err == nil {
+		tc.enqueueControl(b)
+	}
 }
 
 // controlStreamID is a reserved pseudo-stream carrying only control frames. It

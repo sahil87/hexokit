@@ -2118,3 +2118,319 @@ func TestTerminalsWS_MuxConcurrentIsolatedOpenRapidSwitchAndResizeDedup(t *testi
 		t.Fatalf("switchWindows = %v, want [@22] (superseded @21 must not arrive out of order)", switchWindows)
 	}
 }
+
+func TestParseServerTraceStage(t *testing.T) {
+	for _, s := range []ServerTraceStage{
+		TraceStageOpenStart,
+		TraceStageOpenDone,
+		TraceStageSwitchStart,
+		TraceStageSwitchDone,
+		TraceStageFirstData,
+		TraceStageClose,
+	} {
+		got, ok := ParseServerTraceStage(string(s))
+		if !ok || got != s {
+			t.Fatalf("ParseServerTraceStage(%q) = (%q, %v), want (%q, true)", s, got, ok, s)
+		}
+	}
+	if _, ok := ParseServerTraceStage("unknown_stage"); ok {
+		t.Fatal("expected ParseServerTraceStage(\"unknown_stage\") to return false")
+	}
+}
+
+func TestTerminalsWS_TraceSwitchDisabledByDefault(t *testing.T) {
+	t.Setenv("RK_TERMINAL_MUX", "auto")
+
+	pool := tmuxmux.NewPool(tmuxmux.WithDialer(func(ctx context.Context, server string) (*tmuxmux.Transport, error) {
+		c2pR, c2pW := io.Pipe()
+		p2cR, p2cW := io.Pipe()
+		send := func(op uint8, sid uint32, payload []byte) error {
+			return testMuxWriteFrame(p2cW, op, sid, payload)
+		}
+		go func() {
+			hello, _ := json.Marshal(tmuxmux.HelloInfo{V: 1, PID: 100, MuxPID: 200, Features: []string{"stream-mux"}})
+			_ = send(tmuxmux.OpHello, 0, hello)
+			for {
+				op, sid, payload, err := testMuxReadFrame(c2pR)
+				if err != nil {
+					return
+				}
+				switch op {
+				case tmuxmux.OpOpen:
+					var req struct {
+						WindowID string `json:"window_id"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: "mux-200-1"})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("SECRET_PAYLOAD"))
+				case tmuxmux.OpClose:
+					closed, _ := json.Marshal(tmuxmux.ClosedInfo{Code: 1000, Reason: "closed"})
+					_ = send(tmuxmux.OpClosed, sid, closed)
+				}
+			}
+		}()
+		return &tmuxmux.Transport{
+			Stdin:  c2pW,
+			Stdout: p2cR,
+			Close: func() error {
+				_ = c2pW.Close()
+				_ = c2pR.Close()
+				_ = p2cW.Close()
+				_ = p2cR.Close()
+				return nil
+			},
+		}, nil
+	}))
+	pool.Enable()
+	defer pool.CloseAll()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router, srv := NewTestRouterAndServer(logger, &mockSessionFetcher{}, &mockTmuxOps{}, "test-host")
+	srv.tmuxMuxPool = pool
+	srv.probeBinaryFeaturesFn = func(context.Context) tmux.Features { return tmux.Features{StreamMux: true} }
+	srv.serverFeaturesFn = func(context.Context, string) tmux.Features { return tmux.Features{StreamMux: true} }
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// Dial WITHOUT ?trace=switch.
+	conn := dialTerminals(t, ts)
+	defer conn.Close()
+
+	syncReq := `{"op":"trace_sync","seq":1,"clientMonoMs":42.5}`
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(syncReq)); err != nil {
+		t.Fatalf("write trace_sync: %v", err)
+	}
+	openStream(t, conn, 1, "muxsrv", "@1", 80, 24)
+	got := readStreamUntilContains(t, conn, 1, "SECRET_PAYLOAD", 2*time.Second)
+	if !bytes.Contains(got, []byte("SECRET_PAYLOAD")) {
+		t.Fatalf("missing stream payload: %q", got)
+	}
+	closeBody, _ := json.Marshal(controlIn{Op: "close", ID: 1})
+	if err := conn.WriteMessage(websocket.TextMessage, closeBody); err != nil {
+		t.Fatalf("write close: %v", err)
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"op":"ping"}`)); err != nil {
+		t.Fatalf("write ping: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+		if mt == websocket.TextMessage {
+			var f struct {
+				Op string `json:"op"`
+			}
+			if json.Unmarshal(msg, &f) == nil {
+				if f.Op == "trace" || f.Op == "trace_sync_ack" {
+					t.Fatalf("unexpected trace frame on untraced socket: %s", msg)
+				}
+				if f.Op == "pong" {
+					return
+				}
+			}
+		}
+	}
+}
+
+func TestTerminalsWS_TraceSwitchOptInClockSyncAndPayloadFreeStages(t *testing.T) {
+	t.Setenv("RK_TERMINAL_MUX", "auto")
+
+	var writeMu sync.Mutex
+	pool := tmuxmux.NewPool(tmuxmux.WithDialer(func(ctx context.Context, server string) (*tmuxmux.Transport, error) {
+		c2pR, c2pW := io.Pipe()
+		p2cR, p2cW := io.Pipe()
+		send := func(op uint8, sid uint32, payload []byte) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			return testMuxWriteFrame(p2cW, op, sid, payload)
+		}
+		go func() {
+			hello, _ := json.Marshal(tmuxmux.HelloInfo{V: 1, PID: 100, MuxPID: 200, Features: []string{"stream-mux"}})
+			_ = send(tmuxmux.OpHello, 0, hello)
+			for {
+				op, sid, payload, err := testMuxReadFrame(c2pR)
+				if err != nil {
+					return
+				}
+				switch op {
+				case tmuxmux.OpOpen:
+					var req struct {
+						WindowID string `json:"window_id"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: "mux-200-1"})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("PRIVATE_TERM_SECRET_1"))
+				case tmuxmux.OpSwitch:
+					var req struct {
+						WindowID string `json:"window_id"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "other", WindowID: req.WindowID, ClientName: "mux-200-1"})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("PRIVATE_TERM_SECRET_2"))
+				case tmuxmux.OpClose:
+					closed, _ := json.Marshal(tmuxmux.ClosedInfo{Code: 1000, Reason: "closed"})
+					_ = send(tmuxmux.OpClosed, sid, closed)
+				}
+			}
+		}()
+		return &tmuxmux.Transport{
+			Stdin:  c2pW,
+			Stdout: p2cR,
+			Close: func() error {
+				_ = c2pW.Close()
+				_ = c2pR.Close()
+				_ = p2cW.Close()
+				_ = p2cR.Close()
+				return nil
+			},
+		}, nil
+	}))
+	pool.Enable()
+	defer pool.CloseAll()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router, srv := NewTestRouterAndServer(logger, &mockSessionFetcher{}, &mockTmuxOps{}, "test-host")
+	srv.tmuxMuxPool = pool
+	srv.probeBinaryFeaturesFn = func(context.Context) tmux.Features { return tmux.Features{StreamMux: true} }
+	srv.serverFeaturesFn = func(context.Context, string) tmux.Features { return tmux.Features{StreamMux: true} }
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	httpURL, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatalf("parse URL: %v", err)
+	}
+	wsURL := url.URL{Scheme: "ws", Host: httpURL.Host, Path: "/ws/terminals", RawQuery: "trace=switch"}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL.String(), nil)
+	if err != nil {
+		t.Fatalf("dial ?trace=switch: %v", err)
+	}
+	defer conn.Close()
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"op":"trace_sync","seq":7,"clientMonoMs":123.45}`)); err != nil {
+		t.Fatalf("write trace_sync: %v", err)
+	}
+
+	var syncAck traceSyncAckFrame
+	var traces []traceEventFrame
+	var traceRaw []string
+
+	readControlUntil := func(cond func() bool) {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && !cond() {
+			conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+			mt, msg, readErr := conn.ReadMessage()
+			if readErr != nil {
+				t.Fatalf("ReadMessage (syncAck=%+v traces=%+v): %v", syncAck, traces, readErr)
+			}
+			if mt != websocket.TextMessage {
+				continue
+			}
+			var probe struct {
+				Op string `json:"op"`
+			}
+			if json.Unmarshal(msg, &probe) != nil {
+				continue
+			}
+			switch probe.Op {
+			case "trace_sync_ack":
+				if err := json.Unmarshal(msg, &syncAck); err != nil {
+					t.Fatalf("unmarshal trace_sync_ack: %v", err)
+				}
+			case "trace":
+				var tf traceEventFrame
+				if err := json.Unmarshal(msg, &tf); err != nil {
+					t.Fatalf("unmarshal trace: %v", err)
+				}
+				traces = append(traces, tf)
+				traceRaw = append(traceRaw, string(msg))
+			}
+		}
+	}
+
+	readControlUntil(func() bool { return syncAck.Op == "trace_sync_ack" })
+	if syncAck.Seq != 7 || syncAck.ClientMonoMs != 123.45 || syncAck.ServerMonoMs <= 0 {
+		t.Fatalf("unexpected trace_sync_ack: %+v", syncAck)
+	}
+
+	openBody, _ := json.Marshal(openOp{Op: "open", ID: 3, Server: "muxsrv", WindowID: "@10", Cols: 80, Rows: 24, Isolate: true})
+	if err := conn.WriteMessage(websocket.TextMessage, openBody); err != nil {
+		t.Fatalf("write open: %v", err)
+	}
+	readControlUntil(func() bool {
+		var sawOpenStart, sawOpenDone, sawFirstData bool
+		for _, tf := range traces {
+			if tf.ID != 3 {
+				continue
+			}
+			if tf.Stage == TraceStageOpenStart {
+				sawOpenStart = true
+			}
+			if tf.Stage == TraceStageOpenDone {
+				sawOpenDone = true
+			}
+			if tf.Stage == TraceStageFirstData {
+				sawFirstData = true
+			}
+		}
+		return sawOpenStart && sawOpenDone && sawFirstData
+	})
+
+	swBody, _ := json.Marshal(openOp{Op: "switch", ID: 3, Server: "muxsrv", WindowID: "@11", Cols: 90, Rows: 30, Isolate: true})
+	if err := conn.WriteMessage(websocket.TextMessage, swBody); err != nil {
+		t.Fatalf("write switch: %v", err)
+	}
+	readControlUntil(func() bool {
+		var swFirstCount int
+		var sawSwStart, sawSwDone bool
+		for _, tf := range traces {
+			if tf.ID == 3 && tf.Stage == TraceStageSwitchStart {
+				sawSwStart = true
+			}
+			if tf.ID == 3 && tf.Stage == TraceStageSwitchDone {
+				sawSwDone = true
+			}
+			if tf.ID == 3 && tf.Stage == TraceStageFirstData {
+				swFirstCount++
+			}
+		}
+		return sawSwStart && sawSwDone && swFirstCount >= 2
+	})
+
+	closeBody, _ := json.Marshal(controlIn{Op: "close", ID: 3})
+	if err := conn.WriteMessage(websocket.TextMessage, closeBody); err != nil {
+		t.Fatalf("write close: %v", err)
+	}
+	readControlUntil(func() bool {
+		for _, tf := range traces {
+			if tf.ID == 3 && tf.Stage == TraceStageClose {
+				return true
+			}
+		}
+		return false
+	})
+
+	// Verify monotonic server timestamps, stage completeness, byte count, and zero text payload.
+	var prevMono float64
+	for i, tf := range traces {
+		if tf.ServerMonoMs < prevMono {
+			t.Fatalf("non-monotonic serverMonoMs at %d: %v < %v", i, tf.ServerMonoMs, prevMono)
+		}
+		prevMono = tf.ServerMonoMs
+		if tf.Stage == TraceStageFirstData && tf.Bytes <= 0 {
+			t.Fatalf("first_data trace missing positive bytes count: %+v", tf)
+		}
+	}
+	for _, raw := range traceRaw {
+		if strings.Contains(raw, "PRIVATE_TERM_SECRET") {
+			t.Fatalf("trace frame leaked terminal payload: %s", raw)
+		}
+	}
+}

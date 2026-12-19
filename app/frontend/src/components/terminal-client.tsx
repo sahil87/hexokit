@@ -20,6 +20,7 @@ import { isQuakeTerminalTarget } from "@/lib/quake-terminal";
 import { copyToClipboard } from "@/lib/clipboard";
 import { notifyFirstWrite } from "@/lib/window-transition";
 import { relayMux, type RelayStream } from "@/lib/relay-mux";
+import { isSwitchTraceEnabled, recordSwitchTraceStage, roleForIsolate } from "@/lib/switch-trace";
 import { isHostCycleChord, shouldRefuseTerminalChord } from "@/lib/keybindings";
 import { createGestureArm, createWheelAccumulator } from "@/lib/zoom-gesture";
 import {
@@ -1476,6 +1477,8 @@ export function TerminalClient({
   // fitAddon.fit() layout reflow and no-op resize frame on an already-sized
   // mounted container (ResizeObserver still tracks any real container resize).
   const inPlaceSwitchPendingRef = useRef(false);
+  const tracePendingFirstDataRef = useRef<string | null>(null);
+  const traceAwaitingWriteRef = useRef<string | null>(null);
 
   // Same-session windowId ride: keep the live stream's re-open target fresh.
   // The connect effect deliberately does NOT depend on windowId (a same-session
@@ -1497,6 +1500,10 @@ export function TerminalClient({
     // now would fire on the new window's NEXT chunk and wipe painted content.
     if (connectedSessionRef.current && clearOnRideRef.current) {
       pendingClearRef.current = true;
+      if (isSwitchTraceEnabled()) {
+        tracePendingFirstDataRef.current = windowId;
+        traceAwaitingWriteRef.current = windowId;
+      }
     }
   }, [windowId]);
 
@@ -1758,8 +1765,53 @@ export function TerminalClient({
       if (binaryBuffers.length === 0) return;
       consumePendingReset();
       consumePendingClear();
-      for (const buf of binaryBuffers) {
-        terminal.write(buf);
+      if (
+        isSwitchTraceEnabled() &&
+        !inPlaceSwitchPendingRef.current &&
+        traceAwaitingWriteRef.current === windowIdRef.current
+      ) {
+        const traceWin = windowIdRef.current;
+        const traceIso = isolateRef.current;
+        const traceRole = roleForIsolate(traceIso);
+        traceAwaitingWriteRef.current = null;
+        let totalBytes = 0;
+        for (const buf of binaryBuffers) totalBytes += buf.length;
+        recordSwitchTraceStage({
+          stage: "xterm_write_start",
+          windowId: traceWin,
+          isolate: traceIso,
+          role: traceRole,
+          bytes: totalBytes,
+          flushMode: "coalesced",
+        });
+        const lastIdx = binaryBuffers.length - 1;
+        for (let idx = 0; idx < lastIdx; idx++) {
+          terminal.write(binaryBuffers[idx]);
+        }
+        terminal.write(binaryBuffers[lastIdx], () => {
+          if (cancelled) return;
+          recordSwitchTraceStage({
+            stage: "xterm_write_complete",
+            windowId: traceWin,
+            isolate: traceIso,
+            role: traceRole,
+            bytes: totalBytes,
+            flushMode: "coalesced",
+          });
+          requestAnimationFrame(() => {
+            if (cancelled) return;
+            recordSwitchTraceStage({
+              stage: "first_raf_observed",
+              windowId: traceWin,
+              isolate: traceIso,
+              role: traceRole,
+            });
+          });
+        });
+      } else {
+        for (const buf of binaryBuffers) {
+          terminal.write(buf);
+        }
       }
       binaryBuffers = [];
     }
@@ -1834,10 +1886,63 @@ export function TerminalClient({
       // not evidence that THIS route's incoming window has painted.
       if (switchReceiptSourceRef.current) notifyFirstWrite();
 
+      if (isSwitchTraceEnabled() && !inPlaceSwitchPendingRef.current) {
+        const traceWin = windowIdRef.current;
+        if (tracePendingFirstDataRef.current === traceWin) {
+          tracePendingFirstDataRef.current = null;
+          recordSwitchTraceStage({
+            stage: "first_matching_data",
+            windowId: traceWin,
+            isolate: isolateRef.current,
+            role: roleForIsolate(isolateRef.current),
+            bytes: chunk.length,
+          });
+        }
+      }
+
       if (canWriteImmediately(chunk.length)) {
         consumePendingReset();
         consumePendingClear();
-        terminal.write(chunk);
+        if (
+          isSwitchTraceEnabled() &&
+          !inPlaceSwitchPendingRef.current &&
+          traceAwaitingWriteRef.current === windowIdRef.current
+        ) {
+          const traceWin = windowIdRef.current;
+          const traceIso = isolateRef.current;
+          const traceRole = roleForIsolate(traceIso);
+          traceAwaitingWriteRef.current = null;
+          recordSwitchTraceStage({
+            stage: "xterm_write_start",
+            windowId: traceWin,
+            isolate: traceIso,
+            role: traceRole,
+            bytes: chunk.length,
+            flushMode: "immediate",
+          });
+          terminal.write(chunk, () => {
+            if (cancelled) return;
+            recordSwitchTraceStage({
+              stage: "xterm_write_complete",
+              windowId: traceWin,
+              isolate: traceIso,
+              role: traceRole,
+              bytes: chunk.length,
+              flushMode: "immediate",
+            });
+            requestAnimationFrame(() => {
+              if (cancelled) return;
+              recordSwitchTraceStage({
+                stage: "first_raf_observed",
+                windowId: traceWin,
+                isolate: traceIso,
+                role: traceRole,
+              });
+            });
+          });
+        } else {
+          terminal.write(chunk);
+        }
         markImmediateWrite();
         return;
       }
@@ -1856,6 +1961,10 @@ export function TerminalClient({
     /** Open a fresh stream for the CURRENT window and wire its callbacks. */
     function openAndWire(): RelayStream {
       inPlaceSwitchPendingRef.current = false;
+      if (isSwitchTraceEnabled()) {
+        tracePendingFirstDataRef.current = windowIdRef.current;
+        traceAwaitingWriteRef.current = windowIdRef.current;
+      }
       const stream = relayMux.openStream({
         server,
         windowId: windowIdRef.current,
@@ -1876,6 +1985,10 @@ export function TerminalClient({
         // connection's deferred reset owns the first chunk, and `reset()`
         // already covers everything `clear()` would.
         pendingClearRef.current = false;
+        if (isSwitchTraceEnabled()) {
+          tracePendingFirstDataRef.current = windowIdRef.current;
+          traceAwaitingWriteRef.current = windowIdRef.current;
+        }
         // Wipe adaptive-flush state carried over from the dead connection
         // (mirroring the effect-cleanup neutralization below). On a transparent
         // re-open, bytes buffered from the PREVIOUS connection may still be

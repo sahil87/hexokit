@@ -16,6 +16,14 @@
 
 import { decompress as decompressZstd } from "fzstd";
 import { onShellPowerChanged } from "./shell";
+import {
+  alignBackendClockFromAck,
+  isSwitchTraceEnabled,
+  recordBackendSwitchTrace,
+  recordSwitchTraceStage,
+  registerBackendSyncRequester,
+  roleForIsolate,
+} from "./switch-trace";
 
 // Server → client binary payload flags when `{"op":"hello","enc":"zstd"}` has
 // been negotiated on the active `/ws/terminals` WebSocket.
@@ -168,13 +176,15 @@ function hasEncNoneParam(): boolean {
 
 /** Build the `/ws/terminals` URL from the current origin (ws/wss per protocol),
  *  mirroring state-socket.ts's stateSocketURL(). Requests `?enc=zstd` unless
- *  opted out via `?enc=none`, and forwards `?relay=legacy` when requested for
- *  dev/benchmark A/B comparison. */
-function terminalsSocketURL(forceLegacy: boolean, encNone: boolean): string {
+ *  opted out via `?enc=none`, forwards `?relay=legacy` when requested for
+ *  dev/benchmark A/B comparison, and appends `?trace=switch` only when switch
+ *  tracing is explicitly enabled. */
+function terminalsSocketURL(forceLegacy: boolean, encNone: boolean, traceSwitch: boolean): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const params = new URLSearchParams();
   if (forceLegacy) params.set("relay", "legacy");
   if (!encNone) params.set("enc", "zstd");
+  if (traceSwitch) params.set("trace", "switch");
   const qs = params.toString();
   return `${proto}//${window.location.host}/ws/terminals${qs ? `?${qs}` : ""}`;
 }
@@ -342,6 +352,7 @@ export class RelayMux {
    *  down the heartbeat/wake-probe timers and listeners. */
   close(): void {
     this.closed = true;
+    registerBackendSyncRequester(null);
     this.removeWakeListeners();
     this.stopHeartbeat();
     this.cancelGraceTimer();
@@ -379,7 +390,15 @@ export class RelayMux {
       this.encNone = true;
     }
     this.zstdEnabled = false;
-    const ws = new WebSocket(terminalsSocketURL(this.relayLegacy, this.encNone));
+    const traceSwitch = isSwitchTraceEnabled();
+    if (traceSwitch) {
+      registerBackendSyncRequester((seq, clientMonoMs) => {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+        this.sendControl({ op: "trace_sync", seq, clientMonoMs });
+        return true;
+      });
+    }
+    const ws = new WebSocket(terminalsSocketURL(this.relayLegacy, this.encNone, traceSwitch));
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
@@ -492,6 +511,15 @@ export class RelayMux {
       // swallow a later genuine PTY-EOF 1000.
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         s.closeEchoPending = true;
+      }
+      if (isSwitchTraceEnabled()) {
+        recordSwitchTraceStage({
+          stage: "stream_close_send",
+          windowId: s.opts.windowId,
+          streamId: s.id,
+          isolate: Boolean(s.opts.isolate),
+          role: roleForIsolate(s.opts.isolate),
+        });
       }
       this.sendControl({ op: "close", id: s.id });
     }
@@ -675,6 +703,16 @@ export class RelayMux {
   private sendOpen(s: StreamState, noSelect = false): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     s.hasOpened = true;
+    if (isSwitchTraceEnabled()) {
+      recordSwitchTraceStage({
+        stage: "stream_open_send",
+        windowId: s.opts.windowId,
+        streamId: s.id,
+        isolate: Boolean(s.opts.isolate),
+        role: roleForIsolate(s.opts.isolate),
+        noSelect,
+      });
+    }
     this.sendControl({
       op: "open",
       id: s.id,
@@ -698,6 +736,16 @@ export class RelayMux {
       ...(opts.isolate !== undefined ? { isolate: opts.isolate } : {}),
     };
     if (s.suspended) return;
+    if (isSwitchTraceEnabled()) {
+      recordSwitchTraceStage({
+        stage: "stream_switch_send",
+        windowId: s.opts.windowId,
+        streamId: s.id,
+        isolate: Boolean(s.opts.isolate),
+        role: roleForIsolate(s.opts.isolate),
+        noSelect: Boolean(opts.noSelect),
+      });
+    }
     this.sendControl({
       op: "switch",
       id: s.id,
@@ -715,7 +763,18 @@ export class RelayMux {
     if (!s) return;
     this.streams.delete(id);
     // A suspended stream is already closed server-side — nothing to send.
-    if (!s.suspended) this.sendControl({ op: "close", id });
+    if (!s.suspended) {
+      if (isSwitchTraceEnabled()) {
+        recordSwitchTraceStage({
+          stage: "stream_close_send",
+          windowId: s.opts.windowId,
+          streamId: s.id,
+          isolate: Boolean(s.opts.isolate),
+          role: roleForIsolate(s.opts.isolate),
+        });
+      }
+      this.sendControl({ op: "close", id });
+    }
     // Last stream gone ⇒ the stream-gated heartbeat stops (the idle socket is
     // deliberately left alone).
     this.syncHeartbeat();
@@ -749,17 +808,67 @@ export class RelayMux {
   }
 
   private handleControl(raw: string): void {
-    let msg: { op?: string; id?: number; mux?: boolean; enc?: string; code?: number; reason?: string };
+    let msg: {
+      op?: string;
+      id?: number;
+      mux?: boolean;
+      enc?: string;
+      code?: number;
+      reason?: string;
+      stage?: string;
+      windowId?: string;
+      isolate?: boolean;
+      bytes?: number;
+      seq?: number;
+      clientMonoMs?: number;
+      serverMonoMs?: number;
+    };
     try {
       msg = JSON.parse(raw);
     } catch {
       return; // malformed control frame — skip
     }
-    // Id-less socket-level control ops (`pong`, `hello`) MUST be handled before
-    // the stream-id guard below (they address the socket, not a stream).
+    // Id-less socket-level control ops (`pong`, `hello`, `trace_sync_ack`) MUST
+    // be handled before the stream-id guard below (they address the socket, not
+    // a stream).
     if (msg.op === "pong") return;
     if (msg.op === "hello") {
       this.zstdEnabled = msg.enc === "zstd";
+      return;
+    }
+    if (msg.op === "trace_sync_ack") {
+      if (
+        isSwitchTraceEnabled() &&
+        typeof msg.seq === "number" &&
+        typeof msg.clientMonoMs === "number" &&
+        typeof msg.serverMonoMs === "number"
+      ) {
+        alignBackendClockFromAck({
+          seq: msg.seq,
+          clientMonoMs: msg.clientMonoMs,
+          serverMonoMs: msg.serverMonoMs,
+        });
+      }
+      return;
+    }
+    if (msg.op === "trace") {
+      if (
+        isSwitchTraceEnabled() &&
+        typeof msg.stage === "string" &&
+        typeof msg.id === "number" &&
+        typeof msg.serverMonoMs === "number"
+      ) {
+        recordBackendSwitchTrace({
+          stage: msg.stage,
+          id: msg.id,
+          windowId: typeof msg.windowId === "string" ? msg.windowId : undefined,
+          isolate: typeof msg.isolate === "boolean" ? msg.isolate : undefined,
+          mux: typeof msg.mux === "boolean" ? msg.mux : undefined,
+          bytes: typeof msg.bytes === "number" ? msg.bytes : undefined,
+          code: typeof msg.code === "number" ? msg.code : undefined,
+          serverMonoMs: msg.serverMonoMs,
+        });
+      }
       return;
     }
     if (typeof msg.id !== "number") return;
@@ -773,6 +882,16 @@ export class RelayMux {
         // swallow a later genuine PTY-EOF 1000.
         s.closeEchoPending = false;
         s.mux = msg.mux === true;
+        if (isSwitchTraceEnabled()) {
+          recordSwitchTraceStage({
+            stage: "stream_opened_recv",
+            windowId: s.opts.windowId,
+            streamId: s.id,
+            isolate: Boolean(s.opts.isolate),
+            role: roleForIsolate(s.opts.isolate),
+            mux: s.mux,
+          });
+        }
         s.onOpened?.();
         break;
       case "closed": {
@@ -795,11 +914,22 @@ export class RelayMux {
           s.closeEchoPending = false;
           break;
         }
+        const closeCode = typeof msg.code === "number" ? msg.code : 1000;
+        if (isSwitchTraceEnabled()) {
+          recordSwitchTraceStage({
+            stage: "stream_closed_recv",
+            windowId: s.opts.windowId,
+            streamId: s.id,
+            isolate: Boolean(s.opts.isolate),
+            role: roleForIsolate(s.opts.isolate),
+            code: closeCode,
+          });
+        }
         // A stream-level close (window not found, attach failed, or a graceful
         // close). Fire onClosed and retire the stream — the mux does not
         // re-open it (unlike a socket-level drop, handled in ws.onopen).
         this.streams.delete(msg.id);
-        s.onClosed?.(typeof msg.code === "number" ? msg.code : 1000, msg.reason ?? "closed");
+        s.onClosed?.(closeCode, msg.reason ?? "closed");
         // The stream-gated heartbeat stops when the last stream retires.
         this.syncHeartbeat();
         break;
