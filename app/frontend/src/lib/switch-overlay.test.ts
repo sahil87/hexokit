@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   CONFIRMATION_WINDOW_MS,
+  collectSupersededWindowIds,
+  isStaleSnapshotForSelection,
   onDeadline,
   onPostSettled,
   onSnapshot,
@@ -281,5 +283,175 @@ describe("overlayTargets", () => {
     expect(overlayTargets(overlay, "srvA", "@6")).toBe(false);
     expect(overlayTargets(null, "srvA", "@5")).toBe(false);
     expect(overlayTargets(overlay, "srvA", undefined)).toBe(false);
+  });
+});
+
+describe("stale and reordered confirmations — WAN reversal regressions", () => {
+  it("does not prematurely confirm on an intermediate pre-settle snapshot that became snapshotAtSettle (repro 1)", () => {
+    const preClick = { snapshot: "pre-click-A" };
+    const midViewerChange = { snapshot: "mid-viewer-change-A" };
+    const delayedB = { snapshot: "delayed-from-prev-hop-B" };
+    const freshA = { snapshot: "post-select-A" };
+
+    // Rapid A -> B -> A where SSE still held A at click time.
+    const ov = startOverlay("srv", "@5", 18, "@5", preClick, "@6");
+
+    // An intermediate pre-POST snapshot (e.g. from closing/opening an isolated tile)
+    // arrives with a fresh token while still reporting @5.
+    const afterMid = onSnapshot(ov, { server: "srv", activeWindowId: "@5", token: midViewerChange });
+    expect(afterMid).toEqual({ overlay: ov, ended: null });
+
+    // POST @5 settles BEFORE the delayed @6 snapshot arrives, recording midViewerChange as snapshotAtSettle.
+    const settled = onPostSettled(
+      ov,
+      18,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@5" } },
+      midViewerChange,
+    );
+    expect(settled.ended).toBeNull();
+    if (!settled.overlay) throw new Error("expected overlay to stay active");
+
+    // Re-evaluating the snapshot already held at settle MUST NOT confirm and end the overlay.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@5", token: midViewerChange }),
+    ).toEqual({ overlay: settled.overlay, ended: null });
+
+    // Delayed @6 snapshot arriving 25ms later MUST NOT bounce the route back to @6.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@6", token: delayedB }),
+    ).toEqual({ overlay: settled.overlay, ended: null });
+
+    // Fresh post-settle @5 snapshot confirms cleanly.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@5", token: freshA }),
+    ).toEqual({ overlay: null, ended: "confirm" });
+  });
+
+  it("does not confirm on a stale prior-hop snapshot while post is pending after superseding a live overlay (repro 2)", () => {
+    const prevOverlay = startOverlay("srv", "@6", 17, "@5", { s: "pre-17" }, "@5");
+    const superseded = collectSupersededWindowIds(prevOverlay, "srv", "@5");
+    const ov = startOverlay("srv", "@5", 18, "@6", { s: "s6" }, "@6", {
+      hadPendingPredecessor: true,
+      supersededWindowIds: superseded,
+    });
+
+    // Stale @5 snapshot from Trial 16 arrives while Trial 18 POST @5 is still pending.
+    expect(
+      onSnapshot(ov, { server: "srv", activeWindowId: "@5", token: { s: "stale-trial-16" } }),
+    ).toEqual({ overlay: ov, ended: null });
+  });
+
+  it("holds across rapid multi-hop A -> B -> C -> D when delayed @B arrives after POST @D settles (repro 3)", () => {
+    const ovB = startOverlay("srv", "@B", 2, "@A", { s: "A" }, "@A");
+    const ovC = startOverlay("srv", "@C", 3, "@A", { s: "A" }, "@B", {
+      hadPendingPredecessor: true,
+      supersededWindowIds: collectSupersededWindowIds(ovB, "srv", "@C"),
+    });
+    const ovD = startOverlay("srv", "@D", 4, "@A", { s: "A" }, "@C", {
+      hadPendingPredecessor: true,
+      supersededWindowIds: collectSupersededWindowIds(ovC, "srv", "@D"),
+    });
+    const settled = onPostSettled(
+      ovD,
+      4,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@D" } },
+      { s: "A" },
+    );
+    if (!settled.overlay) throw new Error("expected overlay to stay active");
+
+    // Delayed @B snapshot from two hops ago must not roll back @D.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@B", token: { s: "delayed-B" } }),
+    ).toEqual({ overlay: settled.overlay, ended: null });
+
+    // Genuine external tmux switch to unrelated @X ends the overlay immediately.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@X", token: { s: "external-X" } }),
+    ).toEqual({ overlay: null, ended: "post-settle-snapshot" });
+  });
+
+  it("enforces causal selectRev ordering within an epoch and honors genuine external changes + daemon restarts", () => {
+    const ov = startOverlay("srv", "@5", 18, "@6", { s: "s6" }, "@6");
+    const settled = onPostSettled(
+      ov,
+      18,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@5", selectRev: 18, selectEpoch: "boot-1" } },
+      { s: "s6" },
+    );
+    if (!settled.overlay) throw new Error("expected overlay to stay active");
+
+    // Pre-select snapshot (selectRev 17 < 18) reporting either @5 or @6 MUST be ignored.
+    expect(
+      onSnapshot(settled.overlay, {
+        server: "srv",
+        activeWindowId: "@5",
+        token: { s: "stale-5" },
+        selectRev: 17,
+        selectEpoch: "boot-1",
+      }),
+    ).toEqual({ overlay: settled.overlay, ended: null });
+    expect(
+      onSnapshot(settled.overlay, {
+        server: "srv",
+        activeWindowId: "@9",
+        token: { s: "stale-9" },
+        selectRev: 17,
+        selectEpoch: "boot-1",
+      }),
+    ).toEqual({ overlay: settled.overlay, ended: null });
+
+    // Post-select snapshot (selectRev 18 >= 18) reporting external switch to @9 ends immediately.
+    expect(
+      onSnapshot(settled.overlay, {
+        server: "srv",
+        activeWindowId: "@9",
+        token: { s: "ext-9" },
+        selectRev: 18,
+        selectEpoch: "boot-1",
+      }),
+    ).toEqual({ overlay: null, ended: "post-settle-snapshot" });
+
+    // Post-select snapshot reporting @5 confirms cleanly.
+    expect(
+      onSnapshot(settled.overlay, {
+        server: "srv",
+        activeWindowId: "@5",
+        token: { s: "ok-5" },
+        selectRev: 18,
+        selectEpoch: "boot-1",
+      }),
+    ).toEqual({ overlay: null, ended: "confirm" });
+
+    // URL writeback staleness helper: blocks rev < committed on same epoch, allows >= committed or new epoch.
+    expect(
+      isStaleSnapshotForSelection(
+        { selectRev: 17, selectEpoch: "boot-1" },
+        { rev: 18, epoch: "boot-1" },
+      ),
+    ).toBe(true);
+    expect(
+      isStaleSnapshotForSelection(
+        { selectRev: 18, selectEpoch: "boot-1" },
+        { rev: 18, epoch: "boot-1" },
+      ),
+    ).toBe(false);
+    expect(
+      isStaleSnapshotForSelection(
+        { selectRev: 0, selectEpoch: "boot-2" },
+        { rev: 18, epoch: "boot-1" },
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores a superseded POST response without ending the overlay", () => {
+    const ov = startOverlay("srv", "@5", 18, "@6", { s: "s6" }, "@6");
+    expect(
+      onPostSettled(
+        ov,
+        18,
+        { kind: "resolved", resp: { ok: true, superseded: true, selectRev: 19, selectEpoch: "boot-1" } },
+        { s: "s6" },
+      ),
+    ).toEqual({ overlay: ov, ended: null });
   });
 });

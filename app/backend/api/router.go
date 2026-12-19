@@ -463,6 +463,12 @@ type Server struct {
 	// /ws/terminals viewer display (lazily initialized on first upgrade).
 	peerResolverOnce sync.Once
 	peerResolver     *peerResolver
+
+	// selectCoord serializes per-server window-select mutations, drops stale
+	// out-of-order requests from the same client, and issues causal revisions
+	// tagged onto /ws/state session snapshots (lazily initialized).
+	selectCoordOnce sync.Once
+	selectCoordVal  *selectCoordinator
 }
 
 type tailnetController interface {
@@ -486,6 +492,13 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
+func (s *Server) selectCoord() *selectCoordinator {
+	s.selectCoordOnce.Do(func() {
+		s.selectCoordVal = newSelectCoordinator()
+	})
+	return s.selectCoordVal
+}
+
 // initSSEHub initializes the hub before publishing it to background callers.
 func (s *Server) initSSEHub() {
 	s.sseOnce.Do(func() {
@@ -498,6 +511,7 @@ func (s *Server) initSSEHub() {
 		s.sseHub = newSSEHub(s.sessions, s.metrics, s.services, pc)
 		s.sseHub.codeServerPort = s.codeServerPort
 		s.sseHub.canonicalURLFn = s.CanonicalOrigin
+		s.sseHub.selectCoord = s.selectCoord()
 		s.sseHub.getOperatorQueue().deliver = s.operatorQueueDeliver()
 		s.sseHub.setAutoName(s.autoNameEnabled, s.autoNameDeliver())
 		s.sseHub.setPRNudge(s.prNudgeAllowed && s.prNudgeEnabled, s.deliverPRNudge)

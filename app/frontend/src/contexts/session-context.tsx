@@ -170,8 +170,14 @@ function isOpenURLNotice(data: unknown): data is OpenURLNotice {
 export const RECONNECT_ROUTE_GRACE_MS = 15_000;
 const RECONNECT_RETRY_MS = 1_500;
 
+export type SessionsSelectMeta = {
+  selectRev?: number;
+  selectEpoch?: string;
+};
+
 export type SessionContextType = {
   sessionsByServer: Map<string, ProjectSession[]>;
+  sessionsSelectMetaByServer?: Map<string, SessionsSelectMeta>;
   sessionOrderByServer: Map<string, string[]>;
   isConnectedByServer: Map<string, boolean>;
   /** Per-server: true once the current subscription delivered a real sessions
@@ -456,6 +462,7 @@ type SessionProviderProps = {
  *  (immutable Maps re-created on update so consumers see new references). */
 type ServerSlice = {
   sessions: ProjectSession[];
+  sessionsSelectMeta?: SessionsSelectMeta;
   sessionOrder: string[];
   isConnected: boolean;
   metrics: MetricsSnapshot | null;
@@ -1035,12 +1042,21 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // (the apply* callbacks are stable useCallbacks; we thread them through a ref
   // to keep the socket-construction effect dependency-free).
   const handleServerEvent = useCallback(
-    (type: string, key: string, data: unknown) => {
+    (type: string, key: string, data: unknown, meta?: SessionsSelectMeta) => {
       switch (type) {
         case "sessions": {
           const sessions = data as ProjectSession[];
           startTransition(() => {
-            updateSlice(key, { sessions, isConnected: true, sessionsReceived: true }, true);
+            updateSlice(
+              key,
+              {
+                sessions,
+                sessionsSelectMeta: meta,
+                isConnected: true,
+                sessionsReceived: true,
+              },
+              true,
+            );
           });
           break;
         }
@@ -1238,12 +1254,16 @@ export function SessionProvider({ children }: SessionProviderProps) {
     const socket = new StateSocket({
       onEvent: (ev) => {
         if (ev.kind === "server" && ev.key) {
-          eventRef.current.handleServerEvent(ev.type, ev.key, ev.data);
+          const meta =
+            ev.selectRev !== undefined || ev.selectEpoch !== undefined
+              ? { selectRev: ev.selectRev, selectEpoch: ev.selectEpoch }
+              : undefined;
+          eventRef.current.handleServerEvent(ev.type, ev.key, ev.data, meta);
         } else if (ev.kind === "global") {
           eventRef.current.handleGlobalEvent(ev.type, ev.data);
         }
       },
-      onAck: (_req, kind, key, snapshot) => {
+      onAck: (_req, kind, key, snapshot, meta) => {
         if (kind === "metrics") {
           // The metrics ack snapshot is the cached metrics payload (or null).
           if (snapshot) {
@@ -1268,6 +1288,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
             key,
             {
               sessions,
+              ...(hasSnapshot ? { sessionsSelectMeta: meta } : {}),
               isConnected: socketConnectedRef.current,
               ...(hasSnapshot ? { sessionsReceived: true } : {}),
               ...(seedMetrics ? { metrics: seedMetrics } : {}),
@@ -1434,6 +1455,14 @@ export function SessionProvider({ children }: SessionProviderProps) {
     return m;
   }, [slicesByServer]);
 
+  const sessionsSelectMetaByServer = useMemo(() => {
+    const m = new Map<string, SessionsSelectMeta>();
+    for (const [name, slice] of slicesByServer) {
+      if (slice.sessionsSelectMeta) m.set(name, slice.sessionsSelectMeta);
+    }
+    return m;
+  }, [slicesByServer]);
+
   const isConnectedByServer = useMemo(() => {
     const m = new Map<string, boolean>();
     for (const [name, slice] of slicesByServer) m.set(name, slice.isConnected);
@@ -1469,6 +1498,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
   const value = useMemo<SessionContextType>(
     () => ({
       sessionsByServer,
+      sessionsSelectMetaByServer,
       sessionOrderByServer,
       isConnectedByServer,
       sessionsReceivedByServer,
@@ -1503,6 +1533,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
     }),
     [
       sessionsByServer,
+      sessionsSelectMetaByServer,
       sessionOrderByServer,
       isConnectedByServer,
       sessionsReceivedByServer,
@@ -1874,6 +1905,7 @@ export function StandaloneSessionContextProvider({
 }) {
   const fullValue: SessionContextType = {
     sessionsByServer: value.sessionsByServer ?? new Map(),
+    sessionsSelectMetaByServer: value.sessionsSelectMetaByServer ?? new Map(),
     sessionOrderByServer: value.sessionOrderByServer ?? new Map(),
     isConnectedByServer: value.isConnectedByServer ?? new Map(),
     // Absent ⇒ every supplied server has "received" its payload, so fixtures

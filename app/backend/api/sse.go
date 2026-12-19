@@ -159,10 +159,12 @@ type WindowChangeSubscriber interface {
 	Covers(server string) bool
 }
 
-// cachedResult holds a cached FetchSessions result with a timestamp.
+// cachedResult holds a cached FetchSessions result with a timestamp and the
+// selection revision captured before FetchSessions began.
 type cachedResult struct {
 	data      []sessions.ProjectSession
 	fetchedAt time.Time
+	selectRev uint64
 }
 
 // sseClient is a single per-(connection, server-key) subscription record in the
@@ -256,6 +258,8 @@ type sseHub struct {
 	stateConns             map[*stateConn]bool
 	previousJSON           map[string]string            // sessions payload for ack and replay, including headless observations
 	previousSessionsKey    map[string]string            // per-server sessions dedup key: the payload rendered with ActivityTimestamp zeroed on active windows (the client renders no timestamp there)
+	previousSelectRev      map[string]uint64            // per-server selection revision attached to previousJSON (forces emit when selectRev advances even if sessionsDedupKey returns to a prior tab)
+	selectCoord            *selectCoordinator           // optional per-server selection revision coordinator wired by initSSEHub
 	previousOrderJSON      map[string]string            // per-server session-order event payload cache (only present when populated by a successful read or a POST broadcast)
 	orderBootstrapAttempts map[string]int               // per-server count of failed bootstrap attempts; capped at orderBootstrapMaxAttempts
 	orderBootstrapInFlight map[string]*sseClient        // subscription that claimed a queued or running order read
@@ -605,6 +609,7 @@ func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collect
 		stateConns:             make(map[*stateConn]bool),
 		previousJSON:           make(map[string]string),
 		previousSessionsKey:    make(map[string]string),
+		previousSelectRev:      make(map[string]uint64),
 		previousOrderJSON:      make(map[string]string),
 		orderBootstrapAttempts: make(map[string]int),
 		orderBootstrapInFlight: make(map[string]*sseClient),
@@ -1311,15 +1316,21 @@ func (h *sseHub) stateSubscribe(sc *stateConn, msg clientMsg) {
 	}
 
 	var snapshot string
+	var ackSelectRev uint64
+	var ackSelectEpoch string
 	if msg.Kind == kindServer {
 		snapshot = h.previousJSON[key]
+		if snapshot != "" && h.selectCoord != nil {
+			ackSelectRev = h.previousSelectRev[key]
+			ackSelectEpoch = h.selectCoord.Epoch()
+		}
 	} else {
 		snapshot = h.cachedMetricsJSON
 	}
 	coldClientOnly := msg.Kind == kindServer && snapshot == "" && !h.managedServers[key]
 
 	// Ack with the snapshot (empty snapshot → null, which the client tolerates).
-	ack := ackFrame{Op: "ack", Req: msg.Req}
+	ack := ackFrame{Op: "ack", Req: msg.Req, SelectRev: ackSelectRev, SelectEpoch: ackSelectEpoch}
 	if snapshot != "" {
 		ack.Snapshot = json.RawMessage(snapshot)
 	} else {
@@ -2379,6 +2390,7 @@ func (h *sseHub) reapServerLocked(server string) {
 	delete(h.cache, server)
 	delete(h.previousJSON, server)
 	delete(h.previousSessionsKey, server)
+	delete(h.previousSelectRev, server)
 	delete(h.previousRealSessions, server)
 	delete(h.orderBootstrapAttempts, server)
 	delete(h.orderBootstrapInFlight, server)
@@ -2463,11 +2475,15 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	}
 	var result []sessions.ProjectSession
 	var cacheHit bool
+	var snapRev uint64
 	if cached, ok := h.cache[server]; ok && time.Since(cached.fetchedAt) < sseCacheTTL {
-		result, cacheHit = cached.data, true
+		result, cacheHit, snapRev = cached.data, true, cached.selectRev
 	}
 	h.mu.Unlock()
 	if !cacheHit {
+		if h.selectCoord != nil {
+			snapRev = h.selectCoord.CurrentRev(server)
+		}
 		var err error
 		result, err = h.fetchPollSessions(ctx, server)
 		if err != nil {
@@ -2510,7 +2526,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 		return res
 	}
 	if !cacheHit {
-		h.cache[server] = &cachedResult{data: result, fetchedAt: time.Now()}
+		h.cache[server] = &cachedResult{data: result, fetchedAt: time.Now(), selectRev: snapRev}
 	}
 	h.attachPRStatus(result)
 	h.mu.Unlock()
@@ -2565,17 +2581,29 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	// already-`flowing` window does not re-emit a frame nothing visible
 	// reads. Keep the last sent payload while viewers are connected, and
 	// keep the latest observation available for the first viewer otherwise.
+	var snapEpoch string
+	if h.selectCoord != nil {
+		snapEpoch = h.selectCoord.Epoch()
+	}
 	h.mu.Lock()
-	changed := key != h.previousSessionsKey[server]
+	changed := key != h.previousSessionsKey[server] || snapRev != h.previousSelectRev[server]
 	hasViewers := len(h.clients[server]) != 0
 	if changed || !hasViewers {
 		h.previousJSON[server] = jsonStr
 		h.previousSessionsKey[server] = key
+		h.previousSelectRev[server] = snapRev
 	}
 	h.mu.Unlock()
 	if changed && hasViewers {
 		// Render once — every client on this server gets the same bytes.
-		ev := preRendered(hubEvent{kind: kindServer, typ: "sessions", key: server, data: jsonStr})
+		ev := preRendered(hubEvent{
+			kind:        kindServer,
+			typ:         "sessions",
+			key:         server,
+			data:        jsonStr,
+			selectRev:   snapRev,
+			selectEpoch: snapEpoch,
+		})
 		h.mu.Lock()
 		for _, c := range h.clients[server] {
 			h.sendLocked(c, ev)
@@ -2678,6 +2706,14 @@ func sessionsDedupKey(result []sessions.ProjectSession) (string, error) {
 		return "", err
 	}
 	return string(b), nil
+}
+
+// invalidateServerCache drops the 500ms FetchSessions cache entry for server so
+// the next poll observes post-select tmux state rather than a pre-select cache hit.
+func (h *sseHub) invalidateServerCache(server string) {
+	h.mu.Lock()
+	delete(h.cache, server)
+	h.mu.Unlock()
 }
 
 // wake coalesces requests for immediate observation. Only poll-set servers
