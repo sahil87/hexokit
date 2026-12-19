@@ -1,0 +1,22 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-19T15:19:41Z"}
+{"args":"Execute only section 4 (p2s-render) of /home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md. Investigate and reduce Board paint time and renderer CPU regressions and TUI redraw costs.","cmd":"fab-new","event":"command","ts":"2026-12-19T15:19:41Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T15:20:39Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T15:20:50Z"}
+{"action":"exit","duration_s":69,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T15:20:50Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T15:25:49Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T15:26:03Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-19T16:01:53Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-19T16:19:33Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-19T16:19:33Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-19T16:19:33Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-19T16:49:17Z"}
+{"action":"exit","driver":"fab-fff","duration_s":4994,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T16:49:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T16:49:17Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"15eaf86c","rung":"pane","stage":"review","ts":"2026-12-19T16:50:46Z"}
+{"action":"end","cli":"pi","duration_s":528,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"15eaf86c","rung":"pane","stage":"review","state":"done","ts":"2026-12-19T16:59:34Z"}
+{"action":"exit","driver":"fab-fff","duration_s":650,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-19T17:00:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-19T17:00:07Z"}
+{"event":"review","result":"passed","ts":"2026-12-19T17:00:07Z"}
+{"action":"exit","driver":"fab-fff","duration_s":72,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-19T17:01:19Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-19T17:01:19Z"}
+{"action":"exit","driver":"git-pr","duration_s":111,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-19T17:03:10Z"}

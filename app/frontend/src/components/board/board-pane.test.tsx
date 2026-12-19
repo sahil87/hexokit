@@ -1,9 +1,19 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { BoardPane } from "./board-pane";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
 
-vi.mock("@/components/terminal-client", () => ({ TerminalClient: () => null }));
+afterEach(() => {
+  cleanup();
+});
+
+const terminalPropsSpy = vi.fn();
+vi.mock("@/components/terminal-client", () => ({
+  TerminalClient: (props: Record<string, unknown>) => {
+    terminalPropsSpy(props);
+    return null;
+  },
+}));
 
 it("uses workspace color only for idle panes and keeps their border at full strength", () => {
   const entry = { server: "alpha", session: "home", windowId: "@1", windowIndex: 0, windowName: "one", orderKey: "m" };
@@ -29,4 +39,41 @@ it("uses workspace color only for idle panes and keeps their border at full stre
 
   rerender(renderPane(false, false));
   expect(pane).toHaveClass("rk-card-border", "opacity-90");
+});
+
+it("routes stable index/entry callbacks and forwards isolate to TerminalClient", () => {
+  terminalPropsSpy.mockClear();
+  const entry = { server: "alpha", session: "home", windowId: "@4", windowIndex: 0, windowName: "four", orderKey: "m" };
+  const onSelectPane = vi.fn();
+  const onUnpinEntry = vi.fn();
+  const onResizePaneStart = vi.fn();
+  const onRootElement = vi.fn();
+
+  render(
+    <FocusedTerminalProvider>
+      <BoardPane
+        entry={entry}
+        paneIndex={2}
+        isolate
+        isFocused={false}
+        showResizeHandle
+        onSelectPane={onSelectPane}
+        onUnpinEntry={onUnpinEntry}
+        onResizePaneStart={onResizePaneStart}
+        onRootElement={onRootElement}
+      />
+    </FocusedTerminalProvider>,
+  );
+
+  expect(onRootElement).toHaveBeenCalledWith(2, expect.any(HTMLDivElement));
+  expect(terminalPropsSpy).toHaveBeenCalledWith(expect.objectContaining({ isolate: true, windowId: "@4" }));
+
+  fireEvent.click(screen.getByRole("group"));
+  expect(onSelectPane).toHaveBeenCalledWith(2);
+
+  fireEvent.click(screen.getByRole("button", { name: /unpin/i }));
+  expect(onUnpinEntry).toHaveBeenCalledWith(entry);
+
+  fireEvent.pointerDown(screen.getByLabelText("resize pane"), { clientX: 320 });
+  expect(onResizePaneStart).toHaveBeenCalledWith("@4", 320);
 });
