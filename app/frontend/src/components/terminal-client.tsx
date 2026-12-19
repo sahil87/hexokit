@@ -7,7 +7,7 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { SearchAddon } from "@xterm/addon-search";
 import { ProgressAddon } from "@xterm/addon-progress";
-import { useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useOptionalToast } from "@/components/toast";
 import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
@@ -225,6 +225,83 @@ function reportWebglFallback(
   toast?.addToast(WEBGL_FALLBACK_TOAST, "info");
 }
 
+// Stagger WebglAddon attachment across animation frames so mounting N board
+// panes sends `open` ops and paints initial buffers before WebGL context and
+// texture-atlas creation occupies the main thread, while still completing all
+// 16 contexts within ~4 frames (well before steady-state settle).
+const WEBGL_ATTACH_PER_FRAME = 4;
+const MAX_MERGED_WRITE_BYTES = 16384;
+const pendingWebglAttaches: Array<() => void> = [];
+let webglAttachRafId: number | null = null;
+
+function flushWebglAttachQueue(): void {
+  webglAttachRafId = null;
+  let budget = WEBGL_ATTACH_PER_FRAME;
+  while (budget > 0 && pendingWebglAttaches.length > 0) {
+    const task = pendingWebglAttaches.shift();
+    if (task) {
+      task();
+      budget--;
+    }
+  }
+  if (pendingWebglAttaches.length > 0 && typeof requestAnimationFrame === "function") {
+    webglAttachRafId = requestAnimationFrame(flushWebglAttachQueue);
+  }
+}
+
+function scheduleWebglAttach(task: () => void): () => void {
+  if (typeof requestAnimationFrame !== "function") {
+    task();
+    return () => {};
+  }
+  pendingWebglAttaches.push(task);
+  if (webglAttachRafId === null) {
+    webglAttachRafId = requestAnimationFrame(flushWebglAttachQueue);
+  }
+  return () => {
+    const idx = pendingWebglAttaches.indexOf(task);
+    if (idx !== -1) pendingWebglAttaches.splice(idx, 1);
+    if (pendingWebglAttaches.length === 0 && webglAttachRafId !== null) {
+      cancelAnimationFrame(webglAttachRafId);
+      webglAttachRafId = null;
+    }
+  };
+}
+
+/** Merge queued binary chunks into contiguous Uint8Arrays capped at
+ *  MAX_MERGED_WRITE_BYTES so 60 fps TUI redraws coalesce into one write per
+ *  frame without creating mega-writes that stall rAF during 20 MB floods.
+ *  Zero-copy when a single chunk is queued. */
+function mergeBinaryBuffers(buffers: Uint8Array[]): Uint8Array[] {
+  if (buffers.length <= 1) return buffers;
+  const out: Uint8Array[] = [];
+  let start = 0;
+  while (start < buffers.length) {
+    let end = start;
+    let total = 0;
+    while (end < buffers.length) {
+      const len = buffers[end].length;
+      if (end > start && total + len > MAX_MERGED_WRITE_BYTES) break;
+      total += len;
+      end++;
+      if (total >= MAX_MERGED_WRITE_BYTES) break;
+    }
+    if (end - start === 1) {
+      out.push(buffers[start]);
+    } else {
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (let i = start; i < end; i++) {
+        merged.set(buffers[i], offset);
+        offset += buffers[i].length;
+      }
+      out.push(merged);
+    }
+    start = end;
+  }
+  return out;
+}
+
 /**
  * The muxed relay adapter surfaced through `wsRef` is WebSocket-shaped but adds
  * a dedicated `resize(cols, rows)` op so terminal-grid resizes travel on their
@@ -383,7 +460,7 @@ function computeLinkAnchor(
  *  link click already dispatched by our capture-phase `mouseup` handler. */
 const SWALLOWED_LINK_DEDUPE_MS = 100;
 
-export function TerminalClient({
+export const TerminalClient = memo(function TerminalClient({
   hideTmuxStatus = false,
   sessionName,
   windowId,
@@ -871,6 +948,7 @@ export function TerminalClient({
     let cancelled = false;
     let terminal: import("@xterm/xterm").Terminal | null = null;
     let fileLinkDisposable: { dispose(): void } | null = null;
+    let cancelWebglAttach: (() => void) | null = null;
     let resizeRafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
@@ -1039,21 +1117,30 @@ export function TerminalClient({
       //     happens the addon stops painting and the terminal FREEZES unless we
       //     dispose it — disposing drops xterm back to its DOM/canvas renderer,
       //     which keeps working. Correctness, not latency.
-      try {
-        const webgl = new WebglAddon();
-        webgl.onContextLoss(() => {
-          // Drop to the fallback renderer so output keeps flowing.
-          try { webgl.dispose(); } catch { /* already disposing */ }
-          setActiveRenderer(windowId, "canvas");
-          reportWebglFallback("context-loss", server, windowId, toastRef.current);
-        });
-        terminal.loadAddon(webgl);
-        setActiveRenderer(windowId, "webgl");
-      } catch {
-        // canvas renderer continues working
-        setActiveRenderer(windowId, "canvas");
-        reportWebglFallback("unavailable", server, windowId, toastRef.current);
-      }
+      // Record the terminal as mounted on the canvas renderer immediately so
+      // `mountedTerminalCount()` is exact before deferred WebGL attachment runs,
+      // and schedule WebglAddon via the per-frame attach queue after `init()`
+      // finishes so stream `open` ops and first paint are never blocked behind
+      // synchronous WebGL context + texture-atlas compilation.
+      setActiveRenderer(windowId, "canvas");
+      const termForWebgl = terminal;
+      cancelWebglAttach = scheduleWebglAttach(() => {
+        cancelWebglAttach = null;
+        if (cancelled || xtermRef.current !== termForWebgl) return;
+        try {
+          const webgl = new WebglAddon();
+          webgl.onContextLoss(() => {
+            try { webgl.dispose(); } catch { /* already disposing */ }
+            setActiveRenderer(windowIdRef.current, "canvas");
+            reportWebglFallback("context-loss", server, windowIdRef.current, toastRef.current);
+          });
+          termForWebgl.loadAddon(webgl);
+          setActiveRenderer(windowIdRef.current, "webgl");
+        } catch {
+          setActiveRenderer(windowIdRef.current, "canvas");
+          reportWebglFallback("unavailable", server, windowIdRef.current, toastRef.current);
+        }
+      });
 
       // Keyboard input → current WebSocket (wsRef always points to latest)
       terminal.onData((data) => {
@@ -1129,8 +1216,11 @@ export function TerminalClient({
       // before setTerminalReady disposes a terminal orphaned by an unmount that
       // raced the font-load await.
       if (cancelled || !terminalRef.current) {
+        cancelWebglAttach?.();
+        cancelWebglAttach = null;
         fileLinkDisposable?.dispose();
         fileLinkDisposable = null;
+        unsetActiveRenderer(windowId);
         try { terminal.dispose(); } catch { /* WebGL addon may throw during teardown */ }
         return;
       }
@@ -1145,6 +1235,8 @@ export function TerminalClient({
 
     return () => {
       cancelled = true;
+      cancelWebglAttach?.();
+      cancelWebglAttach = null;
       resizeObserver?.disconnect();
       if (resizeRafId) cancelAnimationFrame(resizeRafId);
       // Close any active WS on true unmount
@@ -1155,8 +1247,9 @@ export function TerminalClient({
       if (focusRef) focusRef.current = null;
       if (searchAddonRef) searchAddonRef.current = null;
       // Note: __rkTerminals register/unregister moved to the dedicated
-      // windowId-keyed effect below. __rkRenderer is set at WebGL-load time in
-      // this init effect, so its cleanup stays here.
+      // windowId-keyed effect below. __rkRenderer is owned by this init effect
+      // (keyed on windowIdRef.current on updates/teardown).
+      unsetActiveRenderer(windowIdRef.current);
       unsetActiveRenderer(windowId);
       xtermRef.current = null;
       fitAddonRef.current = null;
@@ -1927,14 +2020,16 @@ export function TerminalClient({
       const shouldNotifyEager =
         !inPlaceSwitchPendingRef.current &&
         pendingEagerPaintCbRef.current?.windowId === windowIdRef.current;
+      const chunks = mergeBinaryBuffers(binaryBuffers);
+      binaryBuffers = [];
       if (shouldTraceWrite || shouldNotifyEager) {
         const traceWin = windowIdRef.current;
         const traceIso = isolateRef.current;
         const traceRole = roleForIsolate(traceIso);
         let totalBytes = 0;
+        for (const chunk of chunks) totalBytes += chunk.length;
         if (shouldTraceWrite) {
           traceAwaitingWriteRef.current = null;
-          for (const buf of binaryBuffers) totalBytes += buf.length;
           recordSwitchTraceStage({
             stage: "xterm_write_start",
             windowId: traceWin,
@@ -1944,11 +2039,11 @@ export function TerminalClient({
             flushMode: "coalesced",
           });
         }
-        const lastIdx = binaryBuffers.length - 1;
+        const lastIdx = chunks.length - 1;
         for (let idx = 0; idx < lastIdx; idx++) {
-          terminal.write(binaryBuffers[idx]);
+          terminal.write(chunks[idx]);
         }
-        terminal.write(binaryBuffers[lastIdx], () => {
+        terminal.write(chunks[lastIdx], () => {
           if (cancelled) return;
           if (shouldTraceWrite) {
             recordSwitchTraceStage({
@@ -1972,11 +2067,10 @@ export function TerminalClient({
           if (shouldNotifyEager) flushPendingEagerPaintCb(traceWin);
         });
       } else {
-        for (const buf of binaryBuffers) {
-          terminal.write(buf);
+        for (const chunk of chunks) {
+          terminal.write(chunk);
         }
       }
-      binaryBuffers = [];
     }
 
     /** True while we are coalescing — a flush is pending or data is buffered. */
@@ -2338,4 +2432,4 @@ export function TerminalClient({
       )}
     </div>
   );
-}
+});

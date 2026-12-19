@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { TerminalClient } from "@/components/terminal-client";
 import { useFocusedTerminal } from "@/contexts/focused-terminal-context";
 import { BOARD_PANE_MIN_WIDTH } from "@/hooks/use-pane-widths";
@@ -46,15 +46,22 @@ interface BoardPaneProps {
   /** When `true`, this pane is the drag source — dimmed (`opacity-50`) as
    *  drag-source feedback, matching the server/session reorder treatment. */
   dimmed?: boolean;
-  onClick: () => void;
+  onClick?: () => void;
+  /** Stable index-based click callback (avoids per-render closures in board rows). */
+  paneIndex?: number;
+  onSelectPane?: (idx: number) => void;
   isolate?: boolean;
   onUnpin?: () => void;
+  /** Stable entry-based unpin callback (avoids per-render closures in board rows). */
+  onUnpinEntry?: (entry: BoardEntry) => void;
   /** The window's HOME session name (co9z), resolved by the parent from the
    *  sessions snapshot. Forwarded to BoardHeader for the `{session} › {window}`
    *  crumb; undefined → header falls back to `{window} · {server}`. */
   homeSession?: string;
   showResizeHandle: boolean;
   onResizeStart?: (clientX: number) => void;
+  /** Stable window-keyed resize callback (avoids per-render closures in board rows). */
+  onResizePaneStart?: (windowId: string, clientX: number) => void;
   /** HTML5 drag-SOURCE props for the pane HEADER (the drag handle:
    *  draggable + onDragStart/onDragEnd). The pane body / terminal is never
    *  draggable — a live xterm must not hijack the drag or become the drag
@@ -77,6 +84,8 @@ interface BoardPaneProps {
    * not pass it. Kept separate so the imperative-handle contract is untouched.
    */
   rootRef?: (el: HTMLDivElement | null) => void;
+  /** Stable index-based root-element callback for IntersectionObserver wiring. */
+  onRootElement?: (idx: number, el: HTMLDivElement | null) => void;
 }
 
 /**
@@ -88,8 +97,8 @@ interface BoardPaneProps {
  * the existing TerminalClient cleanup pattern (sync.Once on the relay side).
  * Re-mounting on swipe-in re-establishes the connection.
  */
-export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function BoardPane(
-  { entry, width, autofit = false, paused = false, isFocused, workspaceBorder, waiting = false, dimmed = false, onClick, isolate, onUnpin, homeSession, showResizeHandle, onResizeStart, scrollLocked, rootRef, dragHandleProps, dropTargetProps },
+export const BoardPane = memo(forwardRef<BoardPaneHandle, BoardPaneProps>(function BoardPane(
+  { entry, width, autofit = false, paused = false, isFocused, workspaceBorder, waiting = false, dimmed = false, onClick, paneIndex, onSelectPane, isolate, onUnpin, onUnpinEntry, homeSession, showResizeHandle, onResizeStart, onResizePaneStart, scrollLocked, rootRef, onRootElement, dragHandleProps, dropTargetProps },
   ref,
 ) {
   const wsRef = useRef<WebSocket | null>(null);
@@ -173,15 +182,46 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
     ? { flex: "1 1 0", minWidth: `max(${BOARD_PANE_MIN_WIDTH}px, calc(25% - 4.5px))` }
     : width !== undefined ? { width } : undefined;
 
+  const handleClick = useCallback(() => {
+    if (onClick) {
+      onClick();
+    } else if (onSelectPane && paneIndex !== undefined) {
+      onSelectPane(paneIndex);
+    }
+  }, [onClick, onSelectPane, paneIndex]);
+
+  const handleUnpin = useCallback(() => {
+    if (onUnpin) {
+      onUnpin();
+    } else if (onUnpinEntry) {
+      onUnpinEntry(entry);
+    }
+  }, [onUnpin, onUnpinEntry, entry]);
+  const effectiveOnUnpin = onUnpin || onUnpinEntry ? handleUnpin : undefined;
+
+  const handleResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (onResizeStart) {
+      onResizeStart(e.clientX);
+    } else if (onResizePaneStart) {
+      onResizePaneStart(entry.windowId, e.clientX);
+    }
+  }, [onResizeStart, onResizePaneStart, entry.windowId]);
+
+  const setRootNode = useCallback((el: HTMLDivElement | null) => {
+    containerRef.current = el;
+    rootRef?.(el);
+    if (onRootElement && paneIndex !== undefined) {
+      onRootElement(paneIndex, el);
+    }
+  }, [rootRef, onRootElement, paneIndex]);
+
   return (
     <div
-      ref={(el) => {
-        containerRef.current = el;
-        rootRef?.(el);
-      }}
+      ref={setRootNode}
       role="group"
       aria-label={`board pane ${entry.windowName}${waiting ? " (agent waiting)" : ""}`}
-      onClick={onClick}
+      onClick={handleClick}
       // Drop TARGET is the whole pane root (not just the header): onDragOver /
       // onDrop attach here so a release over the pane BODY still commits the
       // move. The drag SOURCE stays header-only (dragHandleProps below).
@@ -215,7 +255,7 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
     >
       <BoardHeader
         entry={entry}
-        onUnpin={onUnpin}
+        onUnpin={effectiveOnUnpin}
         homeSession={homeSession}
         dragHandleProps={dragHandleProps}
         className={contentOpacity}
@@ -239,16 +279,13 @@ export const BoardPane = forwardRef<BoardPaneHandle, BoardPaneProps>(function Bo
           />
         )}
       </div>
-      {showResizeHandle && onResizeStart && (
+      {showResizeHandle && (onResizeStart || onResizePaneStart) && (
         <div
           aria-label="resize pane"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onResizeStart(e.clientX);
-          }}
+          onPointerDown={handleResizePointerDown}
           className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-text-secondary/30 hidden coarse:hidden md:block"
         />
       )}
     </div>
   );
-});
+}));

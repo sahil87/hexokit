@@ -404,3 +404,96 @@ func TestTerminalsZstd_DrainReadyCreditsUncompressedBytes(t *testing.T) {
 		t.Fatalf("expected compressed wire len (%d) < raw payload len (%d)", writtenWireLen, len(payload))
 	}
 }
+
+func TestTerminalsWS_DrainReadyCoalescesSub4KiBBulkAndPreservesOrderAndCredits(t *testing.T) {
+	enc, err := newTerminalsZstdEncoder()
+	if err != nil {
+		t.Fatalf("newTerminalsZstdEncoder: %v", err)
+	}
+	defer enc.Close()
+
+	var written []outFrame
+	st := &stream{
+		id:     7,
+		queue:  make(chan outFrame, 8),
+		closed: make(chan struct{}),
+	}
+	tc := &terminalsConn{
+		streams: map[uint32]*stream{7: st},
+		wake:    make(chan struct{}, 1),
+		done:    make(chan struct{}),
+		writeFrame: func(f outFrame) error {
+			written = append(written, f)
+			return nil
+		},
+	}
+
+	// 1. Enqueue three ~2 KiB ANSI TUI frames followed by a short 12 B echo
+	//    and a control frame: the three bulk frames coalesce into one <= 8 KiB
+	//    frame with summed creditBytes, while the short echo and control frame
+	//    remain strictly ordered after them (parked via st.peeked).
+	p1 := makeANSITUIPayload(1, 20)
+	p2 := makeANSITUIPayload(2, 20)
+	p3 := makeANSITUIPayload(3, 20)
+	shortEcho := []byte("echo-reply!\n")
+	ctrlClose := []byte(`{"op":"closed","id":7,"code":1000}`)
+
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, p1), creditBytes: uint32(len(p1))}
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, p2), creditBytes: uint32(len(p2))}
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, p3), creditBytes: uint32(len(p3))}
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, shortEcho), creditBytes: uint32(len(shortEcho))}
+	st.queue <- outFrame{control: ctrlClose}
+
+	wrote, err := tc.drainReady()
+	if err != nil || !wrote {
+		t.Fatalf("first drainReady() = (%v, %v), want (true, nil)", wrote, err)
+	}
+	if len(written) != 1 {
+		t.Fatalf("first drainReady wrote %d frames, want 1 coalesced bulk frame", len(written))
+	}
+	wantBulk := append(append(append([]byte{}, p1...), p2...), p3...)
+	if !bytes.Equal(written[0].data[4:], wantBulk) {
+		t.Fatalf("coalesced payload mismatch: got %d bytes, want %d", len(written[0].data)-4, len(wantBulk))
+	}
+	if int(written[0].creditBytes) != len(wantBulk) {
+		t.Fatalf("coalesced creditBytes = %d, want %d", written[0].creditBytes, len(wantBulk))
+	}
+	// Coalesced bulk compresses with zstd (flag 0x01) and shrinks substantially.
+	encodedBulk := enc.EncodeBinaryFrame(written[0].data)
+	if encodedBulk[4] != terminalEncFlagZstd || len(encodedBulk) >= len(wantBulk)/5 {
+		t.Fatalf("coalesced bulk encoding: flag=0x%02x wire=%d raw=%d", encodedBulk[4], len(encodedBulk), len(wantBulk))
+	}
+
+	// Second pass drains the peeked short echo (bypasses zstd <= 64 B) and control frame in FIFO order.
+	wrote, err = tc.drainReady()
+	if err != nil || !wrote {
+		t.Fatalf("second drainReady() = (%v, %v), want (true, nil)", wrote, err)
+	}
+	if len(written) != 3 {
+		t.Fatalf("after second drainReady wrote %d frames, want 3", len(written))
+	}
+	if !bytes.Equal(written[1].data[4:], shortEcho) {
+		t.Fatalf("frame[1] = %q, want short echo %q", written[1].data[4:], shortEcho)
+	}
+	encodedShort := enc.EncodeBinaryFrame(written[1].data)
+	if encodedShort[4] != terminalEncFlagRaw || !bytes.Equal(encodedShort[5:], shortEcho) {
+		t.Fatalf("small-frame bypass failed on trailing echo: flag=0x%02x", encodedShort[4])
+	}
+	if !bytes.Equal(written[2].control, ctrlClose) {
+		t.Fatalf("frame[2] control = %q, want %q", written[2].control, ctrlClose)
+	}
+
+	// 2. Full 4096 B bulk frames are NOT merged so round-robin quantum stays bounded.
+	written = nil
+	fullA := bytes.Repeat([]byte("A"), streamFrameSize)
+	fullB := bytes.Repeat([]byte("B"), streamFrameSize)
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, fullA), creditBytes: uint32(len(fullA))}
+	st.queue <- outFrame{data: buildRawBinaryFrame(7, fullB), creditBytes: uint32(len(fullB))}
+	wrote, err = tc.drainReady()
+	if err != nil || !wrote {
+		t.Fatalf("full-frame drainReady() = (%v, %v), want (true, nil)", wrote, err)
+	}
+	if len(written) != 1 || !bytes.Equal(written[0].data[4:], fullA) {
+		t.Fatalf("full 4KiB frame should not coalesce: got %d frames len=%d", len(written), len(written[0].data)-4)
+	}
+}

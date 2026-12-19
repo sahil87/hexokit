@@ -3141,4 +3141,82 @@ describe("TerminalClient switch stage tracing", () => {
     expect(firstRaf?.role).toBe("borrowed");
     expect(JSON.stringify(snap)).not.toContain("SECRET_TERMINAL_OUTPUT");
   });
+
+  it("merges queued sub-16KiB chunks into a single terminal.write per frame while capping giant floods", async () => {
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <TerminalClient
+            sessionName="test-session"
+            windowId="@0"
+            server="default"
+            wsRef={createWsRef()}
+          />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    await act(async () => {});
+    await act(async () => {});
+    const stream = MockStream.instances.at(-1)!;
+    const term = terminalSpies();
+    act(() => {
+      stream.emitOpened(true);
+      // First chunk consumes pendingReset immediately; follow-up chunks within
+      // the same frame coalesce onto rAF.
+      stream.emitData("init");
+    });
+    term.write.mockClear();
+
+    const chunkA = "A".repeat(2000);
+    const chunkB = "B".repeat(2000);
+    const chunkC = "C".repeat(2000);
+    act(() => {
+      stream.emitData(chunkA);
+      stream.emitData(chunkB);
+      stream.emitData(chunkC);
+      runRafCallbacks();
+    });
+
+    expect(term.write).toHaveBeenCalledTimes(1);
+    const written = term.write.mock.calls[0]?.[0] as Uint8Array;
+    expect(new TextDecoder().decode(written)).toBe(chunkA + chunkB + chunkC);
+
+    // Giant burst (>16 KiB) splits cleanly across bounded writes instead of one mega-write.
+    term.write.mockClear();
+    const big1 = "X".repeat(12000);
+    const big2 = "Y".repeat(12000);
+    act(() => {
+      stream.emitData(big1);
+      stream.emitData(big2);
+      runRafCallbacks();
+    });
+    expect(term.write).toHaveBeenCalledTimes(2);
+    const combined =
+      new TextDecoder().decode(term.write.mock.calls[0]?.[0] as Uint8Array) +
+      new TextDecoder().decode(term.write.mock.calls[1]?.[0] as Uint8Array);
+    expect(combined).toBe(big1 + big2);
+  });
+
+  it("cancels deferred WebglAddon attachment cleanly when unmounted before rAF fires", async () => {
+    vi.mocked(WebglAddon).mockClear();
+    const { unmount } = render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <TerminalClient
+            sessionName="test-session"
+            windowId="@9"
+            server="default"
+            wsRef={createWsRef()}
+          />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    // Let init() finish up to setTerminalReady(true) without draining rAF.
+    await act(async () => {});
+    unmount();
+    act(() => {
+      runRafCallbacks();
+    });
+    expect(vi.mocked(WebglAddon)).not.toHaveBeenCalled();
+  });
 });

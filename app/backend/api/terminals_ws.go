@@ -330,6 +330,12 @@ func (f outFrame) short() bool  { return f.control != nil || len(f.data) <= 4+sh
 type stream struct {
 	id    uint32
 	queue chan outFrame // bounded (streamQueueDepth); full ⇒ PTY/mux pump pauses
+	// peeked holds at most one frame popped from queue by the single writer
+	// goroutine during Phase 2 bulk coalescing when the next queued frame
+	// cannot be merged (control/short frame or exceeds streamFrameSize). Owned
+	// exclusively by runWriter/drainReady — no mutex needed.
+	hasPeeked bool
+	peeked    outFrame
 
 	server    string
 	muxHandle *tmuxmux.StreamHandle
@@ -1510,6 +1516,73 @@ func (tc *terminalsConn) runWriter() {
 	}
 }
 
+// dequeueNext pops the next queued frame for st without blocking, preferring
+// any writer-private peeked frame left over from the previous pass.
+func (st *stream) dequeueNext() (outFrame, bool) {
+	if st.hasPeeked {
+		f := st.peeked
+		st.peeked = outFrame{}
+		st.hasPeeked = false
+		return f, true
+	}
+	select {
+	case f := <-st.queue:
+		return f, true
+	default:
+		return outFrame{}, false
+	}
+}
+
+// maxCoalescedBulkBytes bounds how many bytes of already-queued sub-4KiB bulk
+// frames (e.g., 2 KiB TUI redraws or 800 B board updates) drainReady merges
+// into one WebSocket frame before zstd encoding. Full streamFrameSize (4096 B)
+// chunks are left unmerged so round-robin fairness and echo-under-flood
+// latency stay unchanged.
+const maxCoalescedBulkBytes = 2 * streamFrameSize
+
+// coalesceBulk appends additional queued bulk data frames from st onto head
+// while the merged payload stays within maxCoalescedBulkBytes, preserving
+// strict per-stream FIFO order and bounding the round-robin bulk quantum. Any
+// non-mergeable next frame (control, short, or exceeding the cap) is parked in
+// st.peeked for the next pass.
+func coalesceBulk(st *stream, head outFrame) outFrame {
+	if head.control != nil || len(head.data) < 4 || len(head.data) >= 4+streamFrameSize {
+		return head
+	}
+	var merged []byte
+	credits := head.creditBytes
+	for {
+		next, ok := st.dequeueNext()
+		if !ok {
+			break
+		}
+		if next.control != nil || next.short() || len(next.data) <= 4 {
+			st.peeked = next
+			st.hasPeeked = true
+			break
+		}
+		curLen := len(head.data)
+		if merged != nil {
+			curLen = len(merged)
+		}
+		if curLen-4+len(next.data)-4 > maxCoalescedBulkBytes {
+			st.peeked = next
+			st.hasPeeked = true
+			break
+		}
+		if merged == nil {
+			merged = make([]byte, len(head.data), 4+maxCoalescedBulkBytes)
+			copy(merged, head.data)
+		}
+		merged = append(merged, next.data[4:]...)
+		credits += next.creditBytes
+	}
+	if merged == nil {
+		return head
+	}
+	return outFrame{data: merged, creditBytes: credits}
+}
+
 // drainReady performs ONE scheduling pass in two phases so that short/control
 // frames are written ahead of bulk output ACROSS streams, not merely within a
 // stream: phase 1 drains every stream's head-of-queue short/control frames
@@ -1533,41 +1606,41 @@ func (tc *terminalsConn) drainReady() (bool, error) {
 	// echo never wait behind ANY stream's bulk.
 	for i, st := range streams {
 		for {
-			select {
-			case f := <-st.queue:
-				if !f.short() {
-					// A bulk frame surfaced — already dequeued, so stash it for
-					// phase 2 (preserving per-stream order) and move on. At most
-					// one bulk per stream per pass keeps the round-robin fair.
-					stashedBulk[i] = f
-					hasBulk[i] = true
-					goto nextStreamShort
-				}
-				if err := tc.writeFrame(f); err != nil {
-					return wrote, err
-				}
-				if f.creditBytes > 0 && st.muxHandle != nil {
-					st.muxHandle.AckBytes(f.creditBytes)
-				}
-				wrote = true
-			default:
-				goto nextStreamShort
+			f, ok := st.dequeueNext()
+			if !ok {
+				break
 			}
+			if !f.short() {
+				// A bulk frame surfaced — already dequeued, so stash it for
+				// phase 2 (preserving per-stream order) and move on. At most
+				// one bulk quantum per stream per pass keeps round-robin fair.
+				stashedBulk[i] = f
+				hasBulk[i] = true
+				break
+			}
+			if err := tc.writeFrame(f); err != nil {
+				return wrote, err
+			}
+			if f.creditBytes > 0 && st.muxHandle != nil {
+				st.muxHandle.AckBytes(f.creditBytes)
+			}
+			wrote = true
 		}
-	nextStreamShort:
 	}
 
-	// Phase 2 — bulk tier: write the stashed bulk frames round-robin (one per
-	// stream), now that every stream's short/control frames are already out.
+	// Phase 2 — bulk tier: write the stashed bulk frames round-robin (one
+	// bounded quantum per stream), coalescing queued sub-4KiB bulk chunks for
+	// the same stream to cut WebSocket framing and zstd decode overhead.
 	for i := range streams {
 		if !hasBulk[i] {
 			continue
 		}
-		if err := tc.writeFrame(stashedBulk[i]); err != nil {
+		frame := coalesceBulk(streams[i], stashedBulk[i])
+		if err := tc.writeFrame(frame); err != nil {
 			return wrote, err
 		}
-		if stashedBulk[i].creditBytes > 0 && streams[i].muxHandle != nil {
-			streams[i].muxHandle.AckBytes(stashedBulk[i].creditBytes)
+		if frame.creditBytes > 0 && streams[i].muxHandle != nil {
+			streams[i].muxHandle.AckBytes(frame.creditBytes)
 		}
 		wrote = true
 	}

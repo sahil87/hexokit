@@ -368,6 +368,12 @@ export class RelayMux {
     }
   }
 
+  /** Pre-open the `/ws/terminals` socket so its handshake overlaps with route
+   *  data fetches and terminal mount before the first `openStream` arrives. */
+  preconnect(): void {
+    this.connect();
+  }
+
   /** True while the underlying socket is open (consumed by the wsRef adapter's
    *  readyState shim in terminal-client.tsx). */
   isOpen(): boolean {
@@ -940,28 +946,27 @@ export class RelayMux {
   }
 
   private handleData(buf: ArrayBuffer): void {
+    const bytes = new Uint8Array(buf);
     if (!this.zstdEnabled) {
-      if (buf.byteLength < 4) return;
-      const view = new DataView(buf);
-      const id = view.getUint32(0, false); // big-endian
+      if (bytes.byteLength < 4) return;
+      const id = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
       const s = this.streams.get(id);
       if (!s || !s.onData) return;
-      s.onData(new Uint8Array(buf, 4));
+      s.onData(bytes.subarray(4));
       return;
     }
-    if (buf.byteLength < 5) return;
-    const view = new DataView(buf);
-    const id = view.getUint32(0, false); // big-endian
-    const flag = view.getUint8(4);
+    if (bytes.byteLength < 5) return;
+    const id = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+    const flag = bytes[4];
     const s = this.streams.get(id);
     if (!s || !s.onData) return;
     if (flag === ENC_FLAG_RAW) {
-      s.onData(new Uint8Array(buf, 5));
+      s.onData(bytes.subarray(5));
       return;
     }
     if (flag === ENC_FLAG_ZSTD) {
       try {
-        s.onData(decompressZstd(new Uint8Array(buf, 5)));
+        s.onData(decompressZstd(bytes.subarray(5)));
       } catch {
         // Drop corrupt compressed frame safely without tearing down other streams.
       }

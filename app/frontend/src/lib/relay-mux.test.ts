@@ -1507,4 +1507,26 @@ describe("RelayMux opt-in switch tracing", () => {
     expect(snap.events.some((e) => e.stage === "stream_closed_recv" && e.role === "borrowed")).toBe(true);
     mux.close();
   });
+
+  it("preconnect() opens /ws/terminals eagerly, is idempotent, and honors close/suspend guards", async () => {
+    const mux = new RelayMux();
+    mux.preconnect();
+    mux.preconnect();
+    expect(MockWebSocket.instances).toHaveLength(1);
+    await vi.runAllTicks();
+
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(controlsOfOp(MockWebSocket.instances[0], "open")).toHaveLength(1);
+    s.close();
+
+    mux.setSystemSuspended(true);
+    MockWebSocket.instances[0].drop();
+    mux.preconnect();
+    expect(MockWebSocket.instances).toHaveLength(1);
+    mux.close();
+    mux.setSystemSuspended(false);
+    mux.preconnect();
+    expect(MockWebSocket.instances).toHaveLength(1);
+  });
 });

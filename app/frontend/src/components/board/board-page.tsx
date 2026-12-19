@@ -48,6 +48,7 @@ import { useBoardPaneReorder } from "@/hooks/use-board-pane-reorder";
 import { computeMoveNeighbors, focusedIndexForKey, shouldFocusPane } from "@/lib/board-reorder";
 import { isWaiting } from "@/lib/waiting";
 import { withShortcutHints, chordHintFor } from "@/lib/keybindings";
+import { relayMux } from "@/lib/relay-mux";
 import { runComposeToggleChord } from "@/lib/compose-strip-events";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
@@ -137,6 +138,25 @@ function BoardPageContent({ name }: { name: string }) {
   // equal-share flex items filling the row; stored per-pane widths are left
   // untouched so toggling off restores the hand-tuned layout.
   const { autofit, toggleAutofit } = useBoardAutofit(name);
+
+  // Pre-open `/ws/terminals` on board mount so its TLS + WS upgrade overlaps
+  // with `GET /api/boards/{name}` and xterm initialization instead of adding a
+  // serial RTT after all panes finish mounting.
+  useEffect(() => {
+    relayMux.preconnect();
+  }, []);
+
+  const handleUnpinEntry = useCallback(
+    (e: ReturnType<typeof useBoardEntries>["entries"][number]) => {
+      unpin(e.server, e.windowId, name);
+    },
+    [unpin, name],
+  );
+
+  const getPaneWidth = useCallback(
+    (id: string) => getWidth(id) || BOARD_PANE_DEFAULT_WIDTH,
+    [getWidth],
+  );
 
   // Session/window creation handlers — match AppShell's wiring so the unified
   // Sidebar can fire the same optimistic flows on the board route. The server
@@ -1212,8 +1232,8 @@ function BoardPageContent({ name }: { name: string }) {
             <MobileCarousel
               entries={entries}
               carouselIndex={carouselIndex}
-              isolate={definition !== undefined}
-              onUnpin={definition ? undefined : (e) => unpin(e.server, e.windowId, name)}
+              isRoleBoard={definition !== undefined}
+              onUnpin={definition ? undefined : handleUnpinEntry}
               paneRefs={paneRefs}
               focusedIndex={focusedIndex}
               onPaneClick={handlePaneClick}
@@ -1227,11 +1247,11 @@ function BoardPageContent({ name }: { name: string }) {
               entries={entries}
               board={name}
               reorder={reorderWithFollow}
-              getWidth={(id) => (getWidth(id) || BOARD_PANE_DEFAULT_WIDTH)}
+              getWidth={getPaneWidth}
               autofit={autofit}
               onResizeStart={handleResizeStart}
-              isolate={definition !== undefined}
-              onUnpin={definition ? undefined : (e) => unpin(e.server, e.windowId, name)}
+              isRoleBoard={definition !== undefined}
+              onUnpin={definition ? undefined : handleUnpinEntry}
               paneRefs={paneRefs}
               focusedIndex={focusedIndex}
               onPaneClick={handlePaneClick}
@@ -1306,7 +1326,7 @@ function DesktopRow({
   getWidth,
   autofit,
   onResizeStart,
-  isolate,
+  isRoleBoard,
   onUnpin,
   paneRefs,
   focusedIndex,
@@ -1325,7 +1345,11 @@ function DesktopRow({
    *  the pixel width is not passed while on; stored widths are left untouched. */
   autofit: boolean;
   onResizeStart: (windowId: string, clientX: number) => void;
-  isolate: boolean;
+  /** True for built-in role boards (Conductors/Operators): disables drag
+   *  reorder and formats the tile header crumb as `{workspace} › {window}`.
+   *  Relay streams for ALL board panes pass `isolate={true}` so stream-mux
+   *  avoids per-pane pin-session probes while legacy still prefers `_rk-pin-*`. */
+  isRoleBoard: boolean;
   onUnpin?: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
   paneRefs: React.MutableRefObject<Array<BoardPaneHandle | null>>;
   focusedIndex: number;
@@ -1449,9 +1473,19 @@ function DesktopRow({
   // Authoritative index by `server:windowId` key. Bookkeeping (paneRefs,
   // focus, visibility cap) keys on this so a pane keeps its identity while its
   // DISPLAY position shifts under the optimistic drag override.
-  const authIdxByKey = new Map<string, number>(
-    entries.map((e, i) => [`${e.server}:${e.windowId}`, i]),
+  const authIdxByKey = useMemo(
+    () => new Map<string, number>(entries.map((e, i) => [`${e.server}:${e.windowId}`, i])),
+    [entries],
   );
+
+  const handlePaneRootElement = useCallback((idx: number, el: HTMLDivElement | null) => {
+    if (el) {
+      el.dataset.paneIndex = String(idx);
+      if (idx >= 0) paneElsRef.current.set(idx, el);
+    } else if (idx >= 0) {
+      paneElsRef.current.delete(idx);
+    }
+  }, []);
 
   return (
     <div ref={rowRef} className="h-full w-full overflow-x-auto flex gap-[6px]">
@@ -1460,23 +1494,17 @@ function DesktopRow({
         // Authoritative index (fallback to a display-stable value if a pane
         // appears only in the override, e.g. mid-drag pin — should not happen).
         const authIdx = authIdxByKey.get(key) ?? -1;
-        const drag = isolate ? undefined : getHandleProps(entry.server, entry.windowId);
+        const drag = isRoleBoard ? undefined : getHandleProps(entry.server, entry.windowId);
         return (
           <BoardPane
             key={key}
             ref={(el) => {
               if (authIdx >= 0) paneRefs.current[authIdx] = el;
             }}
-            rootRef={(el) => {
-              if (el) {
-                el.dataset.paneIndex = String(authIdx);
-                if (authIdx >= 0) paneElsRef.current.set(authIdx, el);
-              } else if (authIdx >= 0) {
-                paneElsRef.current.delete(authIdx);
-              }
-            }}
+            paneIndex={authIdx}
+            onRootElement={handlePaneRootElement}
             entry={entry}
-            isolate={isolate}
+            isolate
             workspaceBorder={workspaceBorders.get(entry.server)}
             // Autofit ignores the stored pixel width (equal-share flex item);
             // off passes the persisted per-pane width. Not reading `getWidth`
@@ -1487,11 +1515,11 @@ function DesktopRow({
             isFocused={authIdx === focusedIndex}
             dimmed={draggingKey === key}
             waiting={waitingWindowIds.has(key)}
-            homeSession={isolate ? entry.server : homeSessionByKey.get(key)}
-            onClick={() => onPaneClick(authIdx)}
-            onUnpin={onUnpin && (() => onUnpin(entry))}
+            homeSession={isRoleBoard ? entry.server : homeSessionByKey.get(key)}
+            onSelectPane={onPaneClick}
+            onUnpinEntry={onUnpin}
             showResizeHandle={!autofit}
-            onResizeStart={(clientX) => onResizeStart(entry.windowId, clientX)}
+            onResizePaneStart={onResizeStart}
             scrollLocked={scrollLocked}
             dragHandleProps={drag?.handle}
             dropTargetProps={drag?.drop}
@@ -1505,7 +1533,7 @@ function DesktopRow({
 function MobileCarousel({
   entries,
   carouselIndex,
-  isolate,
+  isRoleBoard,
   onUnpin,
   paneRefs,
   focusedIndex,
@@ -1517,7 +1545,7 @@ function MobileCarousel({
 }: {
   entries: ReturnType<typeof useBoardEntries>["entries"];
   carouselIndex: number;
-  isolate: boolean;
+  isRoleBoard: boolean;
   onUnpin?: (entry: ReturnType<typeof useBoardEntries>["entries"][number]) => void;
   paneRefs: React.MutableRefObject<Array<BoardPaneHandle | null>>;
   focusedIndex: number;
@@ -1542,8 +1570,9 @@ function MobileCarousel({
               ref={(el) => {
                 paneRefs.current[idx] = el;
               }}
+              paneIndex={idx}
               entry={entry}
-              isolate={isolate}
+              isolate
               workspaceBorder={workspaceBorders.get(entry.server)}
               // No `width` prop — mobile carousel uses CSS (`w-full`) so the
               // pane stays reactive to viewport changes (orientation/resize)
@@ -1553,9 +1582,9 @@ function MobileCarousel({
               paused={idx !== carouselIndex}
               isFocused={idx === focusedIndex}
               waiting={waitingWindowIds.has(`${entry.server}:${entry.windowId}`)}
-              homeSession={isolate ? entry.server : homeSessionByKey.get(`${entry.server}:${entry.windowId}`)}
-              onClick={() => onPaneClick(idx)}
-              onUnpin={onUnpin && (() => onUnpin(entry))}
+              homeSession={isRoleBoard ? entry.server : homeSessionByKey.get(`${entry.server}:${entry.windowId}`)}
+              onSelectPane={onPaneClick}
+              onUnpinEntry={onUnpin}
               showResizeHandle={false}
               scrollLocked={scrollLocked}
             />
