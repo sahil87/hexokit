@@ -1433,22 +1433,23 @@ func (tc *terminalsConn) resizeStream(id uint32, cols, rows uint16) {
 	st := tc.streams[id]
 	var ptmx *os.File
 	var muxHandle *tmuxmux.StreamHandle
-	skipMuxResize := false
 	if st != nil {
 		ptmx = st.ptmx
 		muxHandle = st.muxHandle
-		if muxHandle != nil {
-			if st.muxCols == cols && st.muxRows == rows {
-				skipMuxResize = true
-			} else {
-				st.muxCols = cols
-				st.muxRows = rows
-			}
-		}
 	}
 	tc.mu.Unlock()
 	if muxHandle != nil {
-		if skipMuxResize {
+		st.switchMu.Lock()
+		defer st.switchMu.Unlock()
+		tc.mu.Lock()
+		cur := tc.streams[id]
+		skip := cur != st || (st.muxCols == cols && st.muxRows == rows)
+		if !skip {
+			st.muxCols = cols
+			st.muxRows = rows
+		}
+		tc.mu.Unlock()
+		if skip {
 			return
 		}
 		_ = muxHandle.Resize(cols, rows)
