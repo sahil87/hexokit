@@ -26,6 +26,7 @@ usage: just bench-terminal [flags]
   --only <list>              Comma-separated subset of: switch,echo,flood,board,go
                              (default: switch,echo,flood,board,go)
   --relay <auto|mux|legacy>  Pass RK_TERMINAL_MUX=<val> to backend (default: auto)
+  --enc <zstd|none>          Pass RK_TERMINAL_ENC=<val> to backend (default: zstd)
   --tmux-bin <path>          Use custom tmux binary (prepends dirname to PATH and
                              sets RK_TEST_STOCK_TMUX=1)
   --label <name>             Human label recorded in JSON metadata
@@ -40,6 +41,7 @@ save_path=""
 wan=""
 only_raw="switch,echo,flood,board,go"
 relay="auto"
+enc="zstd"
 tmux_bin=""
 label=""
 
@@ -82,6 +84,11 @@ while [[ $# -gt 0 ]]; do
     --relay)
       need_arg "$1" "$#"
       relay="$2"
+      shift
+      ;;
+    --enc)
+      need_arg "$1" "$#"
+      enc="$2"
       shift
       ;;
     --tmux-bin)
@@ -131,6 +138,14 @@ case "$relay" in
   auto|mux|legacy) ;;
   *)
     echo "ERROR: invalid --relay '$relay' (expected auto, mux, or legacy)" >&2
+    exit 2
+    ;;
+esac
+
+case "$enc" in
+  zstd|none) ;;
+  *)
+    echo "ERROR: invalid --enc '$enc' (expected zstd or none)" >&2
     exit 2
     ;;
 esac
@@ -341,6 +356,7 @@ run_pass() {
     local -a env_args=(
       "RK_E2E_LANE=bench"
       "RK_TERMINAL_MUX=$relay"
+      "RK_TERMINAL_ENC=$enc"
       "BENCH_BROWSER_OUT_JSON=$browser_file"
       "BENCH_ONLY=$browser_only_csv"
       "BENCH_RELAY=$relay"

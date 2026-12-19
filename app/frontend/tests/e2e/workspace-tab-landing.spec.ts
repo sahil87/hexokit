@@ -138,7 +138,7 @@ test.describe("Workspace tab landing & Host Overview sidebar", () => {
     await page.addInitScript(() => {
       localStorage.setItem("hexokit-recent-servers", JSON.stringify(["beta", "alpha"]));
     });
-    await page.routeWebSocket("**/ws/terminals", () => {});
+    await page.routeWebSocket(/\/ws\/terminals/, () => {});
     await mockStateSocket(page, {
       sessionsByServer: {
         beta: JSON.stringify([

@@ -1,0 +1,58 @@
+id: 0w2t
+name: 261219-0w2t-terminals-ws-streaming-zstd
+created: 2026-12-19T07:40:03Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 14
+    acceptance_completed: 14
+confidence:
+    certain: 6
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.2
+        reversibility: 90.0
+        competence: 91.7
+        disambiguation: 88.3
+stage_metrics:
+    intake: {started_at: "2026-12-19T07:40:03Z", driver: fab-new, iterations: 1, completed_at: "2026-12-19T07:46:15Z", first_started_at: "2026-12-19T07:40:03Z", active_s: 105}
+    apply: {started_at: "2026-12-19T07:46:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T08:37:50Z", first_started_at: "2026-12-19T07:46:15Z", active_s: 3095}
+    review: {started_at: "2026-12-19T08:37:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T08:53:19Z", first_started_at: "2026-12-19T08:37:50Z", active_s: 929}
+    hydrate: {started_at: "2026-12-19T08:53:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T08:54:20Z", first_started_at: "2026-12-19T08:53:19Z", active_s: 61}
+    ship: {started_at: "2026-12-19T08:54:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T08:55:33Z", first_started_at: "2026-12-19T08:54:20Z", active_s: 73}
+prs:
+    - https://github.com/shllai/hexokit/pull/1489
+base_branch: hexokit-perf
+change_type_source: explicit
+true_impact:
+    added: 1268
+    deleted: 28
+    net: 1240
+    excluding:
+        added: 854
+        deleted: 25
+        net: 829
+    tests:
+        added: 569
+        deleted: 8
+        net: 561
+    computed_at: "2026-12-19T08:55:33Z"
+    computed_at_stage: ship
+summary: Add negotiated per-connection zstd compression on /ws/terminals (?enc=zstd, hello handshake, 64B bypass, static fzstd decoder, --enc bench plumbing)
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-19T08:55:33Z

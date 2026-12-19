@@ -478,6 +478,24 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 
 	forceLegacy := r.URL.Query().Get("relay") == string(TerminalMuxLegacy)
 
+	var zstdEnc *terminalsZstdEncoder
+	if negotiateTerminalEnc(r.URL.Query().Get("enc"), terminalEncModeFromEnv()) == TerminalEncZstd {
+		enc, encErr := newTerminalsZstdEncoder()
+		if encErr != nil {
+			slog.Warn("terminals: failed to create zstd encoder; falling back to uncompressed", "err", encErr)
+		} else {
+			// Emit `hello` synchronously before starting the writer goroutine so
+			// it is guaranteed to precede every `opened` and binary frame on the
+			// wire while preserving gorilla/websocket's single-writer invariant.
+			conn.SetWriteDeadline(time.Now().Add(terminalsWriteWait))
+			if writeErr := conn.WriteMessage(websocket.TextMessage, mustMarshalHello(TerminalEncZstd)); writeErr != nil {
+				enc.Close()
+				return
+			}
+			zstdEnc = enc
+		}
+	}
+
 	// Own lifecycle context rooted at Background — NOT r.Context(): after the WS
 	// upgrade the connection is hijacked and some servers cancel the request
 	// context, which would kill the writer immediately (same rationale as
@@ -499,7 +517,11 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 		if f.isText() {
 			return conn.WriteMessage(websocket.TextMessage, f.control)
 		}
-		return conn.WriteMessage(websocket.BinaryMessage, f.data)
+		payload := f.data
+		if zstdEnc != nil {
+			payload = zstdEnc.EncodeBinaryFrame(payload)
+		}
+		return conn.WriteMessage(websocket.BinaryMessage, payload)
 	}
 
 	writerDone := make(chan struct{})
@@ -587,6 +609,9 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 
 	tc.teardown()
 	<-writerDone
+	if zstdEnc != nil {
+		zstdEnc.Close()
+	}
 }
 
 // handleDataFrame routes a binary `[u32 BE streamId][payload]` client frame to

@@ -14,7 +14,13 @@
 // directions + JSON control ops open/opened/resize/close/closed. Stream ids are
 // client-allocated u32s, unique within a socket connection.
 
+import { decompress as decompressZstd } from "fzstd";
 import { onShellPowerChanged } from "./shell";
+
+// Server → client binary payload flags when `{"op":"hello","enc":"zstd"}` has
+// been negotiated on the active `/ws/terminals` WebSocket.
+const ENC_FLAG_RAW = 0x00;
+const ENC_FLAG_ZSTD = 0x01;
 
 /** A live pane stream on the mux. Returned by openStream. */
 export type RelayStream = {
@@ -154,13 +160,23 @@ function hasLegacyRelayParam(): boolean {
   return new URLSearchParams(search).get("relay") === "legacy";
 }
 
+function hasEncNoneParam(): boolean {
+  const search = typeof window !== "undefined" ? window.location?.search : undefined;
+  if (typeof search !== "string" || !search) return false;
+  return new URLSearchParams(search).get("enc") === "none";
+}
+
 /** Build the `/ws/terminals` URL from the current origin (ws/wss per protocol),
- *  mirroring state-socket.ts's stateSocketURL(). Forwards `?relay=legacy` when
- *  requested for dev/benchmark A/B comparison. */
-function terminalsSocketURL(forceLegacy: boolean): string {
+ *  mirroring state-socket.ts's stateSocketURL(). Requests `?enc=zstd` unless
+ *  opted out via `?enc=none`, and forwards `?relay=legacy` when requested for
+ *  dev/benchmark A/B comparison. */
+function terminalsSocketURL(forceLegacy: boolean, encNone: boolean): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const query = forceLegacy ? "?relay=legacy" : "";
-  return `${proto}//${window.location.host}/ws/terminals${query}`;
+  const params = new URLSearchParams();
+  if (forceLegacy) params.set("relay", "legacy");
+  if (!encNone) params.set("enc", "zstd");
+  const qs = params.toString();
+  return `${proto}//${window.location.host}/ws/terminals${qs ? `?${qs}` : ""}`;
 }
 
 /** RelayMux owns one WebSocket to `/ws/terminals`. Each openStream allocates a
@@ -178,10 +194,15 @@ export class RelayMux {
   private backoff = RECONNECT_BASE_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
-  // Latched once `?relay=legacy` is observed on this instance so in-app
-  // navigation (which clears `search: {}`) cannot silently flip a legacy A/B
-  // tab back to stream-mux on a later WebSocket reconnect.
+  // Latched once `?relay=legacy` or `?enc=none` is observed on this instance so
+  // in-app navigation (which clears `search: {}`) cannot silently flip an A/B
+  // tab back on a later WebSocket reconnect.
   private relayLegacy = false;
+  private encNone = false;
+  // Set to true only after the active socket receives `{"op":"hello","enc":"zstd"}`.
+  // Reset to false on every connect/drop so older servers and plain sockets
+  // degrade transparently to uncompressed `[u32 BE id][payload]` framing.
+  private zstdEnabled = false;
   // Liveness (260723-rma2), mirroring state-socket.ts: `outstandingPingSince`
   // is set when a ping goes out with no prior ping outstanding and cleared by
   // ANY inbound frame; outstanding ≥ LIVENESS_TIMEOUT_MS ⇒ forceClose() into
@@ -354,11 +375,16 @@ export class RelayMux {
     if (hasLegacyRelayParam()) {
       this.relayLegacy = true;
     }
-    const ws = new WebSocket(terminalsSocketURL(this.relayLegacy));
+    if (hasEncNoneParam()) {
+      this.encNone = true;
+    }
+    this.zstdEnabled = false;
+    const ws = new WebSocket(terminalsSocketURL(this.relayLegacy, this.encNone));
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
     ws.onopen = () => {
+      this.zstdEnabled = false;
       this.openedAt = Date.now();
       this.backoff = RECONNECT_BASE_MS;
       // Re-issue open for every live stream. On a fresh connect for a new
@@ -384,6 +410,7 @@ export class RelayMux {
     };
 
     ws.onclose = () => {
+      this.zstdEnabled = false;
       for (const s of this.streams.values()) {
         s.mux = false;
       }
@@ -722,16 +749,19 @@ export class RelayMux {
   }
 
   private handleControl(raw: string): void {
-    let msg: { op?: string; id?: number; mux?: boolean; code?: number; reason?: string };
+    let msg: { op?: string; id?: number; mux?: boolean; enc?: string; code?: number; reason?: string };
     try {
       msg = JSON.parse(raw);
     } catch {
       return; // malformed control frame — skip
     }
-    // The id-less `pong` control op MUST be handled before the stream-id guard
-    // below (it addresses the socket, not a stream). The liveness bookkeeping
-    // already happened in onmessage (any frame counts) — just swallow it.
+    // Id-less socket-level control ops (`pong`, `hello`) MUST be handled before
+    // the stream-id guard below (they address the socket, not a stream).
     if (msg.op === "pong") return;
+    if (msg.op === "hello") {
+      this.zstdEnabled = msg.enc === "zstd";
+      return;
+    }
     if (typeof msg.id !== "number") return;
     const s = this.streams.get(msg.id);
     if (!s) return;
@@ -780,12 +810,32 @@ export class RelayMux {
   }
 
   private handleData(buf: ArrayBuffer): void {
-    if (buf.byteLength < 4) return;
+    if (!this.zstdEnabled) {
+      if (buf.byteLength < 4) return;
+      const view = new DataView(buf);
+      const id = view.getUint32(0, false); // big-endian
+      const s = this.streams.get(id);
+      if (!s || !s.onData) return;
+      s.onData(new Uint8Array(buf, 4));
+      return;
+    }
+    if (buf.byteLength < 5) return;
     const view = new DataView(buf);
     const id = view.getUint32(0, false); // big-endian
+    const flag = view.getUint8(4);
     const s = this.streams.get(id);
     if (!s || !s.onData) return;
-    s.onData(new Uint8Array(buf, 4));
+    if (flag === ENC_FLAG_RAW) {
+      s.onData(new Uint8Array(buf, 5));
+      return;
+    }
+    if (flag === ENC_FLAG_ZSTD) {
+      try {
+        s.onData(decompressZstd(new Uint8Array(buf, 5)));
+      } catch {
+        // Drop corrupt compressed frame safely without tearing down other streams.
+      }
+    }
   }
 }
 
