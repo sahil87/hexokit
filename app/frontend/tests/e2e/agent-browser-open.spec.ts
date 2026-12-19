@@ -59,7 +59,7 @@ function installOpener(home: string) {
     env: { HOME: home, PATH: path },
     timeout: 5_000,
   });
-  return { path, executable: join(home, ".local", "share", "rk", "shims", "rk-browser") };
+  return { path, executable: join(home, ".local", "share", "hexokit", "shims", "xk-browser") };
 }
 
 function callingPane(windowId: string): string {
@@ -104,7 +104,7 @@ test("agent link opens in its own tab and is reachable by toast and palette", as
     tmux(["set-option", "-s", originOption, new URL(page.url()).origin]);
     tmux([
       "split-window", "-d", "-t", agent.windowId, "/usr/bin/env",
-      `HOME=${home}`, `PATH=${opener.path}`, "BROWSER=rk-browser", opener.executable, ":4321",
+      `HOME=${home}`, `PATH=${opener.path}`, "BROWSER=xk-browser", opener.executable, ":4321",
     ]);
 
     const toast = page.getByTestId("toast-stack");
