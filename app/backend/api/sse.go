@@ -735,7 +735,21 @@ func (h *sseHub) addClientLocked(c *sseClient) {
 
 	// Send cached session snapshot immediately
 	if prev, ok := h.previousJSON[c.server]; ok && prev != "" {
-		h.sendLocked(c, hubEvent{kind: kindServer, typ: "sessions", key: c.server, data: prev})
+		var revPtr *uint64
+		var epoch string
+		if h.selectCoord != nil {
+			rev := h.previousSelectRev[c.server]
+			revPtr = &rev
+			epoch = h.selectCoord.Epoch()
+		}
+		h.sendLocked(c, hubEvent{
+			kind:        kindServer,
+			typ:         "sessions",
+			key:         c.server,
+			data:        prev,
+			selectRev:   revPtr,
+			selectEpoch: epoch,
+		})
 	}
 
 	// Send cached session-order snapshot immediately (after sessions)
@@ -1316,12 +1330,13 @@ func (h *sseHub) stateSubscribe(sc *stateConn, msg clientMsg) {
 	}
 
 	var snapshot string
-	var ackSelectRev uint64
+	var ackSelectRev *uint64
 	var ackSelectEpoch string
 	if msg.Kind == kindServer {
 		snapshot = h.previousJSON[key]
 		if snapshot != "" && h.selectCoord != nil {
-			ackSelectRev = h.previousSelectRev[key]
+			rev := h.previousSelectRev[key]
+			ackSelectRev = &rev
 			ackSelectEpoch = h.selectCoord.Epoch()
 		}
 	} else {
@@ -2391,6 +2406,9 @@ func (h *sseHub) reapServerLocked(server string) {
 	delete(h.previousJSON, server)
 	delete(h.previousSessionsKey, server)
 	delete(h.previousSelectRev, server)
+	if h.selectCoord != nil {
+		h.selectCoord.DeleteServer(server)
+	}
 	delete(h.previousRealSessions, server)
 	delete(h.orderBootstrapAttempts, server)
 	delete(h.orderBootstrapInFlight, server)
@@ -2525,7 +2543,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 		h.mu.Unlock()
 		return res
 	}
-	if !cacheHit {
+	if !cacheHit && (h.selectCoord == nil || h.selectCoord.CurrentRev(server) == snapRev) {
 		h.cache[server] = &cachedResult{data: result, fetchedAt: time.Now(), selectRev: snapRev}
 	}
 	h.attachPRStatus(result)
@@ -2582,8 +2600,11 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	// reads. Keep the last sent payload while viewers are connected, and
 	// keep the latest observation available for the first viewer otherwise.
 	var snapEpoch string
+	var snapRevPtr *uint64
 	if h.selectCoord != nil {
 		snapEpoch = h.selectCoord.Epoch()
+		rev := snapRev
+		snapRevPtr = &rev
 	}
 	h.mu.Lock()
 	changed := key != h.previousSessionsKey[server] || snapRev != h.previousSelectRev[server]
@@ -2601,7 +2622,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 			typ:         "sessions",
 			key:         server,
 			data:        jsonStr,
-			selectRev:   snapRev,
+			selectRev:   snapRevPtr,
 			selectEpoch: snapEpoch,
 		})
 		h.mu.Lock()

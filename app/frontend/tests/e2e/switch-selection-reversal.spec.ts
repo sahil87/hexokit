@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { terminalBufferContains } from "./_perf";
 import { READY_TIMEOUT, gotoServerReady } from "./_ready";
-import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
+import { TMUX_SERVER, createSession, killSession, listWindows, setWindowOption } from "./_tmux";
 
 /**
  * Stale and reordered tab selection reversals: verifies that delayed or
@@ -33,15 +34,12 @@ let swA = "";
 let swB = "";
 let swC = "";
 
-function setWindowOption(windowId: string, option: string, value: string): void {
-  execFileSync("tmux", ["-L", TMUX_SERVER, "set-option", "-w", "-t", windowId, option, value], {
-    stdio: "ignore",
-  });
-}
+const TMUX_TIMEOUT_MS = 5_000;
 
 function selectWindowExternally(windowId: string): void {
   execFileSync("tmux", ["-L", TMUX_SERVER, "select-window", "-t", windowId], {
     stdio: "ignore",
+    timeout: TMUX_TIMEOUT_MS,
   });
 }
 
@@ -49,7 +47,7 @@ function tmuxActiveWindow(session: string): string {
   return execFileSync(
     "tmux",
     ["-L", TMUX_SERVER, "display-message", "-p", "-t", `=${session}:`, "#{window_id}"],
-    { stdio: ["ignore", "pipe", "ignore"] },
+    { stdio: ["ignore", "pipe", "ignore"], timeout: TMUX_TIMEOUT_MS },
   )
     .toString()
     .trim();
@@ -65,38 +63,7 @@ async function waitForTerminalMarker(
   marker: string,
 ): Promise<void> {
   await expect
-    .poll(
-      async () =>
-        page.evaluate(
-          ({ wid, needle }) => {
-            const term = (
-              window as unknown as {
-                __rkTerminals?: Record<
-                  string,
-                  {
-                    buffer: {
-                      active: {
-                        length: number;
-                        getLine: (y: number) => { translateToString: (trim?: boolean) => string } | undefined;
-                      };
-                    };
-                  }
-                >;
-              }
-            ).__rkTerminals?.[wid];
-            if (!term) return false;
-            const buf = term.buffer.active;
-            for (let y = 0; y < buf.length; y++) {
-              if ((buf.getLine(y)?.translateToString(true) ?? "").includes(needle)) {
-                return true;
-              }
-            }
-            return false;
-          },
-          { wid: windowId, needle: marker },
-        ),
-      { timeout: READY_TIMEOUT },
-    )
+    .poll(() => terminalBufferContains(page, windowId, marker), { timeout: READY_TIMEOUT })
     .toBe(true);
 }
 

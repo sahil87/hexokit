@@ -79,7 +79,7 @@ type eventFrame struct {
 	Key         string          `json:"key,omitempty"`
 	Type        string          `json:"type"`
 	Data        json.RawMessage `json:"data"`
-	SelectRev   uint64          `json:"selectRev,omitempty"`
+	SelectRev   *uint64         `json:"selectRev,omitempty"`
 	SelectEpoch string          `json:"selectEpoch,omitempty"`
 }
 
@@ -90,7 +90,7 @@ type ackFrame struct {
 	Op          string          `json:"op"` // "ack"
 	Req         int64           `json:"req"`
 	Snapshot    json.RawMessage `json:"snapshot,omitempty"`
-	SelectRev   uint64          `json:"selectRev,omitempty"`
+	SelectRev   *uint64         `json:"selectRev,omitempty"`
 	SelectEpoch string          `json:"selectEpoch,omitempty"`
 }
 
@@ -133,7 +133,7 @@ type hubEvent struct {
 	key         string
 	data        string
 	gone        bool
-	selectRev   uint64
+	selectRev   *uint64
 	selectEpoch string
 	// raw, when non-nil, is a pre-rendered frame delivered verbatim (bypassing
 	// envelope rendering). Its primary use is broadcast fan-out: producers render

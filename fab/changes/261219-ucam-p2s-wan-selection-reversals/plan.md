@@ -82,37 +82,41 @@ Repeated WAN switch benchmarks (`--wan`, 100 ms RTT / 20 Mbit/s port-scoped loop
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Before reproduction trace and timeline are captured under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-wan/` with the first incorrect decision explicitly identified prior to code changes
-- [ ] A-002 R2: Delayed or reordered selection confirmations / SSE snapshots cannot roll back a newer user selection or trigger `@7 → @8 → @7` stream churn on borrowed/isolated tiles or same-session switches
-- [ ] A-003 R3: Legitimate external tmux changes, browser Back/Forward history navigation, close/reconnect recovery, same-session stream rides, and default `legacy`/`zstd` settings remain preserved
-- [ ] A-004 R4: Deterministic regression tests cover stale/reordered events, rapid `A → B → A`, home + borrowed tiles, same-session navigation, and genuine external tmux changes while preserving real terminal marker assertions
-- [ ] A-005 R5: WAN verification runs complete cleanly (verified non-degraded 100 ms / 20 Mbit/s qdisc before/after) for `legacy/none`, `mux/none`, and `mux/zstd` with ≥100 isolated switches across fresh runs for `mux/zstd`, reporting all >500 ms stalls, investigating all >1 s stalls, and saving raw JSON, logs, commands, revision manifest, and Before/After timelines under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-wan/`
+- [x] A-001 R1: Before reproduction trace and timeline are captured under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-wan/` with the first incorrect decision explicitly identified prior to code changes
+- [x] A-002 R2: Delayed or reordered selection confirmations / SSE snapshots cannot roll back a newer user selection or trigger `@7 → @8 → @7` stream churn on borrowed/isolated tiles or same-session switches
+- [x] A-003 R3: Legitimate external tmux changes, browser Back/Forward history navigation, close/reconnect recovery, same-session stream rides, and default `legacy`/`zstd` settings remain preserved
+- [x] A-004 R4: Deterministic regression tests cover stale/reordered events, rapid `A → B → A`, home + borrowed tiles, same-session navigation, and genuine external tmux changes while preserving real terminal marker assertions
+- [x] A-005 R5: WAN verification runs complete cleanly (verified non-degraded 100 ms / 20 Mbit/s qdisc before/after) for `legacy/none`, `mux/none`, and `mux/zstd` with ≥100 isolated switches across fresh runs for `mux/zstd`, reporting all >500 ms stalls, investigating all >1 s stalls, and saving raw JSON, logs, commands, revision manifest, and Before/After timelines under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-wan/`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: Rapid `A → B → A` and borrowed-tile switches settle directly on the user's latest target without closing and reopening the target stream due to stale intermediate snapshots
-- [ ] A-007 R3: When no superseding local switch is in flight, an external tmux `select-window` still updates the URL, heading, sidebar selection, and Compose target via SSE writeback
+- [x] A-006 R2: Rapid `A → B → A` and borrowed-tile switches settle directly on the user's latest target without closing and reopening the target stream due to stale intermediate snapshots
+- [x] A-007 R3: When no superseding local switch is in flight, an external tmux `select-window` still updates the URL, heading, sidebar selection, and Compose target via SSE writeback
 
 ### Scenario Coverage
 
-- [ ] A-008 R4: `just lint`, `just test-backend`, `just test-frontend`, affected `just test-e2e`, and `just build` pass inside isolated subshells
+- [x] A-008 R4: `just lint`, `just test-backend`, `just test-frontend`, affected `just test-e2e`, and `just build` pass inside isolated subshells
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R3: Close/reconnect (WebSocket drop, SSE reconnect, closed/killed window) leaves no stuck switch overlays, stuck waiting masks, or orphaned tmux attach panes/streams
-- [ ] A-010 R5: No assertions, thresholds, or slow-trial checks were weakened or skipped; `/home/ubuntu/code/shllai/tmux` was not modified
+- [x] A-009 R3: Close/reconnect (WebSocket drop, SSE reconnect, closed/killed window) leaves no stuck switch overlays, stuck waiting masks, or orphaned tmux attach panes/streams
+- [x] A-010 R5: No assertions, thresholds, or slow-trial checks were weakened or skipped; `/home/ubuntu/code/shllai/tmux` was not modified
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New and modified code follows surrounding TypeScript/React/Go conventions (type narrowing over `as` casts, focused helpers, no comment narration)
-- [ ] A-012 No unnecessary duplication: Existing switch-overlay, relay-mux, and test helpers are extended/reused rather than duplicated
-- [ ] A-013 Verification gates: Backend Go tests, frontend TypeScript `tsc --noEmit`, unit tests, and production build all succeed cleanly
+- [x] A-011 Pattern consistency: New and modified code follows surrounding TypeScript/React/Go conventions (type narrowing over `as` casts, focused helpers, no comment narration)
+- [x] A-012 No unnecessary duplication: Existing switch-overlay, relay-mux, and test helpers are extended/reused rather than duplicated
+- [x] A-013 Verification gates: Backend Go tests, frontend TypeScript `tsc --noEmit`, unit tests, and production build all succeed cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/app.tsx:3797` (`crossGroupHistory`) — subsumed by `(!!historyOrigin && historyOrigin.windowId !== windowParam)` in the mount-time alignment effect at `app/frontend/src/app.tsx:3824-3828`
 
 ## Assumptions
 

@@ -140,15 +140,41 @@ func TestSSEHub_PollTagsSelectRevAndReemitsOnRevAdvance(t *testing.T) {
 	hub.clients["srv"] = []*sseClient{{ch: ch, server: "srv", expanded: map[string]bool{}}}
 	hub.mu.Unlock()
 
-	// First poll at selectRev=0 emits sessions with selectEpoch set.
+	// First poll at selectRev=0 MUST explicitly emit "selectRev":0 on the wire
+	// (never omitted via zero-value omitempty) so clients enforce causal 0 -> 1 ordering.
 	hub.pollServerUnit(context.Background(), "srv", true)
 	ev1 := <-ch
+	raw1 := string(ev1.renderEnvelope())
+	if !strings.Contains(raw1, `"selectRev":0`) {
+		t.Fatalf("frame1 wire JSON missing explicit selectRev:0: %s", raw1)
+	}
 	var frame1 eventFrame
-	if err := json.Unmarshal(ev1.renderEnvelope(), &frame1); err != nil {
+	if err := json.Unmarshal([]byte(raw1), &frame1); err != nil {
 		t.Fatalf("unmarshal frame1: %v", err)
 	}
-	if frame1.Type != "sessions" || frame1.SelectRev != 0 || frame1.SelectEpoch != coord.Epoch() {
+	if frame1.Type != "sessions" || frame1.SelectRev == nil || *frame1.SelectRev != 0 || frame1.SelectEpoch != coord.Epoch() {
 		t.Fatalf("frame1 = %+v, want sessions rev=0 epoch=%q", frame1, coord.Epoch())
+	}
+
+	// Subscribe replays the cached sessions event AND sends ack — both at selectRev=0
+	// MUST explicitly emit "selectRev":0 and "selectEpoch" on the wire.
+	sc := &stateConn{ch: make(chan hubEvent, 4), connID: "c-ack", subs: map[string]*sseClient{}}
+	hub.stateSubscribe(sc, clientMsg{Op: opSubscribe, Kind: kindServer, Key: "srv", Req: 42})
+	replayEv := <-sc.ch
+	replayRaw := string(replayEv.renderEnvelope())
+	if !strings.Contains(replayRaw, `"op":"event"`) || !strings.Contains(replayRaw, `"selectRev":0`) || !strings.Contains(replayRaw, `"selectEpoch":"`+coord.Epoch()+`"`) {
+		t.Fatalf("replay wire JSON missing explicit selectRev:0 / selectEpoch: %s", replayRaw)
+	}
+	ackEv := <-sc.ch
+	ackRaw := string(ackEv.renderEnvelope())
+	if !strings.Contains(ackRaw, `"op":"ack"`) || !strings.Contains(ackRaw, `"selectRev":0`) || !strings.Contains(ackRaw, `"selectEpoch":"`+coord.Epoch()+`"`) {
+		t.Fatalf("ack wire JSON missing explicit selectRev:0 / selectEpoch: %s", ackRaw)
+	}
+
+	// Non-session events omit selectRev on the wire.
+	nonSessionRaw := string(hubEvent{kind: kindServer, typ: "session-order", key: "srv", data: `{}`}.renderEnvelope())
+	if strings.Contains(nonSessionRaw, `"selectRev"`) {
+		t.Fatalf("non-session frame unexpectedly carried selectRev: %s", nonSessionRaw)
 	}
 
 	// Simulate rapid A -> B -> A where tmux returns to @5 (identical sessionsDedupKey!)
@@ -166,10 +192,18 @@ func TestSSEHub_PollTagsSelectRevAndReemitsOnRevAdvance(t *testing.T) {
 		if err := json.Unmarshal(ev2.renderEnvelope(), &frame2); err != nil {
 			t.Fatalf("unmarshal frame2: %v", err)
 		}
-		if frame2.SelectRev != 2 || frame2.SelectEpoch != coord.Epoch() {
+		if frame2.SelectRev == nil || *frame2.SelectRev != 2 || frame2.SelectEpoch != coord.Epoch() {
 			t.Fatalf("frame2 = %+v, want rev=2 epoch=%q", frame2, coord.Epoch())
 		}
 	default:
 		t.Fatal("expected sessions frame when selectRev advanced despite identical dedup key")
+	}
+
+	// Reaping removes per-server coordinator state.
+	hub.mu.Lock()
+	hub.reapServerLocked("srv")
+	hub.mu.Unlock()
+	if got := coord.CurrentRev("srv"); got != 0 {
+		t.Fatalf("CurrentRev after reap = %d, want 0", got)
 	}
 }

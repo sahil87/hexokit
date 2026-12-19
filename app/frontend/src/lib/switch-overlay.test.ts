@@ -422,6 +422,31 @@ describe("stale and reordered confirmations — WAN reversal regressions", () =>
       }),
     ).toEqual({ overlay: null, ended: "confirm" });
 
+    // Initial 0 -> 1 switch: selectRev=0 snapshot is strictly older than rev=1.
+    const firstOv = startOverlay("srv", "@2", 1, "@1", { s: "init" }, "@1");
+    const firstSettled = onPostSettled(
+      firstOv,
+      1,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@2", selectRev: 1, selectEpoch: "boot-1" } },
+      { s: "init" },
+    );
+    if (!firstSettled.overlay) throw new Error("expected initial overlay to stay active");
+    expect(
+      onSnapshot(firstSettled.overlay, {
+        server: "srv",
+        activeWindowId: "@9",
+        token: { s: "rev0-stale" },
+        selectRev: 0,
+        selectEpoch: "boot-1",
+      }),
+    ).toEqual({ overlay: firstSettled.overlay, ended: null });
+    expect(
+      isStaleSnapshotForSelection(
+        { selectRev: 0, selectEpoch: "boot-1" },
+        { rev: 1, epoch: "boot-1" },
+      ),
+    ).toBe(true);
+
     // URL writeback staleness helper: blocks rev < committed on same epoch, allows >= committed or new epoch.
     expect(
       isStaleSnapshotForSelection(

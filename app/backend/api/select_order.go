@@ -84,6 +84,14 @@ func (c *selectCoordinator) CurrentRev(server string) uint64 {
 	return st.rev.Load()
 }
 
+// DeleteServer removes per-server selection tracking state when a tmux server
+// is reaped so ephemeral servers do not accumulate over long daemon lifetimes.
+func (c *selectCoordinator) DeleteServer(server string) {
+	c.mu.Lock()
+	delete(c.servers, server)
+	c.mu.Unlock()
+}
+
 // Run executes fn under the server's selection mutex unless (clientID, clientSeq)
 // is strictly older than a request already processed for that client. On success,
 // the server's selection revision advances AFTER fn completes so any SSE poll
