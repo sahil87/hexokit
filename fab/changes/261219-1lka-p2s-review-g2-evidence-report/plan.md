@@ -76,30 +76,30 @@ The report at `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md` MU
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Every valid benchmark JSON under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-review/` records `"git_sha": "2d1ef94e3f751b19fd5affed55faa24f3ce706b1"`, `"git_dirty": false`, the single built tmux binary SHA-256 for commit `b2eb1b7504f97863175de261dd8ead21b8380305`, and `"stream-mux-paced"` in `tmux_features`; `/home/ubuntu/code/shllai/tmux` is unmodified
-- [ ] A-002 R2: All benchmark runs executed serially inside isolated subshells (`unset TMUX TMUX_PANE` + fresh `TMUX_TMPDIR`); `wan-qdisc.log` confirms clean loopback qdisc before/after WAN runs and every valid WAN JSON records `wan.observed.verified == true` (`100 ms RTT / 20 Mbit/s`)
-- [ ] A-003 R3: Localhost and WAN each have 1 full-workload run for B and C and ≥3 alternating paired browser runs for A and D; WAN isolated switch samples total ≥100 valid trials each for A and D; every valid JSON records zero silent relay or encoding fallback
-- [ ] A-004 R4: `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-review/` contains all raw JSONs, logs, `wan-qdisc.log`, `commands.txt`, `manifest.json`, and `aggregate.json` with mechanically pooled raw percentiles (no averaged percentiles), per-run values + medians, and complete `A→B`, `C→D`, `A→C`, `B→D`, and `A→D` comparisons
-- [ ] A-005 R5: `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md` contains all required Section 5 elements with exact numbers matching `aggregate.json`, explicit unmodified 6-criterion G2 verdicts, B & C alternative evaluations, strongest safe recommendation + remaining risks, and holds promotion for human review
+- [x] A-001 R1: Every valid benchmark JSON under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-review/` records `"git_sha": "2d1ef94e3f751b19fd5affed55faa24f3ce706b1"`, `"git_dirty": false`, the single built tmux binary SHA-256 for commit `b2eb1b7504f97863175de261dd8ead21b8380305`, and `"stream-mux-paced"` in `tmux_features`; `/home/ubuntu/code/shllai/tmux` is unmodified — *Verified across all 20 raw JSONs (`tmux_sha256: 5f4b3f91...e489`, clean shared tmux repo).*
+- [x] A-002 R2: All benchmark runs executed serially inside isolated subshells (`unset TMUX TMUX_PANE` + fresh `TMUX_TMPDIR`); `wan-qdisc.log` confirms clean loopback qdisc before/after WAN runs and every valid WAN JSON records `wan.observed.verified == true` (`100 ms RTT / 20 Mbit/s`) — *Verified non-overlapping timestamps, 24/24 clean `noqueue` qdisc checks, and `wan.observed.verified == true` across all 12 WAN JSONs.*
+- [x] A-003 R3: Localhost and WAN each have 1 full-workload run for B and C and ≥3 alternating paired browser runs for A and D; WAN isolated switch samples total ≥100 valid trials each for A and D; every valid JSON records zero silent relay or encoding fallback — *Verified 8 local + 12 WAN runs, `n=100` WAN isolated trials each for A/D, 0 fallbacks.*
+- [x] A-004 R4: `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-review/` contains all raw JSONs, logs, `wan-qdisc.log`, `commands.txt`, `manifest.json`, and `aggregate.json` with mechanically pooled raw percentiles (no averaged percentiles), per-run values + medians, and complete `A→B`, `C→D`, `A→C`, `B→D`, and `A→D` comparisons — *Independently recomputed all pooled percentiles, medians, and factorial deltas from raw JSONs against `aggregate.json`.*
+- [x] A-005 R5: `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md` contains all required Section 5 elements with exact numbers matching `aggregate.json`, explicit unmodified 6-criterion G2 verdicts, B & C alternative evaluations, strongest safe recommendation + remaining risks, and holds promotion for human review — *Verified on re-review: all 3 discrepancies corrected (§ 4.1 L146/L149, § 5.1 L228); automated audit confirmed 0 mismatches against `aggregate.json`.*
 
 ### Behavioral Correctness
 
-- [ ] A-006 R5: Zero production code, test, script, or default changes exist (`git diff hexokit-perf -- app/ scripts/ configs/` is empty; `RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off remain preserved)
-- [ ] A-007 R5: Existing operator item `g2-review` on server `hexokit` has a recorded note naming `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md`, the durable evidence path, and every pass/miss verdict
+- [x] A-006 R5: Zero production code, test, script, or default changes exist (`git diff hexokit-perf -- app/ scripts/ configs/` is empty; `RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off remain preserved) — *Verified empty diff under `app/`, `scripts/`, `configs/`.*
+- [x] A-007 R5: Existing operator item `g2-review` on server `hexokit` has a recorded note naming `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md`, the durable evidence path, and every pass/miss verdict — *Verified via `xk operator track -L hexokit show g2-review` (`2026-12-19T18:20:38Z`).*
 
 ### Scenario Coverage
 
-- [ ] A-008 R3: Alternating run order (`A→D` and `D→A` pairs) is demonstrated across both localhost and WAN paired runs, with order-effect and inter-run noise documented in the report
-- [ ] A-009 R4: Both click-to-buffer and animation-frame local cross-session switch metrics (where emitted by the harness) are pooled from raw trials and presented side by side alongside the unmodified G2 verdict
+- [x] A-008 R3: Alternating run order (`A→D` and `D→A` pairs) is demonstrated across both localhost and WAN paired runs, with order-effect and inter-run noise documented in the report — *Verified chronological `A→D`/`D→A` alternation across local (r1–r3) and WAN (r1–r3, sw4–sw5) and § 7 noise analysis.*
+- [x] A-009 R4: Both click-to-buffer and animation-frame local cross-session switch metrics (where emitted by the harness) are pooled from raw trials and presented side by side alongside the unmodified G2 verdict — *Verified untraced JSONs emit rAF `switch_cross_session_ms` only (pooled `n=60`), shown alongside `p2s-local` click-to-buffer (`6.2–6.3 ms` / `6.2–7.5 ms`) and unmodified rAF G2 verdict.*
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: Any failed trial, stall >500 ms or >1 s, or degraded run encountered during execution is kept visible on disk and explicitly reported rather than skipped, deleted, or retried silently
+- [x] A-010 R2: Any failed trial, stall >500 ms or >1 s, or degraded run encountered during execution is kept visible on disk and explicitly reported rather than skipped, deleted, or retried silently — *Verified on re-review: 0 failed trials, 0 degraded runs, 0 WAN isolated `>500 ms` / `>1 s`, and all 6 WAN D `echo_under_flood_ms` `>500 ms` trials in `wan-r3-D-mux-zstd.json` are accurately reported in § 5.1 L228.*
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md` follows the formatting, revision-citation, and Markdown table conventions of `fab/plans/sahil/perf/` plans
-- [ ] A-012 No unnecessary duplication: Statistical tables and numbers in the report are derived directly from `aggregate.json` / raw Schema v1 JSONs with no contradictory manual re-estimates
+- [x] A-011 Pattern consistency: `fab/plans/sahil/perf/26-12-19-phase2-stabilization-results.md` follows the formatting, revision-citation, and Markdown table conventions of `fab/plans/sahil/perf/` plans — *Verified against sibling `fab/plans/sahil/perf/` docs.*
+- [x] A-012 No unnecessary duplication: Statistical tables and numbers in the report are derived directly from `aggregate.json` / raw Schema v1 JSONs with no contradictory manual re-estimates — *Verified on re-review: 0 mismatches across all tables against `aggregate.json` / raw JSONs.*
 
 ## Notes
 

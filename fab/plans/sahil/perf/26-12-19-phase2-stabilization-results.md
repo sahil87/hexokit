@@ -42,7 +42,7 @@ Retaining the original unmodified G2 thresholds for **D (`--relay mux --enc zstd
 | **tmux binary SHA-256** | `5f4b3f91e9c7343f0ae13ef4fe061381e3ad032d7fccbcd8142bcee6c542e489` | Single binary `/tmp/hk-tmux-p2s-review-b2eb1b75/tmux` used for all 20 runs |
 | **`#{hexokit_features}`** | `option-notify,no-target,no-pty,stream-mux,stream-mux-paced` | Verified on throwaway isolated server before runs and recorded in every JSON |
 | **Host & Browser** | `linux/x64` (8 CPUs), Chromium headless via Playwright (`1280×800`, `reducedMotion: "reduce"`, WebGL enabled) | Same host, viewport, renderer, rig, and workload across every pair |
-| **WAN Shaping** | Port-scoped `tc` netem/tbf: `100 ms` RTT, `20 Mbit/s` (`scripts/gui-perf-link.sh` via `--wan`) | `wan.observed.verified: true` on all 12 WAN JSONs; all 24 before/after `tc qdisc show dev lo` checks returned `qdisc noqueue 0: root refcnt 2` |
+| **WAN Shaping** | Port-scoped `tc` `prio` + `netem`: `100 ms` RTT (`delay 50ms`), `20 Mbit/s` (`scripts/gui-perf-link.sh` via `--wan`) | `wan.observed.verified: true` on all 12 WAN JSONs; all 24 before/after `tc qdisc show dev lo` checks returned `qdisc noqueue 0: root refcnt 2` |
 | **Preserved Defaults** | `RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing `off` | Zero code/config edits (`git diff hexokit-perf -- app/ scripts/ configs/` empty) |
 
 ### Commands Executed
@@ -143,10 +143,10 @@ All durable raw artifacts live under **`/home/ubuntu/.local/share/hexokit/perf/g
 
 | Workload | Config | `n` (runs) | Pooled `p50` (ms) | Pooled `p95` (ms) | Pooled `p99` (ms) | Max (ms) | `>500 ms` | `>1 s` | Failed | Per-Run `p50` / `p95` / `p99` (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Same-session switch** | **A** (`legacy/none`) | 60 (3) | 49.55 | 66.17 | 68.44 | 69.5 | 0 | 0 | 0 | `r1: 49.6/60.3/61.2`, `r2: 49.1/67.6/69.2`, `r3: 50.0/64.3/66.2` |
+| **Same-session switch** | **A** (`legacy/none`) | 60 (3) | 49.55 | 66.17 | 68.44 | 69.5 | 0 | 0 | 0 | `r1: 47.7/67.5/67.7`, `r2: 48.1/65.2/68.6`, `r3: 53.7/65.9/66.1` |
 | | **B** (`legacy/zstd`) | 20 (1) | 55.55 | 62.69 | 64.06 | 64.4 | 0 | 0 | 0 | `r1: 55.6/62.7/64.1` |
 | | **C** (`mux/none`) | 20 (1) | 51.85 | 60.16 | 64.11 | 65.1 | 0 | 0 | 0 | `r1: 51.9/60.2/64.1` |
-| | **D** (`mux/zstd`) | 60 (3) | 55.10 | 69.25 | 96.37 | 119.2 | 0 | 0 | 0 | `r1: 58.3/82.4/111.9`, `r2: 53.6/65.3/67.0`, `r3: 55.4/68.4/70.5` |
+| | **D** (`mux/zstd`) | 60 (3) | 55.10 | 69.25 | 96.37 | 119.2 | 0 | 0 | 0 | `r1: 58.3/82.4/111.9`, `r2: 48.1/59.4/60.3`, `r3: 59.0/69.3/70.0` |
 | **Cross-session switch** *(G2 #1)* | **A** (`legacy/none`) | 60 (3) | 64.20 | 82.25 | 87.17 | 87.7 | 0 | 0 | 0 | `r1: 66.1/77.1/78.8`, `r2: 66.8/76.9/84.8`, `r3: 59.7/83.4/86.8` |
 | | **B** (`legacy/zstd`) | 20 (1) | 68.30 | 76.71 | 85.98 | 88.3 | 0 | 0 | 0 | `r1: 68.3/76.7/86.0` |
 | | **C** (`mux/none`) | 20 (1) | **36.65** | **53.54** | 90.55 | 99.8 | 0 | 0 | 0 | `r1: 36.7/53.5/90.6` |
@@ -225,7 +225,7 @@ All durable raw artifacts live under **`/home/ubuntu/.local/share/hexokit/perf/g
 | **Echo under flood** | **A** (`legacy/none`) | 75 (3) | 196.30 | 282.98 | 349.22 | 365.8 | 0 | 0 | 0 | — |
 | | **B** (`legacy/zstd`) | 25 (1) | 287.30 | 318.22 | 321.44 | 322.3 | 0 | 0 | 0 | — |
 | | **C** (`mux/none`) | 25 (1) | **201.70** | **265.02** | **268.67** | 269.1 | 0 | 0 | 0 | — |
-| | **D** (`mux/zstd`) | 75 (3) | 276.10 | 512.48 | **737.81** | 758.9 | 4 | 0 | 0 | *Notable regression vs A (`349.2 ms`) and C (`268.7 ms`)* |
+| | **D** (`mux/zstd`) | 75 (3) | 276.10 | 512.48 | **737.81** | 758.9 | **6** | 0 | 0 | `r1: 265.8/306.9/332.1`, `r2: 269.8/450.5/481.5`, `r3: 301.1/691.5/752.1` (all 6 `>500 ms` trials in `r3`: `512.3, 535.9, 730.4, 512.9, 758.9, 504.5 ms`; regression vs A `349.2 ms` & C `268.7 ms`) |
 
 ### 5.2 WAN 5 s TUI & 20 MB Flood (Medians and Per-Run Values)
 
