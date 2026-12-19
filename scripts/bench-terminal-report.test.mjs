@@ -491,6 +491,45 @@ test("buildSchemaV1 records extended metadata, detects relay/encoding fallbacks,
   assert.match(fallbackDoc.encoding.fallback_reason, /missing zstd hello negotiation/);
   assert.equal(fallbackDoc.wan.enabled, false);
   assert.equal(fallbackDoc.wan.observed.verified, false);
+
+  // 3) Degraded --wan regression: meta.wan.requested.enabled=true with wanState.requested.enabled=false
+  const degradedWan = buildSchemaV1({
+    browser: {
+      switch_cross_session_ms: { p50: 45, p95: 65, p99: 85, mask_rate: 0, n: 20 },
+    },
+    meta: {
+      git_sha: fullSha,
+      git_dirty: false,
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      wan: {
+        enabled: false,
+        rtt_ms: 0,
+        mbit: 0,
+        requested: { enabled: true, rtt_ms: 100, mbit: 20 },
+        note: "degraded: passwordless sudo/tc unavailable",
+      },
+    },
+    wanState: {
+      port: 21102,
+      requested: { enabled: false, rtt_ms: 0, mbit: 0 },
+      before: "qdisc noqueue 0: root",
+      active: "qdisc noqueue 0: root",
+      after: "qdisc noqueue 0: root",
+    },
+  });
+
+  assert.deepEqual(degradedWan.wan.requested, { enabled: true, rtt_ms: 100, mbit: 20 });
+  assert.equal(degradedWan.wan.enabled, false);
+  assert.equal(degradedWan.wan.observed.verified, false);
+  assert.equal(degradedWan.wan.note, "degraded: passwordless sudo/tc unavailable");
+  const degradedFindings = validateComparison(null, degradedWan);
+  assert.ok(
+    degradedFindings.some((f) => f.code === "wan_mismatch"),
+    "expected validateComparison to flag wan_mismatch on degraded --wan run",
+  );
 });
 
 test("renderMarkdownReport remains backward-compatible with legacy Schema v1 reference snapshots", () => {

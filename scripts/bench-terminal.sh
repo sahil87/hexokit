@@ -229,8 +229,14 @@ wan_enabled=false
 wan_rtt=0
 wan_mbit=0
 wan_note=""
+wan_requested=0
+wan_req_rtt=0
+wan_req_mbit=0
 rk_bench_wan=0
 if [[ -n "$wan" ]]; then
+  wan_requested=1
+  wan_req_rtt=100
+  wan_req_mbit=20
   if [[ "$(uname -s)" == "Linux" ]] && command -v tc >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     wan_enabled=true
     wan_rtt=100
@@ -315,9 +321,9 @@ collect_metadata() {
   META_ENC="$enc" \
   META_TRACE_SWITCH="$trace_switch" \
   META_WAN_ENABLED="$wan_enabled" \
-  META_WAN_REQ_ENABLED="$([[ -n "$wan" ]] && echo true || echo false)" \
-  META_WAN_REQ_RTT="$([[ -n "$wan" ]] && echo 100 || echo 0)" \
-  META_WAN_REQ_MBIT="$([[ -n "$wan" ]] && echo 20 || echo 0)" \
+  META_WAN_REQ_ENABLED="$([[ "$wan_requested" -eq 1 ]] && echo true || echo false)" \
+  META_WAN_REQ_RTT="$wan_req_rtt" \
+  META_WAN_REQ_MBIT="$wan_req_mbit" \
   META_WAN_RTT="$wan_rtt" \
   META_WAN_MBIT="$wan_mbit" \
   META_WAN_NOTE="$wan_note" \
@@ -415,6 +421,9 @@ run_pass() {
       "BENCH_TRACE_SWITCH=$trace_switch"
       "BENCH_WAN_STATE_FILE=$wan_state_file"
       "BENCH_WAN_ENABLED=$wan_enabled"
+      "BENCH_WAN_REQUESTED=$wan_requested"
+      "BENCH_WAN_REQUESTED_RTT=$wan_req_rtt"
+      "BENCH_WAN_REQUESTED_MBIT=$wan_req_mbit"
       "BENCH_WAN_RTT=$wan_rtt"
       "BENCH_WAN_MBIT=$wan_mbit"
       "BENCH_WAN_NOTE=$wan_note"

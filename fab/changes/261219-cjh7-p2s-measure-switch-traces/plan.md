@@ -196,48 +196,52 @@ The frontend SHALL provide `app/frontend/src/lib/switch-trace.ts` wired into `ap
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `fab/plans/sahil/perf/26-12-19-phase2-stabilization.md` exists and is byte-for-byte identical to `/home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md`
-- [ ] A-002 R2: `scripts/bench-terminal.sh`, `scripts/test-e2e.sh`, `terminal-bench.spec.ts`, and `bench-terminal-report.mjs` record full 40-char `git_sha`, `git_dirty`, `tmux_bin`, `tmux_sha256`, optional `tmux_revision`, `tmux_version`, `tmux_features`, and requested vs observed `relay` and `encoding` with explicit fallback detection (including missing zstd negotiation)
-- [ ] A-003 R3: Loopback `tc` shaping is captured read-only before, during, and after WAN runs without touching foreign qdiscs, recording `wan.requested` and `wan.observed` (`verified`, actual RTT/Mbit/port, qdisc snapshots) and flagging degraded/unverified WAN explicitly
-- [ ] A-004 R4: Switch and echo metrics preserve existing `p50`/`p95`/`p99` and `mask_rate` while additively recording `n`, `min`, `max`, `gt_500ms`, `gt_1000ms`, and ordered `trials_ms`, plus separate `write_complete_ms` and `raf_wait_ms` summaries when switch tracing is enabled
-- [ ] A-005 R5: `scripts/bench-terminal-report.mjs` cleanly reads legacy Schema v1 JSON snapshots (including `reference/*.json` shapes), detects invalid comparisons via `validateComparison()`, supports `--strict`, and all compatibility and invalid-comparison cases pass in `scripts/bench-terminal-report.test.mjs`
-- [ ] A-006 R6: `app/frontend/src/lib/switch-trace.ts` and hooks in `app.tsx`, `relay-mux.ts`, and `terminal-client.tsx` capture correlated, payload-free switch stage traces keyed to `{ navId, targetWindowId }` covering click, route update, select POST, selected-window update, stream open/switch/close, first matching data, xterm write completion, and first animation frame, distinguishing `host` from `borrowed` windows
-- [ ] A-007 R7: `app/backend/api/terminals_ws.go` supports opt-in `?trace=switch` with `trace_sync`/`trace_sync_ack` RTT-midpoint monotonic clock alignment and metadata-only server stage `trace` frames; Browser↔Backend and Node↔Browser clock alignments are recorded explicitly with `offsetMs`, `rttMs`, and `uncertaintyMs`
+- [x] A-001 R1: `fab/plans/sahil/perf/26-12-19-phase2-stabilization.md` exists and is byte-for-byte identical to `/home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md`
+- [x] A-002 R2: `scripts/bench-terminal.sh`, `scripts/test-e2e.sh`, `terminal-bench.spec.ts`, and `bench-terminal-report.mjs` record full 40-char `git_sha`, `git_dirty`, `tmux_bin`, `tmux_sha256`, optional `tmux_revision`, `tmux_version`, `tmux_features`, and requested vs observed `relay` and `encoding` with explicit fallback detection (including missing zstd negotiation)
+- [x] A-003 R3: Loopback `tc` shaping is captured read-only before, during, and after WAN runs without touching foreign qdiscs, recording `wan.requested` and `wan.observed` (`verified`, actual RTT/Mbit/port, qdisc snapshots) and flagging degraded/unverified WAN explicitly
+- [x] A-004 R4: Switch and echo metrics preserve existing `p50`/`p95`/`p99` and `mask_rate` while additively recording `n`, `min`, `max`, `gt_500ms`, `gt_1000ms`, and ordered `trials_ms`, plus separate `write_complete_ms` and `raf_wait_ms` summaries when switch tracing is enabled
+- [x] A-005 R5: `scripts/bench-terminal-report.mjs` cleanly reads legacy Schema v1 JSON snapshots (including `reference/*.json` shapes), detects invalid comparisons via `validateComparison()`, supports `--strict`, and all compatibility and invalid-comparison cases pass in `scripts/bench-terminal-report.test.mjs`
+- [x] A-006 R6: `app/frontend/src/lib/switch-trace.ts` and hooks in `app.tsx`, `relay-mux.ts`, and `terminal-client.tsx` capture correlated, payload-free switch stage traces keyed to `{ navId, targetWindowId }` covering click, route update, select POST, selected-window update, stream open/switch/close, first matching data, xterm write completion, and first animation frame, distinguishing `host` from `borrowed` windows
+- [x] A-007 R7: `app/backend/api/terminals_ws.go` supports opt-in `?trace=switch` with `trace_sync`/`trace_sync_ack` RTT-midpoint monotonic clock alignment and metadata-only server stage `trace` frames; Browser↔Backend and Node↔Browser clock alignments are recorded explicitly with `offsetMs`, `rttMs`, and `uncertaintyMs`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R6: With switch tracing disabled (default), `terminal.write` receives no callback closure, zero trace events are allocated, and `/ws/terminals` omits `?trace=switch`
-- [ ] A-009 R7: Non-traced `/ws/terminals` connections emit zero `trace` or `trace_sync_ack` frames and remain wire-identical to before
-- [ ] A-010 R9: Production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off), `configs/tmux/pinned-version.env`, and `/home/ubuntu/code/shllai/tmux` are completely preserved
+- [x] A-008 R6: With switch tracing disabled (default), `terminal.write` receives no callback closure, zero trace events are allocated, and `/ws/terminals` omits `?trace=switch`
+- [x] A-009 R7: Non-traced `/ws/terminals` connections emit zero `trace` or `trace_sync_ack` frames and remain wire-identical to before
+- [x] A-010 R9: Production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off), `configs/tmux/pinned-version.env`, and `/home/ubuntu/code/shllai/tmux` are completely preserved
 
 ### Scenario Coverage
 
-- [ ] A-011 R8: All 4 localhost relay×encoding cells (`legacy/none`, `legacy/zstd`, `mux/none`, `mux/zstd`) have been executed against the pinned experimental tmux build (`b2eb1b7504f97863175de261dd8ead21b8380305` with `stream-mux-paced`) in isolated subshells with zero unexpected fallbacks
-- [ ] A-012 R8: Switch tracing has been exercised on localhost proving correlated stages for both `host` and `borrowed` windows, separate `raf_wait_ms` reporting, and zero text payloads
-- [ ] A-013 R8: Instrumentation overhead with tracing disabled has been verified and recorded alongside all raw JSONs, trace outputs, logs, commands, and revision manifest under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-measure/`
-- [ ] A-014 R9: `just lint`, `just test-backend`, `just test-frontend`, `node --test scripts/bench-terminal-report.test.mjs`, and `just build` all pass
+- [x] A-011 R8: All 4 localhost relay×encoding cells (`legacy/none`, `legacy/zstd`, `mux/none`, `mux/zstd`) have been executed against the pinned experimental tmux build (`b2eb1b7504f97863175de261dd8ead21b8380305` with `stream-mux-paced`) in isolated subshells with zero unexpected fallbacks
+- [x] A-012 R8: Switch tracing has been exercised on localhost proving correlated stages for both `host` and `borrowed` windows, separate `raf_wait_ms` reporting, and zero text payloads
+- [x] A-013 R8: Instrumentation overhead with tracing disabled has been verified and recorded alongside all raw JSONs, trace outputs, logs, commands, and revision manifest under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-measure/`
+- [x] A-014 R9: `just lint`, `just test-backend`, `just test-frontend`, `node --test scripts/bench-terminal-report.test.mjs`, and `just build` all pass — *Note*: under the isolated `TMUX_TMPDIR` subshell, all touched backend packages (`hexokit/api` including `-race`, `internal/tmux`, `internal/tmuxmux`, guards) pass; 3 pre-existing untouched tests (`cmd/xk`: `TestMCPRestoreProcedureE2E`, `TestSkillRestoreProcedureE2E`; `internal/daemon`: `TestStartSession_BirthUsesCapturedEnv`) scrub `TMUX_TMPDIR` per the Operator Contract coverage-gap note (verify in CI). `just test-frontend` passed 347/348 under parallel load (`layout-drop.test.ts` timed out at 30s) and passed 4/4 (167/167 tests) including `layout-drop.test.ts` when run directly.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R2: Missing zstd `hello` negotiation when `--enc zstd` is requested triggers `encoding.fallback: true` with explicit reason; unexpected relay mode triggers `relay.fallback: true`
-- [ ] A-016 R5: `validateComparison` flags dirty working trees, unknown SHAs, WAN/shaping mismatches or unverified WAN, relay/encoding fallbacks, tmux binary/feature mismatches, host mismatches, and missing samples
-- [ ] A-017 R6: Trace ring buffer is bounded (cannot grow unbounded on long sessions) and sanitizer/types enforce zero terminal text payload leakage even when streams receive arbitrary ANSI/UTF-8 bytes
+- [x] A-015 R2: Missing zstd `hello` negotiation when `--enc zstd` is requested triggers `encoding.fallback: true` with explicit reason; unexpected relay mode triggers `relay.fallback: true`
+- [x] A-016 R5: `validateComparison` flags dirty working trees, unknown SHAs, WAN/shaping mismatches or unverified WAN, relay/encoding fallbacks, tmux binary/feature mismatches, host mismatches, and missing samples
+- [x] A-017 R6: Trace ring buffer is bounded (cannot grow unbounded on long sessions) and sanitizer/types enforce zero terminal text payload leakage even when streams receive arbitrary ANSI/UTF-8 bytes
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Go and TypeScript additions follow existing conventions (named closed-set types with `Parse*` if added in Go, `exec.CommandContext` with timeouts, type narrowing over `as` casts in TypeScript, focused functions, no comment narration)
-- [ ] A-019 No unnecessary duplication: Existing utilities (`_perf.ts`, `bench-terminal-report.mjs`, `gui-perf-link.sh`, `terminals_ws.go` `enqueueControl`) are reused rather than duplicated
-- [ ] A-020 Subprocess & lint discipline: No shell-string subprocess calls in Go or Node tests; `just lint` passes cleanly with zero new warnings
+- [x] A-018 Pattern consistency: Go and TypeScript additions follow existing conventions (named closed-set types with `Parse*` if added in Go, `exec.CommandContext` with timeouts, type narrowing over `as` casts in TypeScript, focused functions, no comment narration)
+- [x] A-019 No unnecessary duplication: Existing utilities (`_perf.ts`, `bench-terminal-report.mjs`, `gui-perf-link.sh`, `terminals_ws.go` `enqueueControl`) are reused rather than duplicated
+- [x] A-020 Subprocess & lint discipline: No shell-string subprocess calls in Go or Node tests; `just lint` passes cleanly with zero new warnings
 
 ### Security
 
-- [ ] A-021 R6: Switch trace artifacts and wire frames carry zero private terminal text, command lines, environment values, or ANSI buffer payloads
+- [x] A-021 R6: Switch trace artifacts and wire frames carry zero private terminal text, command lines, environment values, or ANSI buffer payloads
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

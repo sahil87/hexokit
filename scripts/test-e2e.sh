@@ -214,9 +214,9 @@ write_wan_state_file() {
   local phase="$1" port="$2" text="$3"
   [ -n "${BENCH_WAN_STATE_FILE:-}" ] || return 0
   WAN_STATE_PHASE="$phase" WAN_STATE_PORT="$port" WAN_STATE_TEXT="$text" \
-  WAN_STATE_REQ_ENABLED="${RK_BENCH_WAN:-0}" \
-  WAN_STATE_REQ_RTT="${RK_BENCH_WAN_RTT:-0}" \
-  WAN_STATE_REQ_MBIT="${RK_BENCH_WAN_MBIT:-0}" \
+  WAN_STATE_REQ_ENABLED="${BENCH_WAN_REQUESTED:-${RK_BENCH_WAN:-0}}" \
+  WAN_STATE_REQ_RTT="${BENCH_WAN_REQUESTED_RTT:-${RK_BENCH_WAN_RTT:-0}}" \
+  WAN_STATE_REQ_MBIT="${BENCH_WAN_REQUESTED_MBIT:-${RK_BENCH_WAN_MBIT:-0}}" \
   node -e '
     const fs = require("node:fs");
     const path = process.argv[1];

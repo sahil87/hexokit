@@ -171,17 +171,29 @@ function parseTcQdiscActive(text, port) {
 }
 
 function assembleWanMetadata(wanInput, wanState) {
-  const reqInput =
-    wanState?.requested && typeof wanState.requested === "object"
-      ? wanState.requested
-      : wanInput.requested && typeof wanInput.requested === "object"
-        ? wanInput.requested
-        : null;
+  const metaReq =
+    wanInput.requested && typeof wanInput.requested === "object" ? wanInput.requested : null;
+  const stateReq =
+    wanState?.requested && typeof wanState.requested === "object" ? wanState.requested : null;
+  const hasExplicitReq = Boolean(metaReq || stateReq);
+  const metaReqEnabled = Boolean(metaReq?.enabled);
 
   const requested = {
-    enabled: Boolean(reqInput ? reqInput.enabled : wanInput.enabled),
-    rtt_ms: Number(reqInput ? reqInput.rtt_ms ?? 0 : wanInput.rtt_ms ?? 0),
-    mbit: Number(reqInput ? reqInput.mbit ?? 0 : wanInput.mbit ?? 0),
+    enabled: Boolean(metaReq?.enabled || stateReq?.enabled || wanInput.enabled),
+    rtt_ms: Number(
+      (metaReqEnabled ? metaReq?.rtt_ms : undefined) ??
+        stateReq?.rtt_ms ??
+        metaReq?.rtt_ms ??
+        wanInput.rtt_ms ??
+        0,
+    ),
+    mbit: Number(
+      (metaReqEnabled ? metaReq?.mbit : undefined) ??
+        stateReq?.mbit ??
+        metaReq?.mbit ??
+        wanInput.mbit ??
+        0,
+    ),
   };
 
   let enabled = Boolean(wanInput.enabled);
@@ -249,7 +261,7 @@ function assembleWanMetadata(wanInput, wanState) {
     enabled,
     rtt_ms: rttMs,
     mbit,
-    ...(reqInput || observed ? { requested } : {}),
+    ...(hasExplicitReq || observed ? { requested } : {}),
     ...(observed ? { observed } : {}),
     ...(note ? { note } : {}),
   };

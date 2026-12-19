@@ -245,4 +245,17 @@ describe("switch-trace", () => {
     expect("text" in (last as unknown as Record<string, unknown>)).toBe(false);
     expect(JSON.stringify(snap)).not.toContain("TERMINAL_SECRET_TEXT");
   });
+
+  it("ignores unknown and Object.prototype stage keys in recordBackendSwitchTrace", () => {
+    enableSwitchTrace();
+    for (const badStage of ["toString", "constructor", "__proto__", "valueOf", "unknown"]) {
+      recordBackendSwitchTrace({
+        stage: badStage,
+        id: 1,
+        windowId: "@2",
+        serverMonoMs: 123.4,
+      });
+    }
+    expect(getSwitchTraceSnapshot().events).toHaveLength(0);
+  });
 });

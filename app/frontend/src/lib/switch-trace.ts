@@ -117,14 +117,24 @@ declare global {
 export const MAX_SWITCH_TRACE_EVENTS = 2000;
 export const MAX_SWITCH_TRACE_NAVS = 200;
 
-const BACKEND_STAGE_MAP: Record<BackendTraceWireStage, SwitchTraceStage> = {
-  open_start: "backend_stream_open_start",
-  open_done: "backend_stream_open_done",
-  switch_start: "backend_stream_switch_start",
-  switch_done: "backend_stream_switch_done",
-  first_data: "backend_stream_first_data",
-  close: "backend_stream_close",
-};
+function mapBackendTraceStage(stage: string): SwitchTraceStage | undefined {
+  switch (stage) {
+    case "open_start":
+      return "backend_stream_open_start";
+    case "open_done":
+      return "backend_stream_open_done";
+    case "switch_start":
+      return "backend_stream_switch_start";
+    case "switch_done":
+      return "backend_stream_switch_done";
+    case "first_data":
+      return "backend_stream_first_data";
+    case "close":
+      return "backend_stream_close";
+    default:
+      return undefined;
+  }
+}
 
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/g;
 
@@ -489,7 +499,7 @@ export function recordBackendSwitchTrace(msg: {
   serverMonoMs: number;
 }): void {
   if (!switchTraceEnabled) return;
-  const mappedStage = BACKEND_STAGE_MAP[msg.stage as BackendTraceWireStage];
+  const mappedStage = mapBackendTraceStage(msg.stage);
   if (!mappedStage) return;
   const streamMeta = streamMetaById.get(msg.id);
   const windowId = sanitizeToken(msg.windowId ?? streamMeta?.windowId ?? "");
