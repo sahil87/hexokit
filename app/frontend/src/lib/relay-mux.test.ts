@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { zstdCompressSync } from "node:zlib";
 import {
   RelayMux,
   HEARTBEAT_INTERVAL_MS,
@@ -59,6 +60,20 @@ class MockWebSocket {
     buf.set(payload, 4);
     this.onmessage?.({ data: buf.buffer });
   }
+  /** Push a negotiated binary data frame `[u32 BE id][u8 flag][payload]` server→client. */
+  emitEncodedData(id: number, flag: number, payload: Uint8Array) {
+    const buf = new Uint8Array(5 + payload.length);
+    new DataView(buf.buffer).setUint32(0, id, false);
+    buf[4] = flag;
+    buf.set(payload, 5);
+    this.onmessage?.({ data: buf.buffer });
+  }
+  /** Push arbitrary raw binary bytes server→client (for truncated-frame tests). */
+  emitRawBinary(bytes: Uint8Array) {
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    this.onmessage?.({ data: copy.buffer });
+  }
   /** Drive a socket-level drop (server dies). */
   drop() {
     this.readyState = MockWebSocket.CLOSED;
@@ -96,7 +111,7 @@ describe("RelayMux framing + control ops", () => {
 
     expect(MockWebSocket.instances).toHaveLength(1); // ONE socket for both streams
     const ws = MockWebSocket.instances[0];
-    expect(ws.url).toBe("ws://localhost:3000/ws/terminals");
+    expect(ws.url).toBe("ws://localhost:3000/ws/terminals?enc=zstd");
     expect(ws.binaryType).toBe("arraybuffer");
 
     const opens = controlsOfOp(ws, "open");
@@ -1106,14 +1121,14 @@ describe("RelayMux stream-mux switch + ?relay=legacy", () => {
     vi.restoreAllMocks();
   });
 
-  it("forwards ?relay=legacy to /ws/terminals?relay=legacy and latches it across reconnects after search clears", async () => {
+  it("forwards ?relay=legacy to /ws/terminals?relay=legacy&enc=zstd and latches it across reconnects after search clears", async () => {
     locationStub.search = "?foo=1&relay=legacy";
     const mux = new RelayMux();
     mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
     await vi.runAllTicks();
 
     expect(MockWebSocket.instances).toHaveLength(1);
-    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy");
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy&enc=zstd");
 
     // Simulate SPA navigation clearing query params before a socket drop.
     locationStub.search = "";
@@ -1122,23 +1137,23 @@ describe("RelayMux stream-mux switch + ?relay=legacy", () => {
     await vi.runAllTicks();
 
     expect(MockWebSocket.instances).toHaveLength(2);
-    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy");
+    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy&enc=zstd");
     mux.close();
   });
 
-  it("uses bare /ws/terminals for non-legacy relay values or missing search", async () => {
+  it("uses ?enc=zstd without relay=legacy for non-legacy relay values or missing search", async () => {
     locationStub.search = "?relay=mux";
     const mux1 = new RelayMux();
     mux1.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
     await vi.runAllTicks();
-    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals");
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals?enc=zstd");
     mux1.close();
 
     delete locationStub.search;
     const mux2 = new RelayMux();
     mux2.openStream({ server: "default", windowId: "@2", cols: 80, rows: 24 });
     await vi.runAllTicks();
-    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals");
+    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals?enc=zstd");
     mux2.close();
   });
 
@@ -1249,6 +1264,146 @@ describe("RelayMux stream-mux switch + ?relay=legacy", () => {
       isolate: true,
       noSelect: true,
     });
+    mux.close();
+  });
+});
+
+describe("RelayMux zstd negotiation and decoding", () => {
+  let locationStub: { protocol: string; host: string; search?: string };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockWebSocket.instances = [];
+    locationStub = { protocol: "http:", host: "localhost:3000", search: "" };
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    vi.stubGlobal("window", { location: locationStub });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("omits ?enc=zstd when ?enc=none is present and latches it across reconnects after search clears", async () => {
+    locationStub.search = "?enc=none";
+    const mux = new RelayMux();
+    mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:3000/ws/terminals");
+
+    locationStub.search = "";
+    MockWebSocket.instances[0].drop();
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+
+    expect(MockWebSocket.instances[1].url).toBe("ws://localhost:3000/ws/terminals");
+    mux.close();
+
+    locationStub.search = "?relay=legacy&enc=none";
+    const muxLegacy = new RelayMux();
+    muxLegacy.openStream({ server: "default", windowId: "@2", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances[2].url).toBe("ws://localhost:3000/ws/terminals?relay=legacy");
+    muxLegacy.close();
+  });
+
+  it("decodes both raw (0x00) and zstd-compressed (0x01) binary frames after hello(enc=zstd)", async () => {
+    const mux = new RelayMux();
+    const s1 = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    const s2 = mux.openStream({ server: "default", windowId: "@2", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+
+    const got1: string[] = [];
+    const got2: string[] = [];
+    const decoder = new TextDecoder();
+    s1.onData((d) => got1.push(decoder.decode(d)));
+    s2.onData((d) => got2.push(decoder.decode(d)));
+
+    ws.emitControl({ op: "hello", enc: "zstd" });
+
+    // Small raw frame (flag 0x00)
+    ws.emitEncodedData(1, 0x00, new TextEncoder().encode("k"));
+
+    // Larger compressed ANSI TUI frame (flag 0x01)
+    const tuiText = "\x1b[?2026h" + "\x1b[32mHexoKit pane line\x1b[0m\r\n".repeat(40) + "\x1b[?2026l";
+    const compressed = new Uint8Array(zstdCompressSync(Buffer.from(tuiText, "utf8")));
+    expect(compressed.byteLength).toBeLessThan(tuiText.length / 3);
+    ws.emitEncodedData(2, 0x01, compressed);
+
+    expect(got1).toEqual(["k"]);
+    expect(got2).toEqual([tuiText]);
+    mux.close();
+  });
+
+  it("falls back transparently to raw [id][payload] framing when server omits hello or sends non-zstd enc", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+
+    const got: string[] = [];
+    const decoder = new TextDecoder();
+    s.onData((d) => got.push(decoder.decode(d)));
+
+    // No hello emitted (older server) — raw [u32 BE id][payload] must work as-is.
+    ws.emitData(1, new TextEncoder().encode("plain-output"));
+    // Non-zstd hello keeps uncompressed mode.
+    ws.emitControl({ op: "hello", enc: "none" });
+    ws.emitData(1, new TextEncoder().encode("still-plain"));
+
+    expect(got).toEqual(["plain-output", "still-plain"]);
+    mux.close();
+  });
+
+  it("resets negotiated zstd state on reconnect until the new socket sends hello", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    const got: string[] = [];
+    const decoder = new TextDecoder();
+    s.onData((d) => got.push(decoder.decode(d)));
+
+    ws1.emitControl({ op: "hello", enc: "zstd" });
+    ws1.emitEncodedData(1, 0x00, new TextEncoder().encode("before-drop"));
+
+    // Drop and reconnect to a server that does NOT send hello.
+    ws1.drop();
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+    const ws2 = MockWebSocket.instances[1];
+    ws2.emitData(1, new TextEncoder().encode("after-drop-raw"));
+
+    expect(got).toEqual(["before-drop", "after-drop-raw"]);
+    mux.close();
+  });
+
+  it("drops truncated, unknown-flag, and corrupt zstd frames safely without breaking healthy frames", async () => {
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+
+    const got: string[] = [];
+    const decoder = new TextDecoder();
+    s.onData((d) => got.push(decoder.decode(d)));
+
+    ws.emitControl({ op: "hello", enc: "zstd" });
+
+    // Truncated (< 5 bytes)
+    ws.emitRawBinary(new Uint8Array([0, 0, 0, 1]));
+    // Unknown flag (0x02)
+    ws.emitEncodedData(1, 0x02, new TextEncoder().encode("ignored"));
+    // Corrupt zstd bytes (flag 0x01)
+    ws.emitEncodedData(1, 0x01, new Uint8Array([0xff, 0xfe, 0xfd, 0xfc, 0x00]));
+    // Healthy frame afterward still dispatches
+    ws.emitEncodedData(1, 0x00, new TextEncoder().encode("healthy"));
+
+    expect(got).toEqual(["healthy"]);
     mux.close();
   });
 });

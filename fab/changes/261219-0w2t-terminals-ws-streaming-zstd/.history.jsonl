@@ -1,0 +1,13 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-19T07:40:03Z"}
+{"args":"P2-H2: Phase 2B streaming zstd compression on /ws/terminals + full localhost/WAN benchmark on hexokit-perf","cmd":"fab-new","event":"command","ts":"2026-12-19T07:40:03Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T07:41:31Z"}
+{"action":"exit","duration_s":105,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T07:41:48Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T07:46:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T07:46:15Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-19T07:49:18Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-19T07:49:18Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-19T07:50:17Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-19T07:52:46Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-19T08:37:49Z"}
+{"action":"exit","driver":"fab-fff","duration_s":3095,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T08:37:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T08:37:50Z"}
