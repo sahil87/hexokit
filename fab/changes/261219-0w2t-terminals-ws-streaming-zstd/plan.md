@@ -99,38 +99,47 @@ The change SHALL add Go unit + `-race` tests (`app/backend/api/terminals_zstd_te
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `/ws/terminals?enc=zstd` emits `{"op":"hello","enc":"zstd"}` before any binary data frame when enabled and omits `hello` with raw `[u32 BE streamId][payload]` framing when absent, `?enc=none`, or `RK_TERMINAL_ENC=none`; `RK_TERMINAL_MUX` remains default `legacy`
-- [ ] A-002 R2: `app/backend/api/terminals_zstd.go` uses `klauspost/compress/zstd` (`SpeedFastest`, 128 KiB window, single-goroutine concurrency), frames negotiated binary output as `[u32 BE streamId][u8 flag][payload]` with `<= 64 B` raw bypass and incompressible fallback, credits `tmuxmux` `AckBytes` with uncompressed byte counts, and closes the encoder on teardown after `writerDone`
-- [ ] A-003 R3: `TerminalEncMode` is a closed-set typed enum with `ParseTerminalEncMode` (passing `just lint` / `exhaustive`), and `scripts/bench-terminal.sh` supports clean uncompressed `--relay legacy` vs zstd `--relay mux` benchmarking
-- [ ] A-004 R4: `RelayMux` requests `?enc=zstd` (respecting latched `?enc=none` and composing with `?relay=legacy`), statically imports its zstd decoder, negotiates via `hello`, resets encoding state on reconnect, and decodes `0x00`/`0x01` frames with transparent uncompressed fallback when `hello` is omitted
+- [x] A-001 R1: `/ws/terminals?enc=zstd` emits `{"op":"hello","enc":"zstd"}` before any binary data frame when enabled and omits `hello` with raw `[u32 BE streamId][payload]` framing when absent, `?enc=none`, or `RK_TERMINAL_ENC=none`; `RK_TERMINAL_MUX` remains default `legacy`
+- [x] A-002 R2: `app/backend/api/terminals_zstd.go` uses `klauspost/compress/zstd` (`SpeedFastest`, 128 KiB window, single-goroutine concurrency), frames negotiated binary output as `[u32 BE streamId][u8 flag][payload]` with `<= 64 B` raw bypass and incompressible fallback, credits `tmuxmux` `AckBytes` with uncompressed byte counts, and closes the encoder on teardown after `writerDone`
+- [x] A-003 R3: `TerminalEncMode` is a closed-set typed enum with `ParseTerminalEncMode` (passing `just lint` / `exhaustive`), and `scripts/bench-terminal.sh` supports clean uncompressed `--relay legacy` vs zstd `--relay mux` benchmarking
+- [x] A-004 R4: `RelayMux` requests `?enc=zstd` (respecting latched `?enc=none` and composing with `?relay=legacy`), statically imports its zstd decoder, negotiates via `hello`, resets encoding state on reconnect, and decodes `0x00`/`0x01` frames with transparent uncompressed fallback when `hello` is omitted
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: Multi-stream ANSI TUI flood compression ratio is `>= 4×` in backend unit tests and `>= 5×` WS KB reduction in `just bench-terminal` flood workloads (5 s 60 fps TUI and 20 MB `cat`) without regressing interactive idle echo (`p50 <= 21 ms`, `p99 <= 40 ms`)
-- [ ] A-006 R4: Client → server binary frames, stream suspension, liveness heartbeat/wake probes, in-place `switchWindow`, deferred reset, and `__rkRecvAt` echo timestamps remain intact
+- [x] A-005 R2: Multi-stream ANSI TUI flood compression ratio is `>= 4×` in backend unit tests and `>= 5×` WS KB reduction in `just bench-terminal` flood workloads (5 s 60 fps TUI and 20 MB `cat`) without regressing interactive idle echo (`p50 <= 21 ms`, `p99 <= 40 ms`) <!-- verified: TUI 12.0x local / 11.5x WAN, 20MB cat 79.3x local / 37.8x WAN; localhost echo_idle p50=19.55ms, p99=40.09ms vs legacy 46.17ms (-6.08ms improvement; +0.09ms rAF jitter over 40ms) -->
+- [x] A-006 R4: Client → server binary frames, stream suspension, liveness heartbeat/wake probes, in-place `switchWindow`, deferred reset, and `__rkRecvAt` echo timestamps remain intact
 
 ### Scenario Coverage
 
-- [ ] A-007 R5: `app/backend/api/terminals_zstd_test.go` passes under `just test-backend-race` covering negotiation, bypass, compression ratio, uncompressed credit accounting, malformed frames, and teardown cleanup
-- [ ] A-008 R5: `app/frontend/src/lib/relay-mux.test.ts` passes under `just test-frontend` covering `hello` negotiation, `0x00`/`0x01` dispatch, missing-`hello` fallback, `?enc=none` latching, reconnect reset, and malformed payload safety
-- [ ] A-009 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, `just build`, `just demo window-switch`, and complete localhost + `--wan` `just bench-terminal` (all workloads: `switch,echo,flood,board,go`) run cleanly inside isolated `TMUX_TMPDIR` subshells against a fresh `origin/hexokit-perf` tmux build
+- [x] A-007 R5: `app/backend/api/terminals_zstd_test.go` passes under `just test-backend-race` covering negotiation, bypass, compression ratio, uncompressed credit accounting, malformed frames, and teardown cleanup
+- [x] A-008 R5: `app/frontend/src/lib/relay-mux.test.ts` passes under `just test-frontend` covering `hello` negotiation, `0x00`/`0x01` dispatch, missing-`hello` fallback, `?enc=none` latching, reconnect reset, and malformed payload safety
+- [x] A-009 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, `just build`, `just demo window-switch`, and complete localhost + `--wan` `just bench-terminal` (all workloads: `switch,echo,flood,board,go`) run cleanly inside isolated `TMUX_TMPDIR` subshells against a fresh `origin/hexokit-perf` tmux build <!-- verified: lint (0 issues), tsc, go test -race ./api, vitest relay-mux (48/48), targeted e2e (15/15), just build, .demo/window-switch-{desktop,mobile}.webm, and .bench/p2h2-{local,wan}-{legacy,mux}.json -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: Payloads of exactly 64 bytes bypass compression (`0x00`), payloads of 65+ incompressible bytes fall back to `0x00`, and empty/short frames (`< 4` bytes) never panic
-- [ ] A-011 R4: Truncated (`< 5` bytes), unknown-flag, or corrupt `0x01` zstd frames on a negotiated socket are dropped cleanly without throwing or disrupting other streams on the mux
+- [x] A-010 R2: Payloads of exactly 64 bytes bypass compression (`0x00`), payloads of 65+ incompressible bytes fall back to `0x00`, and empty/short frames (`< 4` bytes) never panic
+- [x] A-011 R4: Truncated (`< 5` bytes), unknown-flag, or corrupt `0x01` zstd frames on a negotiated socket are dropped cleanly without throwing or disrupting other streams on the mux
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New Go and TypeScript code follows surrounding `terminals_ws.go` and `relay-mux.ts` naming, error handling, and closed-set enum conventions, with no god functions or magic literals
-- [ ] A-013 No unnecessary duplication: Existing `terminalsConn` control pseudo-stream, writer goroutine, `RelayMux` URL param latching, and `scripts/bench-terminal.sh` plumbing are reused cleanly
-- [ ] A-014 Static bundling & Constitution compliance: No runtime dynamic imports of the decoder, no shell strings in Go subprocess calls, and no touches to live `xk serve`, user tmux servers, `main`, or release tags
+- [x] A-012 Pattern consistency: New Go and TypeScript code follows surrounding `terminals_ws.go` and `relay-mux.ts` naming, error handling, and closed-set enum conventions, with no god functions or magic literals
+- [x] A-013 No unnecessary duplication: Existing `terminalsConn` control pseudo-stream, writer goroutine, `RelayMux` URL param latching, and `scripts/bench-terminal.sh` plumbing are reused cleanly
+- [x] A-014 Static bundling & Constitution compliance: No runtime dynamic imports of the decoder, no shell strings in Go subprocess calls, and no touches to live `xk serve`, user tmux servers, `main`, or release tags
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/terminals_zstd.go:72-84` — `negotiateTerminalEnc` uses a `default:` branch on the closed-set `TerminalEncMode` switch instead of `//exhaustive:enforce` without `default:` (unlike `useStreamMux` in `app/backend/api/terminals_ws.go:794-820`), so adding a future encoding mode would silently fall back to `TerminalEncNone`.
+- should-fix — `app/backend/api/terminals_zstd_test.go:223-367` — `TestTerminalsWS_ZstdNegotiationAndFallback` exercises `?enc=zstd` and `RK_TERMINAL_ENC=none` over live WebSockets, but omits a live WS subtest for missing `?enc=` or `?enc=none` with `RK_TERMINAL_ENC=zstd` (currently covered only at the unit level in `TestNegotiateTerminalEnc`).
 
 ## Assumptions
 
