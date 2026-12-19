@@ -1,0 +1,15 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-19T13:58:10Z"}
+{"args":"Auto-focus Cmd+N launcher filter input and stop sidebar workspace trees from auto-collapsing on cross-workspace navigation","cmd":"fab-proceed","event":"command","ts":"2026-12-19T13:58:10Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T13:58:49Z"}
+{"action":"exit","duration_s":39,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T13:58:49Z"}
+{"cmd":"git-branch","event":"command","ts":"2026-12-19T13:59:09Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T13:59:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T13:59:24Z"}
+{"action":"exit","driver":"fab-fff","duration_s":898,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T14:14:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T14:14:22Z"}
+{"action":"exit","driver":"fab-fff","duration_s":77,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-19T14:15:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-19T14:15:39Z"}
+{"event":"review","result":"passed","ts":"2026-12-19T14:15:39Z"}
+{"action":"exit","driver":"fab-fff","duration_s":51,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-19T14:16:30Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-19T14:16:30Z"}
+{"action":"exit","driver":"git-pr","duration_s":328,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-19T14:21:58Z"}
