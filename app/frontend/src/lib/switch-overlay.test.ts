@@ -84,6 +84,15 @@ describe("onSnapshot — confirm", () => {
     });
   });
 
+  it("still confirms immediately on the held snapshot when switching into another session's already-active window", () => {
+    const token = { snapshot: "current" };
+    const overlay = startOverlay("srv", "@B", 1, "@A", token, "@A");
+    expect(onSnapshot(overlay, { server: "srv", activeWindowId: "@B", token })).toEqual({
+      overlay: null,
+      ended: "confirm",
+    });
+  });
+
   it("holds while the snapshot still reports the previous window and no POST settled", () => {
     const overlay = startOverlay("srv", "@B", 1);
     const t = onSnapshot(overlay, { server: "srv", activeWindowId: "@A", token: TOKEN_NEWER });

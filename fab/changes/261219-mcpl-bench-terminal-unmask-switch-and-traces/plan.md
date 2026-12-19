@@ -128,11 +128,6 @@ Verification SHALL run `just setup` in the worktree first, isolate all test/demo
 
 - None — this change adds new benchmark diagnostics and fixes a switch-overlay race without making existing code redundant
 
-## Deferred Findings
-
-- should-fix — `app/frontend/tests/bench/terminal-bench.spec.ts:571` — `decodeWsFrame` checks `rec.window` instead of `rec.windowId`, which mismatches the `/ws/terminals` control wire schema (`app/frontend/src/lib/relay-mux.ts:655,678`, `app/backend/api/terminals_ws.go:144,170`) and omits the window ID from `open`/`switch` outlier frame summaries (e.g., `open(iso)#35` instead of `open(@8,iso)#35`).
-- should-fix — `app/frontend/src/lib/switch-overlay.ts:110-118` — `onSnapshot` suppresses confirmation whenever `snapshot.token === overlay.initialSnapshotToken`, even when `overlay.previousActiveWindowId !== overlay.windowId` (such as cross-session switches into an already-active window or navigating from `/$server` to the active window), leaving the overlay armed until the 5 s deadline or next unrelated snapshot; gating the check on `overlay.previousActiveWindowId === overlay.windowId` preserves the rapid `A -> B -> A` fix without holding a 5 s overlay on normal cross-session/overview switches.
-
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |

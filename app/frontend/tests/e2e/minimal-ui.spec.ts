@@ -294,11 +294,14 @@ test("Row 1 stays persistent across routes and StatusBar expands/collapses via �
 
   await page.reload();
   await expect(page.getByTestId("status-bar")).toBeVisible({ timeout: READY_TIMEOUT });
+  await expect(heading(page)).toBeVisible({ timeout: READY_TIMEOUT });
 
   // Collapse sidebar while StatusBar is expanded -> left-aligned ‹ on StatusBar and Gear → Refresh → ⋮.
   await strip.getByRole("button", { name: "Toggle navigation" }).click();
   await expect(page.locator("header").getByRole("link", { name: "HexoKit home" })).toBeVisible();
-  const gearBox = (await strip.getByRole("button", { name: "Open settings" }).boundingBox())!;
+  const gearBtn = strip.getByRole("button", { name: "Open settings" });
+  await expect(gearBtn).toBeVisible();
+  const gearBox = (await gearBtn.boundingBox())!;
   const refreshBox = (await strip.getByRole("button", { name: "Refresh page" }).boundingBox())!;
   const moreBox = (await strip.getByRole("button", { name: "More controls" }).boundingBox())!;
   expect(gearBox.x).toBeLessThan(refreshBox.x);

@@ -569,7 +569,13 @@ function decodeWsFrame(
         const kind = typeof rec.op === "string" ? rec.op : "json";
         const streamId = typeof rec.id === "number" ? rec.id : undefined;
         const parts: string[] = [];
-        if (typeof rec.window === "string") parts.push(rec.window);
+        const winId =
+          typeof rec.windowId === "string"
+            ? rec.windowId
+            : typeof rec.window === "string"
+              ? rec.window
+              : undefined;
+        if (winId) parts.push(winId);
         if (rec.isolate === true) parts.push("iso");
         if (typeof rec.code === "number") parts.push(String(rec.code));
         return {

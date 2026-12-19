@@ -109,6 +109,7 @@ export function onSnapshot(
   if (snapshot.server !== overlay.server) return keep(overlay);
   if (snapshot.activeWindowId === overlay.windowId) {
     if (
+      overlay.previousActiveWindowId === overlay.windowId &&
       overlay.initialSnapshotToken !== undefined &&
       snapshot.token === overlay.initialSnapshotToken
     ) {
