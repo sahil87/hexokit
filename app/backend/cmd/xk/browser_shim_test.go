@@ -69,7 +69,7 @@ func TestBrowserShimInstallerPlatformsAndOwnership(t *testing.T) {
 			xdg := filepath.Join(rkShimsDir(home), xdgOpenName)
 			browser := filepath.Join(rkShimsDir(home), browserShimName)
 			startup := filepath.Join(home, ".zshenv")
-			oldBlock := strings.Replace(tmuxGuardPathBlock, "export BROWSER=rk-browser\n", "", 1)
+			oldBlock := strings.Replace(tmuxGuardPathBlock, "export BROWSER="+browserShimName+"\n", "", 1)
 			if err := os.WriteFile(startup, []byte("# before\n"+oldBlock+"# after\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}

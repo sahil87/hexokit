@@ -24,13 +24,14 @@ import (
 )
 
 const (
-	browserShimName  = "rk-browser"
-	xdgOpenName      = "xdg-open"
-	macOpener        = "/usr/bin/open"
-	browserMarker    = "managed-by: rk agent-setup (browser shim)"
-	xdgOpenMarker    = "managed-by: rk agent-setup (xdg-open shim)"
-	browseTimeout    = 5 * time.Second
-	browseReceiptMax = 128 << 10
+	browserShimName       = "xk-browser"
+	legacyBrowserShimName = "rk-browser"
+	xdgOpenName           = "xdg-open"
+	macOpener             = "/usr/bin/open"
+	browserMarker         = "managed-by: rk agent-setup (browser shim)"
+	xdgOpenMarker         = "managed-by: rk agent-setup (xdg-open shim)"
+	browseTimeout         = 5 * time.Second
+	browseReceiptMax      = 128 << 10
 )
 
 func newBrowseCmd() *cobra.Command {
@@ -170,7 +171,7 @@ func browserFallbackEnv() []string {
 	// re-enter the shim from the real opener on headless Linux.
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
-		if entry != "BROWSER="+browserShimName {
+		if entry != "BROWSER="+browserShimName && entry != "BROWSER="+legacyBrowserShimName {
 			env = append(env, entry)
 		}
 	}

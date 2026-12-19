@@ -242,13 +242,29 @@ func ResolveRestartHexokit(currentExe string) (string, error) {
 
 // LauncherRelDir is the per-machine launcher directory relative to $HOME. It
 // MUST stay off PATH: callers resolve the stable path with
-// exec.LookPath("run-kit") first, so a launcher on PATH would resolve to itself
+// exec.LookPath("hexokit") first, so a launcher on PATH would resolve to itself
 // on the next re-run and the link would loop.
-const LauncherRelDir = ".local/share/rk/bin"
+const LauncherRelDir = ".local/share/hexokit/bin"
 
-// LauncherFor returns the rk-owned launcher symlink path for a given home.
+// LauncherName is the symlink filename inside LauncherRelDir.
+const LauncherName = "hexokit"
+
+// LegacyLauncherRelDir and LegacyLauncherName name the pre-rename launcher
+// path (~/.local/share/rk/bin/run-kit), checked as a read-only fallback by
+// LiveLauncherFor during upgrades.
+const (
+	LegacyLauncherRelDir = ".local/share/rk/bin"
+	LegacyLauncherName   = "run-kit"
+)
+
+// LauncherFor returns the HexoKit-owned launcher symlink path for a given home.
 func LauncherFor(home string) string {
-	return filepath.Join(home, filepath.FromSlash(LauncherRelDir), "run-kit")
+	return filepath.Join(home, filepath.FromSlash(LauncherRelDir), LauncherName)
+}
+
+// LegacyLauncherFor returns the pre-rename launcher symlink path for a given home.
+func LegacyLauncherFor(home string) string {
+	return filepath.Join(home, filepath.FromSlash(LegacyLauncherRelDir), LegacyLauncherName)
 }
 
 // Launcher is LauncherFor(os.UserHomeDir()).
@@ -261,21 +277,22 @@ func Launcher() (string, error) {
 }
 
 // LiveLauncherFor returns the launcher path for home when it is a live
-// rk-owned pointer — a symlink (rk only ever places symlinks there; a regular
-// file is the user's and never rk's) whose target currently resolves. An
-// absent, foreign, or dangling launcher reports ok=false: `rk agent setup` is
-// optional, and Homebrew's post-link cleanup deletes the old Cellar target, so
-// neither presence nor liveness can be assumed.
+// HexoKit-owned pointer — a symlink (HexoKit only ever places symlinks there;
+// a regular file is the user's and never HexoKit's) whose target currently
+// resolves. Checks LauncherFor first and falls back to LegacyLauncherFor across
+// upgrades.
 func LiveLauncherFor(home string) (path string, ok bool) {
-	p := LauncherFor(home)
-	info, err := os.Lstat(p)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		return "", false
+	for _, p := range []string{LauncherFor(home), LegacyLauncherFor(home)} {
+		info, err := os.Lstat(p)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		return p, true
 	}
-	if _, err := os.Stat(p); err != nil {
-		return "", false
-	}
-	return p, true
+	return "", false
 }
 
 // LauncherOrStable resolves the rk path for a long-lived consumer handed a

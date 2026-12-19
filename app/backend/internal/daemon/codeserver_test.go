@@ -160,8 +160,8 @@ func TestEnsureCodeServerSpawnCarriesLauncherRkBinOnBrew(t *testing.T) {
 	if i < 0 || i+1 >= len(args) {
 		t.Fatalf("spawn argv = %v, want `-u VSCODE_IPC_HOOK_CLI RK_BIN=… <binary>`", args)
 	}
-	if args[i+1] != "RK_BIN=/h/.local/share/rk/bin/run-kit" {
-		t.Errorf("element after VSCODE_IPC_HOOK_CLI = %q, want RK_BIN=/h/.local/share/rk/bin/run-kit", args[i+1])
+	if args[i+1] != "RK_BIN=/h/.local/share/hexokit/bin/hexokit" {
+		t.Errorf("element after VSCODE_IPC_HOOK_CLI = %q, want RK_BIN=/h/.local/share/hexokit/bin/hexokit", args[i+1])
 	}
 	for _, a := range args {
 		if strings.Contains(a, "/Cellar/") {

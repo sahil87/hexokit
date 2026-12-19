@@ -56,7 +56,7 @@ import (
 // binary is off PATH at fire time is worse than a loud install-time failure the
 // (interactive) user can act on.
 func resolveRkPath() string {
-	for _, name := range []string{"run-kit", "rk"} {
+	for _, name := range []string{"hexokit", "xk", "run-kit", "rk"} {
 		if p, err := exec.LookPath(name); err == nil {
 			if abs, err := filepath.Abs(p); err == nil {
 				return abs
@@ -345,20 +345,36 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// line may exec the launcher, so the pointer comes off only when gig's
 	// entries are confirmed gone.
 	hooks, hooksErr := agentHooksStep(sink, reader, home, hookBin, uninstall, cons)
-	// The opener and tmux shims share a user-global startup block, not
-	// per-agent — applied once after the agent loop. $ZDOTDIR is read here at
-	// the call boundary (like home above) so everything below stays pure over
-	// injected paths. A later step's error is joined with the hooks step's, so a
-	// refusal there never hides diagnostics the hooks step already gathered.
-	if err := applyTmuxShim(sink, reader, home, os.Getenv("ZDOTDIR"), rkPath, uninstall, cons); err != nil {
-		return errors.Join(hooksErr, err)
-	}
-	// The gui display block is likewise user-global and runs after the shim.
-	// It does NOT depend on the shim being in place: it reaches rk through the
-	// launcher pointer written above and gates on that step's verdict instead.
-	// The pointer's own removal is gated on the hooks step's outcome.
-	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons, hooks); err != nil {
-		return errors.Join(hooksErr, err)
+	zdotdir := os.Getenv("ZDOTDIR")
+	if _, dropInPath, managedByShll := shllEnvPaths(home); managedByShll {
+		shimsInPlace, err := applyManagedShimsFiles(sink, reader, home, rkPath, uninstall, cons, runtime.GOOS)
+		if err != nil {
+			return errors.Join(hooksErr, err)
+		}
+		guiInPlace := !uninstall && pointerState == guiPointerInPlace
+		if err := applyShllEnvDropIn(sink, reader, dropInPath, shimsInPlace, guiInPlace, uninstall, cons); err != nil {
+			return errors.Join(hooksErr, err)
+		}
+		// Migrate any legacy marker blocks off existing user dotfiles without
+		// creating new dotfiles — `<shll-home>/env` now loads env.d/hexokit.sh.
+		if err := stripLegacyStartupBlocks(sink, reader, home, zdotdir, cons); err != nil {
+			return errors.Join(hooksErr, err)
+		}
+		if uninstall {
+			if !hooks.gigEntriesGone {
+				sink.Notef("launcher: keeping the pointer at %s — %s.\n", guiPointerPath(home), hooks.keepWhy)
+			} else if err := removeLauncherPointer(sink, reader, home, cons); err != nil {
+				return errors.Join(hooksErr, err)
+			}
+		}
+	} else {
+		// Standalone (non-shll) install: manage marker blocks directly in shell startup files.
+		if err := applyTmuxShim(sink, reader, home, zdotdir, rkPath, uninstall, cons); err != nil {
+			return errors.Join(hooksErr, err)
+		}
+		if err := applyGuiDisplayBlocks(sink, reader, home, zdotdir, pointerState, uninstall, cons, hooks); err != nil {
+			return errors.Join(hooksErr, err)
+		}
 	}
 	// The gig context hook is user-global as well and independent of everything
 	// above; a gig failure is reported and never aborts the steps around it.
@@ -543,7 +559,7 @@ const (
 // user-interpolated ($HOME is expanded by the shell at source time,
 // deliberately — the block is home-relocatable).
 const tmuxGuardPathBlock = tmuxGuardBlockBegin + "\n" +
-	`case ":$PATH:" in ":$HOME/.local/share/rk/shims:"*) ;; *) export PATH="$HOME/.local/share/rk/shims:$PATH" ;; esac` + "\n" +
+	`case ":$PATH:" in ":$HOME/` + rkShimsRelDir + `:"*) ;; *) export PATH="$HOME/` + rkShimsRelDir + `:$PATH" ;; esac` + "\n" +
 	"export BROWSER=" + browserShimName + "\n" +
 	tmuxGuardBlockEnd + "\n"
 
@@ -1477,7 +1493,7 @@ const (
 // expanded by the shell at source time (deliberately — the block is
 // home-relocatable), and the relative tail is the same constant the Go side
 // resolves through guiPointerPath, so the two can never disagree.
-const guiPointerShellPath = `"$HOME/` + rkBinRelDir + `/run-kit"`
+const guiPointerShellPath = `"$HOME/` + rkBinRelDir + `/` + selfpath.LauncherName + `"`
 
 // guiDisplayBlock is the full marker-owned block. Nothing in it is
 // interpolated — it is byte-identical on every host, so a dotfile-synced
@@ -1805,6 +1821,171 @@ func applyGuiDisplayStartupBlocks(sink outputSink, reader *bufio.Reader, home, z
 			return fmt.Errorf("gui display: write %s: %w", path, err)
 		}
 		sink.Notef("gui display: wrote %s.\n", path)
+	}
+	return nil
+}
+
+// --- shll env.d drop-in (when shll manages shell startup) ---------------------
+
+// shllEnvPaths resolves `<shll-home>/env` and `<shll-home>/env.d/hexokit.sh`
+// for home and reports whether shll's managed env file exists on disk.
+// SHLL_HOME and XDG_DATA_HOME are honored only when home matches the process's
+// $HOME so hermetic unit tests using t.TempDir() stay isolated.
+func shllEnvPaths(home string) (envFile, dropIn string, managed bool) {
+	shllHome := filepath.Join(home, ".local", "share", "shll")
+	if envHome := os.Getenv("HOME"); envHome != "" && filepath.Clean(home) == filepath.Clean(envHome) {
+		if v := os.Getenv("SHLL_HOME"); v != "" {
+			shllHome = v
+		} else if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+			shllHome = filepath.Join(xdg, "shll")
+		}
+	}
+	envFile = filepath.Join(shllHome, "env")
+	dropIn = filepath.Join(shllHome, "env.d", "hexokit.sh")
+	info, err := os.Stat(envFile)
+	return envFile, dropIn, err == nil && info.Mode().IsRegular()
+}
+
+// buildShllEnvDropIn renders `<shll-home>/env.d/hexokit.sh` for the active
+// HexoKit shell integrations. Returns "" when neither shims nor GUI pointer
+// are in place.
+func buildShllEnvDropIn(includeShims, includeGui bool) string {
+	if !includeShims && !includeGui {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("# Managed by hexokit (`xk agent setup`) — do not edit.\n")
+	if includeShims {
+		b.WriteString(`case ":$PATH:" in ":$HOME/` + rkShimsRelDir + `:"*) ;; *) export PATH="$HOME/` + rkShimsRelDir + `:$PATH" ;; esac` + "\n")
+		b.WriteString("export BROWSER=" + browserShimName + "\n")
+	}
+	if includeGui {
+		b.WriteString(`[ -n "${TMUX_PANE-}" ] && [ -z "${DISPLAY-}" ] && [ -x ` + guiPointerShellPath + ` ] && eval "$(` + guiPointerShellPath + ` gui env 2>/dev/null)" || true` + "\n")
+	}
+	return b.String()
+}
+
+// applyShllEnvDropIn writes or removes `<shll-home>/env.d/hexokit.sh` under
+// the standard consent/dry-run contract.
+func applyShllEnvDropIn(sink outputSink, reader *bufio.Reader, dropInPath string, shimsInPlace, guiInPlace, uninstall bool, cons consent) error {
+	desired := ""
+	if !uninstall {
+		desired = buildShllEnvDropIn(shimsInPlace, guiInPlace)
+	}
+	currentBytes, readErr := os.ReadFile(dropInPath)
+	exists := readErr == nil
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return fmt.Errorf("shell env drop-in: read %s: %w", dropInPath, readErr)
+	}
+	current := string(currentBytes)
+
+	if desired == "" {
+		if !exists {
+			return nil
+		}
+		sink.Notef("shell env: will remove %s.\n", dropInPath)
+		ok, err := cons.authorizeWrite(sink.data, reader, fmt.Sprintf("shell env: dry run — %s not removed.", dropInPath), fmt.Sprintf("\nRemove %s? [y/N] ", dropInPath))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if !cons.dryRun {
+				sink.Notef("shell env: skipped removing %s.\n", dropInPath)
+			}
+			return nil
+		}
+		if err := os.Remove(dropInPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("shell env drop-in: remove %s: %w", dropInPath, err)
+		}
+		_ = os.Remove(filepath.Dir(dropInPath))
+		sink.Notef("shell env: removed %s.\n", dropInPath)
+		return nil
+	}
+
+	if exists && current == desired {
+		sink.Notef("shell env: drop-in already current at %s — nothing to do.\n", dropInPath)
+		return nil
+	}
+
+	if cons.dryRun {
+		renderArtifactDiff(cons.diffWriter(sink), fmt.Sprintf("shell env: will write %s", dropInPath), current, desired)
+	} else {
+		fmt.Fprintf(cons.diffWriter(sink), "shell env: will write %s.\n", dropInPath)
+	}
+	ok, err := cons.authorizeWrite(sink.data, reader, fmt.Sprintf("shell env: dry run — %s not written.", dropInPath), fmt.Sprintf("\nWrite %s? [y/N] ", dropInPath))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if !cons.dryRun {
+			sink.Notef("shell env: skipped %s (no changes written).\n", dropInPath)
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dropInPath), 0o755); err != nil {
+		return fmt.Errorf("shell env drop-in: create %s: %w", filepath.Dir(dropInPath), err)
+	}
+	if err := fsatomic.WriteFile(dropInPath, []byte(desired), 0o644); err != nil {
+		return fmt.Errorf("shell env drop-in: write %s: %w", dropInPath, err)
+	}
+	sink.Notef("shell env: wrote %s.\n", dropInPath)
+	return nil
+}
+
+// stripLegacyStartupBlocks removes legacy `# >>> rk tmux guard >>>` and
+// `# >>> rk gui display >>>` marker blocks from already-existing startup files
+// once `<shll-home>/env` owns shell wiring. It NEVER creates absent dotfiles.
+func stripLegacyStartupBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir string, cons consent) error {
+	zshenvDir := home
+	if zdotdir != "" {
+		zshenvDir = zdotdir
+	}
+	candidates := []string{
+		filepath.Join(zshenvDir, ".zshenv"),
+		filepath.Join(home, ".bashrc"),
+		filepath.Join(home, ".bash_profile"),
+		filepath.Join(home, ".bash_login"),
+		filepath.Join(home, ".profile"),
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		currentBytes, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		current := string(currentBytes)
+		next, err := removeMarkerBlock(current, tmuxGuardBlockBegin, tmuxGuardBlockEnd)
+		if err != nil {
+			sink.Notef("shell env: %s: %v — leaving untouched.\n", path, err)
+			continue
+		}
+		next, err = removeMarkerBlock(next, guiDisplayBlockBegin, guiDisplayBlockEnd)
+		if err != nil {
+			sink.Notef("shell env: %s: %v — leaving untouched.\n", path, err)
+			continue
+		}
+		if next == current {
+			continue
+		}
+		if cons.dryRun {
+			renderArtifactDiff(cons.diffWriter(sink), fmt.Sprintf("shell env: will remove legacy rk blocks from %s", path), current, next)
+		} else {
+			fmt.Fprintf(cons.diffWriter(sink), "shell env: will remove legacy rk blocks from %s (migrated to shll env.d/hexokit.sh).\n", path)
+		}
+		ok, err := cons.authorizeWrite(sink.data, reader, fmt.Sprintf("shell env: dry run — %s not modified.", path), fmt.Sprintf("\nUpdate %s? [y/N] ", path))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(next), info.Mode().Perm()); err != nil {
+			return fmt.Errorf("shell env: write %s: %w", path, err)
+		}
+		sink.Notef("shell env: cleaned legacy rk blocks from %s.\n", path)
 	}
 	return nil
 }

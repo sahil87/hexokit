@@ -1216,7 +1216,7 @@ func browserShimStatus(dir, name, marker string, lookPath func(string) (string, 
 		return "", fmt.Sprintf("shim at %s has an unusable HexoKit executable %q, reinstall with `xk agent setup`", path, target)
 	}
 	if name == browserShimName && getenv("BROWSER") != browserShimName {
-		return "", "BROWSER is not set to rk-browser, open a new shell to load the managed startup block"
+		return "", fmt.Sprintf("BROWSER is not set to %s, open a new shell to load the managed startup block", browserShimName)
 	}
 	resolved, err := lookPath(name)
 	if err != nil || !doctorSamePath(resolved, path) {

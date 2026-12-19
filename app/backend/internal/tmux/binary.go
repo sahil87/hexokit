@@ -18,10 +18,14 @@ import (
 // real tmux binary.
 const ShimMarker = "managed-by: rk agent-setup (tmux guard shim)"
 
-// ShimsRelDir is the rk shims directory relative to $HOME. Shared between the
-// installed shim script, `rk mux guard`, and internal/tmux so the skipped
+// ShimsRelDir is the HexoKit shims directory relative to $HOME. Shared between
+// the installed shim script, `xk mux guard`, and internal/tmux so the skipped
 // directory can never drift.
-const ShimsRelDir = ".local/share/rk/shims"
+const ShimsRelDir = ".local/share/hexokit/shims"
+
+// LegacyShimsRelDir is the pre-rename shims directory (~/.local/share/rk/shims),
+// also skipped during real-tmux and managed-PATH resolution across upgrades.
+const LegacyShimsRelDir = ".local/share/rk/shims"
 
 // ShimSniffLimit bounds how many bytes of a candidate binary head are read
 // when sniffing for an rk PATH shim marker.
