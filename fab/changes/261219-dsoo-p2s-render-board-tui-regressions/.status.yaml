@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-19T15:26:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:49:17Z", first_started_at: "2026-12-19T15:26:03Z", active_s: 4994}
     review: {started_at: "2026-12-19T16:49:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T17:00:07Z", first_started_at: "2026-12-19T16:49:17Z", active_s: 650}
     hydrate: {started_at: "2026-12-19T17:00:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T17:01:19Z", first_started_at: "2026-12-19T17:00:07Z", active_s: 72}
-    ship: {started_at: "2026-12-19T17:01:19Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T17:01:19Z"}
-prs: []
+    ship: {started_at: "2026-12-19T17:01:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T17:03:10Z", first_started_at: "2026-12-19T17:01:19Z", active_s: 111}
+prs:
+    - https://github.com/shllai/hexokit/pull/1496
 change_type_source: explicit
 base_branch: hexokit-perf
 true_impact:
-    added: 949
-    deleted: 110
-    net: 839
+    added: 958
+    deleted: 115
+    net: 843
     excluding:
         added: 588
         deleted: 110
@@ -49,9 +50,9 @@ true_impact:
         added: 115
         deleted: 0
         net: 115
-    computed_at: "2026-12-19T17:01:19Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-19T17:03:10Z"
+    computed_at_stage: ship
 summary: Profile and reduce Board paint-all, renderer CPU, and TUI redraw costs via preconnect, staggered WebGL attach, isolated board panes, React.memo, and bounded bulk coalescing
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-19T17:01:19Z
+last_updated: 2026-12-19T17:03:10Z
