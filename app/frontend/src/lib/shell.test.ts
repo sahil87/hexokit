@@ -49,12 +49,14 @@ import {
   parseShellWebEvent,
   probeShellHost,
   confirmedRemoveShellHost,
+  expectShellTailscaleRename,
   newShellWindow,
   reloadShellWebView,
   removeShellHost,
   removeShellHostEntry,
   renameShellHost,
   setShellCanonicalUrl,
+  setShellHostIdentity,
   setShellHostUrl,
   setShellWebViewBounds,
   setShellWebViewChords,
@@ -1248,6 +1250,44 @@ describe("canonicalUrl and hosts bridges", () => {
       canonicalUrl: { set: () => Promise.reject(new Error("boom")) },
     };
     expect(await setShellCanonicalUrl("https://hk-mac.tail1234.ts.net")).toBe(false);
+  });
+
+  it("setShellHostIdentity and expectShellTailscaleRename degrade outside capable shells and forward valid calls", async () => {
+    expect(await setShellHostIdentity({ displayName: "aws-02" })).toBe(false);
+    expect(await expectShellTailscaleRename("https://hk-build-02.bat-ordinal.ts.net")).toBe(false);
+
+    const setIdentity = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, error: "bad" });
+    const expectRename = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, error: "bad" });
+
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      hostIdentity: { set: setIdentity },
+      tailscale: { expectRename },
+    };
+
+    expect(await setShellHostIdentity({ displayName: "aws-02", hasInstanceName: true })).toBe(true);
+    expect(setIdentity).toHaveBeenCalledWith({ displayName: "aws-02", hasInstanceName: true });
+    expect(await setShellHostIdentity({ displayName: "aws-02" })).toBe(false);
+
+    expect(await expectShellTailscaleRename("https://hk-build-02.bat-ordinal.ts.net")).toBe(true);
+    expect(expectRename).toHaveBeenCalledWith("https://hk-build-02.bat-ordinal.ts.net");
+    expect(await expectShellTailscaleRename("http://not-tsnet")).toBe(false);
+
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      hostIdentity: { set: () => Promise.reject(new Error("boom")) },
+      tailscale: { expectRename: () => Promise.reject(new Error("boom")) },
+    };
+    expect(await setShellHostIdentity({ displayName: "aws-02" })).toBe(false);
+    expect(await expectShellTailscaleRename("https://hk-build-02.bat-ordinal.ts.net")).toBe(false);
   });
 
   it("narrows ShellServer optional canonicalUrl and remote strictly when present", async () => {

@@ -161,6 +161,11 @@ import {
 } from "./hosts";
 import { normalizeStrictOrigin, resolveHostsYamlPath, shortHostLabel } from "./hosts-yaml";
 import {
+  parseExpectRenameOrigin,
+  parseHostIdentityPayload,
+  runTailscaleRenamePoll,
+} from "./tailscale-handoff";
+import {
   activateView,
   activeHostForWindow,
   activeView,
@@ -673,6 +678,7 @@ function reconcileHostsYaml(): void {
       return;
     }
     for (const id of res.removedIds) {
+      cancelTailscaleRenameWatcher(id);
       closeHostProxyListener(id);
       destroyHostViews(id);
     }
@@ -1994,6 +2000,91 @@ async function tryAutoSwitchHostUrl(
   return { switched: true, url: migrated.host.url, previousUrl: latest.url };
 }
 
+const pendingTailscaleRenames = new Map<string, AbortController>();
+
+function cancelTailscaleRenameWatcher(hostId: string): void {
+  const existing = pendingTailscaleRenames.get(hostId);
+  if (!existing) return;
+  pendingTailscaleRenames.delete(hostId);
+  existing.abort();
+}
+
+function startTailscaleRenameHandoff(hostId: string, expectedOrigin: string): void {
+  cancelTailscaleRenameWatcher(hostId);
+  const controller = new AbortController();
+  pendingTailscaleRenames.set(hostId, controller);
+
+  void (async () => {
+    try {
+      const outcome = await runTailscaleRenamePoll({
+        signal: controller.signal,
+        probe: async () => {
+          if (controller.signal.aborted) return { ok: false };
+          const ping = await pingServer(expectedOrigin, HEALTH_TIMEOUT_MS);
+          return ping.ok
+            ? { ok: true, canonicalUrl: ping.canonicalUrl }
+            : { ok: false };
+        },
+      });
+      if (!outcome.ok || controller.signal.aborted) return;
+
+      const existing = loadHosts(userDataDir()).hosts.find((h) => h.id === hostId);
+      if (!existing) return;
+      const previousUrl = existing.url;
+
+      const migrated = migrateHostUrl(
+        userDataDir(),
+        hostId,
+        expectedOrigin,
+        resolveHostsYamlPath(),
+        outcome.canonicalUrl ?? expectedOrigin,
+      );
+      if (!migrated.ok) return;
+
+      hostProxyStates.delete(hostId);
+      closeHostProxyListener(hostId);
+      const { state: afterGuests, removed: guests } = removeHostWebViewsEverywhere(
+        webViews,
+        hostId,
+      );
+      webViews = afterGuests;
+      for (const guest of guests) destroyWebView(guest);
+
+      rebuildMenu();
+
+      for (const entry of [...views.entries]) {
+        if (entry.hostId !== hostId) continue;
+        const wc = entry.handle.webContents;
+        if (wc.isDestroyed()) continue;
+        let route = migrated.host.lastPath ?? "";
+        const curUrl = wc.getURL();
+        if (curUrl && !isRecoverUrl(curUrl)) {
+          try {
+            const parsedUrl = new URL(curUrl);
+            if (parsedUrl.origin === previousUrl || parsedUrl.origin === migrated.host.url) {
+              route = parsedUrl.pathname + parsedUrl.search;
+            }
+          } catch {
+            // fall back to stored lastPath
+          }
+        }
+        stopRecoverHealthPoll(entry.windowId, entry.hostId);
+        viewLoadFailed.delete(viewKey(entry.windowId, entry.hostId));
+        void wc.loadURL(migrated.host.url + route);
+        const win = windows.get(entry.windowId);
+        if (win && !win.isDestroyed() && activeHostForWindow(views, win.id) === hostId) {
+          setWindowTitle(win);
+          syncConnectingOverlay(win);
+        }
+      }
+    } finally {
+      if (pendingTailscaleRenames.get(hostId) === controller) {
+        pendingTailscaleRenames.delete(hostId);
+      }
+    }
+  })();
+}
+
 /**
  * Navigate to the welcome page in add mode — the ONE add-host entry path,
  * shared by the Hosts menu's `Add Host…` item and the `servers:add` IPC
@@ -2101,6 +2192,7 @@ function removeHostEverywhere(id: string): void {
   const list = loadHosts(userDataDir());
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry) return;
+  cancelTailscaleRenameWatcher(id);
   removeHost(userDataDir(), id, resolveHostsYamlPath());
   closeHostProxyListener(id); // the loopback listener dies with its host entry
   destroyHostViews(id); // the views die with their host entry — in every window
@@ -2708,7 +2800,7 @@ function isHostsMutationSender(event: IpcMainInvokeEvent): boolean {
 
 function parseAddPayload(
   value: unknown,
-): { name: string; url: string; canonicalUrl?: string } | null {
+): { name: string; url: string; canonicalUrl?: string; nameOverride?: boolean } | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("url" in value) || typeof value.url !== "string") return null;
   const name = "name" in value && typeof value.name === "string" ? value.name : "";
@@ -2717,7 +2809,13 @@ function parseAddPayload(
     const norm = normalizeStrictOrigin(value.canonicalUrl);
     if (norm.ok) canonicalUrl = norm.origin;
   }
-  return canonicalUrl !== undefined ? { name, url: value.url, canonicalUrl } : { name, url: value.url };
+  const nameOverride = "nameOverride" in value && value.nameOverride === true;
+  return {
+    name,
+    url: value.url,
+    ...(canonicalUrl !== undefined ? { canonicalUrl } : {}),
+    ...(nameOverride ? { nameOverride: true } : {}),
+  };
 }
 
 function parseHostsAddPayload(
@@ -2975,6 +3073,7 @@ function registerIpcHandlers(): void {
     if (existing) return { ok: false, error: duplicateIdentityError(existing) };
     const result = addHost(userDataDir(), parsed.name, normalized.origin, {
       canonicalUrl: parsed.canonicalUrl,
+      ...(parsed.nameOverride ? { nameOverride: true } : {}),
       yamlPath: resolveHostsYamlPath(),
     });
     if (!result.ok) return result;
@@ -3471,6 +3570,44 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
+  // host-identity:set — the SPA's live report of its resolved display name
+  // (`instance_name || shortHostLabel(hostname)`). Updates cached host name in
+  // hosts.yaml + hosts.json subject to `!entry.nameOverride` (unless
+  // `hasInstanceName` is true).
+  ipcMain.handle("host-identity:set", (event, payload: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const parsed = parseHostIdentityPayload(payload);
+    if (!parsed) return { ok: false, error: "Invalid request" };
+    const entry = findViewByWebContentsId(views, event.sender.id);
+    if (entry) {
+      const refreshed = refreshCachedHostName(
+        userDataDir(),
+        entry.hostId,
+        parsed.displayName,
+        resolveHostsYamlPath(),
+        { forceInstanceName: parsed.hasInstanceName },
+      );
+      if (refreshed.changed) {
+        rebuildMenu();
+      }
+    }
+    return { ok: true };
+  });
+
+  // tailscale:expect-rename — pre-registers an expected `https://*.ts.net`
+  // origin before the SPA posts `/api/tailscale/rename` so Desktop Shell can
+  // poll the new listener for up to 30 s, migrate `hosts.yaml` + `hosts.json`,
+  // and reload live views onto the new origin even if `/ws/state` drops.
+  ipcMain.handle("tailscale:expect-rename", (event, expectedOrigin: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const normalizedOrigin = parseExpectRenameOrigin(expectedOrigin);
+    if (!normalizedOrigin) return { ok: false, error: "Invalid request" };
+    const entry = findViewByWebContentsId(views, event.sender.id);
+    if (!entry) return { ok: false, error: "No host view" };
+    startTailscaleRenameHandoff(entry.hostId, normalizedOrigin);
+    return { ok: true };
+  });
+
   // hosts:* — Settings → Remote → Other hosts (`scope="app"` in Desktop Shell).
   // Reads and mutates THIS computer's host list (`hosts.yaml` + `hosts.json`)
   // from main process with CORS-free /api/health probing and non-switching add.
@@ -3500,11 +3637,13 @@ function registerIpcHandlers(): void {
       );
       if (postMatch) return { ok: false, error: duplicateIdentityError(postMatch) };
 
-      const displayName =
-        parsed.name || ping.instanceName || shortHostLabel(ping.hostname) || normalized.origin;
+      const derivedName = ping.instanceName || shortHostLabel(ping.hostname);
+      const displayName = parsed.name || derivedName || normalized.origin;
+      const nameOverride = parsed.name !== "" && parsed.name !== derivedName;
       const added = addHost(userDataDir(), displayName, normalized.origin, {
         canonicalUrl: ping.canonicalUrl,
         accentColor: ping.instanceColor,
+        ...(nameOverride ? { nameOverride: true } : {}),
         setActive: parsed.switchToHost,
         yamlPath: resolveHostsYamlPath(),
       });
@@ -3531,6 +3670,7 @@ function registerIpcHandlers(): void {
     }
 
     const added = addHost(userDataDir(), parsed.name, normalized.origin, {
+      nameOverride: true,
       setActive: parsed.switchToHost,
       yamlPath: resolveHostsYamlPath(),
     });
@@ -3655,14 +3795,14 @@ function registerIpcHandlers(): void {
         };
       }
       let currentName = host.name;
-      const reportedName =
-        ping.instanceName ?? (host.name === host.url ? shortHostLabel(ping.hostname) : undefined);
+      const reportedName = ping.instanceName || shortHostLabel(ping.hostname);
       if (reportedName) {
         const refreshed = refreshCachedHostName(
           userDataDir(),
           host.id,
           reportedName,
           resolveHostsYamlPath(),
+          { forceInstanceName: Boolean(ping.instanceName) },
         );
         if (refreshed.changed) {
           currentName = refreshed.name;
@@ -4377,6 +4517,7 @@ app.on("before-quit", () => {
   // The next per-window 'close' handlers keep their records (the whole set
   // restores next launch) instead of dropping them one by one.
   quitting = true;
+  for (const hostId of [...pendingTailscaleRenames.keys()]) cancelTailscaleRenameWatcher(hostId);
   for (const hostId of [...hostProxyListeners.keys()]) closeHostProxyListener(hostId);
 });
 

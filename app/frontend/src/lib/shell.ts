@@ -819,6 +819,40 @@ export async function setShellCanonicalUrl(url: string): Promise<boolean> {
   }
 }
 
+export interface ShellHostIdentityPayload {
+  displayName: string;
+  hasInstanceName?: boolean;
+}
+
+/** Report this host's resolved display name (`instance_name` or short OS
+ *  hostname) to Desktop Shell for live `hosts.yaml` + `hosts.json` sync.
+ *  Resolves `false` in a browser, on an older shell without `hostIdentity`,
+ *  or on rejection/non-ok. Never throws. */
+export async function setShellHostIdentity(payload: ShellHostIdentityPayload): Promise<boolean> {
+  const set = bridgeGroup("hostIdentity")?.set;
+  if (typeof set !== "function") return false;
+  try {
+    return isOkResult(await set(payload));
+  } catch {
+    return false;
+  }
+}
+
+/** Pre-register an expected `https://*.ts.net` origin with Desktop Shell
+ *  before calling `POST /api/tailscale/rename` so the shell can poll the
+ *  new origin, migrate `hosts.yaml` + `hosts.json`, and reload open views.
+ *  Resolves `false` in a browser, on an older shell without `tailscale`,
+ *  or on rejection/non-ok. Never throws. */
+export async function expectShellTailscaleRename(expectedOrigin: string): Promise<boolean> {
+  const expectRename = bridgeGroup("tailscale")?.expectRename;
+  if (typeof expectRename !== "function") return false;
+  try {
+    return isOkResult(await expectRename(expectedOrigin));
+  } catch {
+    return false;
+  }
+}
+
 interface ShellHostsBridge {
   list: () => Promise<unknown>;
   add: (payload: { url: string; name?: string; switchToHost?: boolean }) => Promise<unknown>;

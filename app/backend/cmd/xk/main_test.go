@@ -103,6 +103,7 @@ func TestMain(m *testing.M) {
 	// "no rows" without running the host's gig, and the row's tests inject their
 	// own reader.
 	eventsStatusFn = func(context.Context) ([]gigfacts.EventsStatusRow, error) { return nil, nil }
+	installedEventCLIsFn = func(context.Context) ([]string, error) { return nil, nil }
 	// Keep unrelated doctor tests off any live daemon on the host.
 	tailscaleDoctorStatusFn = func(context.Context) (*tailnet.Status, error) {
 		return nil, errors.New("stubbed daemon unreachable")

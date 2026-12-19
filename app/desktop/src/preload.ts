@@ -177,6 +177,14 @@ contextBridge.exposeInMainWorld("runkitShell", {
   canonicalUrl: {
     set: (url: string): Promise<unknown> => ipcRenderer.invoke("canonical-url:set", url),
   },
+  hostIdentity: {
+    set: (payload: { displayName: string; hasInstanceName?: boolean }): Promise<unknown> =>
+      ipcRenderer.invoke("host-identity:set", payload),
+  },
+  tailscale: {
+    expectRename: (expectedOrigin: string): Promise<unknown> =>
+      ipcRenderer.invoke("tailscale:expect-rename", expectedOrigin),
+  },
   hosts: {
     list: (): Promise<unknown> => ipcRenderer.invoke("hosts:list"),
     add: (payload: { url: string; name?: string; switchToHost?: boolean }): Promise<unknown> =>
@@ -291,8 +299,13 @@ contextBridge.exposeInMainWorld("runkitShell", {
   __welcome: {
     testHost: (url: string): Promise<unknown> =>
       ipcRenderer.invoke("welcome:test-host", url),
-    addHost: (name: string, url: string, canonicalUrl?: string): Promise<unknown> =>
-      ipcRenderer.invoke("welcome:add-host", { name, url, canonicalUrl }),
+    addHost: (
+      name: string,
+      url: string,
+      canonicalUrl?: string,
+      nameOverride?: boolean,
+    ): Promise<unknown> =>
+      ipcRenderer.invoke("welcome:add-host", { name, url, canonicalUrl, nameOverride }),
     cancel: (): Promise<unknown> => ipcRenderer.invoke("welcome:cancel"),
   },
   __daemon: {

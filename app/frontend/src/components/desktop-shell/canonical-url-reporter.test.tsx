@@ -164,4 +164,90 @@ describe("ShellCanonicalUrlReporter", () => {
     );
     expect(container.innerHTML).toBe("");
   });
+
+  it("reports resolved displayName via hostIdentity.set, skips empty, and dedupes identical values", async () => {
+    const setIdentity = vi.fn().mockResolvedValue({ ok: true });
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      hostIdentity: { set: setIdentity },
+    };
+
+    const { rerender } = render(
+      <InstanceNameValueProvider
+        value={{
+          hostname: "",
+          instanceName: null,
+          displayName: "",
+          canonicalUrl: null,
+          setInstanceName: () => {},
+        }}
+      >
+        <StandaloneSessionContextProvider value={{}} tailscale={null}>
+          <ShellCanonicalUrlReporter />
+        </StandaloneSessionContextProvider>
+      </InstanceNameValueProvider>,
+    );
+    expect(setIdentity).not.toHaveBeenCalled();
+
+    // Resolves OS hostname -> hasInstanceName: false
+    rerender(
+      <InstanceNameValueProvider
+        value={{
+          hostname: "aws-02.ec2.internal",
+          instanceName: null,
+          displayName: "aws-02",
+          canonicalUrl: null,
+          setInstanceName: () => {},
+        }}
+      >
+        <StandaloneSessionContextProvider value={{}} tailscale={null}>
+          <ShellCanonicalUrlReporter />
+        </StandaloneSessionContextProvider>
+      </InstanceNameValueProvider>,
+    );
+    await waitFor(() =>
+      expect(setIdentity).toHaveBeenCalledWith({ displayName: "aws-02", hasInstanceName: false }),
+    );
+    expect(setIdentity).toHaveBeenCalledTimes(1);
+
+    // Same displayName + hasInstanceName -> deduped
+    rerender(
+      <InstanceNameValueProvider
+        value={{
+          hostname: "aws-02.ec2.internal",
+          instanceName: null,
+          displayName: "aws-02",
+          canonicalUrl: "https://hk-aws-02.tail1234.ts.net",
+          setInstanceName: () => {},
+        }}
+      >
+        <StandaloneSessionContextProvider value={{}} tailscale={null}>
+          <ShellCanonicalUrlReporter />
+        </StandaloneSessionContextProvider>
+      </InstanceNameValueProvider>,
+    );
+    expect(setIdentity).toHaveBeenCalledTimes(1);
+
+    // Explicit instance_name set -> hasInstanceName: true
+    rerender(
+      <InstanceNameValueProvider
+        value={{
+          hostname: "aws-02.ec2.internal",
+          instanceName: "Build 02",
+          displayName: "Build 02",
+          canonicalUrl: "https://hk-aws-02.tail1234.ts.net",
+          setInstanceName: () => {},
+        }}
+      >
+        <StandaloneSessionContextProvider value={{}} tailscale={null}>
+          <ShellCanonicalUrlReporter />
+        </StandaloneSessionContextProvider>
+      </InstanceNameValueProvider>,
+    );
+    await waitFor(() =>
+      expect(setIdentity).toHaveBeenCalledWith({ displayName: "Build 02", hasInstanceName: true }),
+    );
+    expect(setIdentity).toHaveBeenCalledTimes(2);
+  });
 });

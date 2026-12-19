@@ -13,6 +13,7 @@ package gigfacts
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"regexp"
 	"sort"
@@ -67,10 +68,12 @@ type ChatLocate struct {
 }
 
 // Events is the CLI's lifecycle-events definition subset hexokit reads: the
-// payload facts a hook fire needs. The moments, installer and native-event
-// mapping are gig's and never arrive in hexokit.
+// config path, moments map (to identify events-capable CLIs), and payload
+// facts a hook fire needs.
 type Events struct {
-	Payload EventPayload `json:"payload"`
+	Path    string                     `json:"path,omitempty"`
+	Moments map[string]json.RawMessage `json:"moments,omitempty"`
+	Payload EventPayload               `json:"payload"`
 }
 
 // EventPayload names the hook payload fields a CLI uses. ChatField is the

@@ -155,9 +155,10 @@ test.describe("Settings → Hosts tab", () => {
 
   /**
    * Proves: live `event: tailscale` transitions drive the progress strip, keep
-   * Canonical URL and MCP endpoint hidden until `canonicalUrl` is non-empty,
-   * render the copyable Tailnet Lock command, and gate `Remote: Copy canonical URL`
-   * in the command palette.
+   * Canonical URL (inside the strip) and `${canonicalUrl}/mcp` (the single
+   * `MCP endpoint` row under Connections) cert-gated until `canonicalUrl` is
+   * non-empty, render the copyable Tailnet Lock command, and gate
+   * `Remote: Copy canonical URL` in the command palette.
    *
    * Steps:
    * 1. Mock `/ws/state` with `tailscale` in `tailnet_lock` state and open
@@ -167,8 +168,10 @@ test.describe("Settings → Hosts tab", () => {
    *    remains hidden and `Remote: Copy canonical URL` is absent from the
    *    command palette while `Settings: Hosts` is present.
    * 4. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`.
-   * 5. Assert Canonical URL and `${canonicalUrl}/mcp` appear in Settings → Hosts
-   *    and `Remote: Copy canonical URL` appears in the command palette.
+   * 5. Assert Canonical URL renders inside `tailscale-progress-strip`, zero
+   *    duplicate `remote-mcp-endpoint` row exists, the single `settings-mcp-endpoint`
+   *    under Connections updates to `${canonicalUrl}/mcp`, and `Remote: Copy canonical URL`
+   *    appears in the command palette.
    */
   test("live Tailscale states keep URLs cert-gated and gate palette canonical URL copy", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -214,8 +217,10 @@ test.describe("Settings → Hosts tab", () => {
       tailnet: "tail1234.ts.net",
       canonicalUrl: "https://hk-loom2.tail1234.ts.net",
     });
-    await expect(dialog.getByTestId("remote-canonical-url")).toHaveText("https://hk-loom2.tail1234.ts.net");
-    await expect(dialog.getByTestId("remote-mcp-endpoint")).toHaveText("https://hk-loom2.tail1234.ts.net/mcp");
+    const strip = dialog.getByTestId("tailscale-progress-strip");
+    await expect(strip.getByTestId("remote-canonical-url")).toHaveText("https://hk-loom2.tail1234.ts.net");
+    await expect(dialog.getByTestId("remote-mcp-endpoint")).toHaveCount(0);
+    await expect(dialog.getByTestId("settings-mcp-endpoint")).toHaveText("https://hk-loom2.tail1234.ts.net/mcp");
 
     const paletteInputReady = await openPalette(page);
     await paletteInputReady.fill("Remote: Copy");
@@ -497,7 +502,7 @@ test.describe("Settings → Hosts tab", () => {
    * 1. Mock `/ws/state` with `tailscale` in `ready` state and set viewport to
    *    `375×812`.
    * 2. Navigate to `/?settings=hosts`; assert the Hosts tab is visible and
-   *    selected and both canonical and MCP URLs are visible.
+   *    selected and both canonical and the single Connections MCP URL are visible.
    * 3. Open `+ Add host`, assert `add-host-form` is visible, and close it.
    * 4. Open `Link new host`, assert `link-host-command` is visible, and assert
    *    neither the document nor the Hosts tabpanel overflows horizontally
@@ -519,7 +524,8 @@ test.describe("Settings → Hosts tab", () => {
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByTestId("remote-canonical-url")).toBeVisible();
-    await expect(dialog.getByTestId("remote-mcp-endpoint")).toBeVisible();
+    await expect(dialog.getByTestId("settings-mcp-endpoint")).toHaveText("https://hk-mobile.tail1234.ts.net/mcp");
+    await expect(dialog.getByTestId("remote-mcp-endpoint")).toHaveCount(0);
 
     await dialog.getByRole("button", { name: "+ Add host" }).click();
     await expect(dialog.getByTestId("add-host-form")).toBeVisible();
@@ -572,5 +578,84 @@ test.describe("Settings → Hosts tab", () => {
     await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
     await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
+  });
+
+  /**
+   * Proves: when Built-in Tailscale is off, Tailscale-only rows are hidden
+   * behind `tailscale-off-hint`; when ready, `Tailnet node name` lives inside
+   * `Advanced Tailscale` behind `Change… → Rename & reconnect`, shows the
+   * `hk-` prefix collision warning for bare drafts without committing on blur,
+   * and the `This host` header `Rename` button opens the `THIS HOST` Edit dialog.
+   *
+   * Steps:
+   * 1. Mock `/ws/state` in `off` state, open `/?settings=hosts`, and assert
+   *    `tailscale-off-hint` is visible while `Access control` and `Advanced Tailscale` are hidden.
+   * 2. Click `Rename` in the `This host` header and assert `Edit host` dialog opens, then close it.
+   * 3. Intercept `POST /api/tailscale/rename` to record calls, emit `ready`,
+   *    expand `Advanced Tailscale`, click `Change…`, enter `aws-02`, and blur.
+   * 4. Verify `tailscale-prefix-warning` renders and `POST /api/tailscale/rename` was NOT called.
+   * 5. Enter `hk-build-02` and click `Rename & reconnect`; verify `POST /api/tailscale/rename` is called once with `hk-build-02`.
+   */
+  test("off-state collapse, Option A Rename shortcut, and safe Tailnet node name confirmation flow", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockStateSocket(page, {
+      tailscale: {
+        state: "off",
+        enabled: false,
+        desiredHostname: "hk-aws-02",
+        canonicalUrl: "",
+      },
+    });
+
+    const renameCalls: Array<unknown> = [];
+    await page.route("**/api/tailscale/rename", async (route) => {
+      const body = route.request().postDataJSON() as { hostname?: unknown };
+      renameCalls.push(body?.hostname ?? null);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          state: "waiting_cert",
+          enabled: true,
+          desiredHostname: body?.hostname ?? "hk-build-02",
+          tailnet: "bat-ordinal.ts.net",
+          canonicalUrl: "",
+        }),
+      });
+    });
+
+    await page.goto("/?settings=hosts");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByTestId("tailscale-off-hint")).toBeVisible();
+    await expect(dialog.getByRole("group", { name: "Access control" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /Advanced Tailscale/ })).toHaveCount(0);
+
+    const thisHost = dialog.getByRole("region", { name: /^This host/ });
+    await thisHost.getByRole("button", { name: "Rename" }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit host" });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole("button", { name: "Cancel" }).click();
+
+    emitTailscale({
+      state: "ready",
+      enabled: true,
+      desiredHostname: "hk-aws-02",
+      assignedHostname: "hk-aws-02",
+      fqdn: "hk-aws-02.bat-ordinal.ts.net",
+      tailnet: "bat-ordinal.ts.net",
+      canonicalUrl: "https://hk-aws-02.bat-ordinal.ts.net",
+    });
+
+    await dialog.getByRole("button", { name: /Advanced Tailscale/ }).click();
+    await dialog.getByRole("button", { name: "Change…" }).click();
+    const nodeInput = dialog.getByLabel("Tailnet node name");
+    await nodeInput.fill("aws-02");
+    await nodeInput.blur();
+    await expect(dialog.getByTestId("tailscale-prefix-warning")).toBeVisible();
+    expect(renameCalls).toEqual([]);
+
+    await nodeInput.fill("hk-build-02");
+    await dialog.getByRole("button", { name: "Rename & reconnect" }).click();
+    await expect.poll(() => renameCalls).toEqual(["hk-build-02"]);
   });
 });

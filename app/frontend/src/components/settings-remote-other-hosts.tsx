@@ -73,6 +73,8 @@ export interface SettingsRemoteOtherHostsProps {
   tailscaleEnabled?: boolean;
   selfInstanceName?: string | null;
   selfHostname?: string;
+  selfEditOpen?: boolean;
+  onSelfEditOpenChange?: (open: boolean) => void;
   autoOpenAdd?: boolean;
   arrival?: number;
   onEnableTailscale?: () => Promise<void>;
@@ -548,6 +550,8 @@ function OtherHostRow({
   showReachability,
   selfInstanceName,
   selfHostname,
+  controlledEditOpen,
+  onControlledEditOpenChange,
   onSelectSelfColor,
   onRenameSelf,
   onUpdatedBrowserHost,
@@ -560,6 +564,8 @@ function OtherHostRow({
   showReachability: boolean;
   selfInstanceName?: string | null;
   selfHostname?: string;
+  controlledEditOpen?: boolean;
+  onControlledEditOpenChange?: (open: boolean) => void;
   onSelectSelfColor?: (color: string | null) => void;
   onRenameSelf?: (id: string, nextInstanceName: string | null) => Promise<void>;
   onUpdatedBrowserHost: () => Promise<void>;
@@ -571,9 +577,18 @@ function OtherHostRow({
   const [updatingUrl, setUpdatingUrl] = useState(false);
   const [rowError, setRowError] = useState("");
   const [swatchOpen, setSwatchOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
+  const [localEditOpen, setLocalEditOpen] = useState(false);
   const safeOpenUrl = safeHttpUrl(item.url);
   const isSelf = item.isSelf === true;
+  const editOpen =
+    isSelf && controlledEditOpen !== undefined ? controlledEditOpen : localEditOpen;
+  const setEditOpen = (open: boolean) => {
+    if (isSelf && controlledEditOpen !== undefined && onControlledEditOpenChange) {
+      onControlledEditOpenChange(open);
+    } else {
+      setLocalEditOpen(open);
+    }
+  };
 
   const useShellHosts = surface === "shell" && canUseShellHosts();
   const canDirectShellRemove =
@@ -907,6 +922,8 @@ export function SettingsRemoteOtherHosts({
   tailscaleEnabled = false,
   selfInstanceName,
   selfHostname,
+  selfEditOpen,
+  onSelfEditOpenChange,
   autoOpenAdd = false,
   arrival = 0,
   onEnableTailscale,
@@ -1031,6 +1048,8 @@ export function SettingsRemoteOtherHosts({
                 showReachability={showReachability}
                 selfInstanceName={selfInstanceName}
                 selfHostname={selfHostname}
+                controlledEditOpen={item.isSelf ? selfEditOpen : undefined}
+                onControlledEditOpenChange={item.isSelf ? onSelfEditOpenChange : undefined}
                 onSelectSelfColor={onSelectSelfColor}
                 onRenameSelf={onRenameSelf}
                 onRemovedBrowserHost={onRemovedBrowserHost}

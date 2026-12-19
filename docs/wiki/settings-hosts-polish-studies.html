@@ -1,0 +1,1327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings → Hosts Cleanup, Safe Tailnet Rename &amp; Remote Sync — Design Study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body { margin: 0 }
+[hidden] { display: none !important }
+:root {
+  --bg: #0c0e13; --panel: #12151c; --fg: #e3e6ee; --muted: #8d95a8; --line: #2b3141; --accent: #2fca6b; --warn: #e5b53a; --danger: #ef4444; --info: #60a5fa;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; --danger: #dc2626; --info: #2563eb; color-scheme: light } }
+:root[data-theme="light"] {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; --danger: #dc2626; --info: #2563eb; color-scheme: light }
+
+* { box-sizing: border-box }
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans);
+  padding-block: 2.25rem 4.5rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 2.75rem }
+h1 { font: 700 clamp(1.45rem, 3.6vw, 2rem)/1.18 var(--mono); margin: 0; letter-spacing: -0.01em; text-wrap: balance }
+.eyebrow { font: 500 .72rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: .5rem }
+.deck { max-width: 78ch; color: var(--muted); margin: .7rem 0 0 }
+.deck b { color: var(--fg); font-weight: 500 }
+section { display: flex; flex-direction: column; gap: 1rem; min-width: 0 }
+h2 { font: 500 .78rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; margin: 0; display: flex; align-items: center; gap: .75rem; color: var(--fg) }
+h2::before { content: "["; color: var(--accent) }
+h2 span::after { content: " ]"; color: var(--accent) }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+h3 { font: 600 .86rem/1.3 var(--mono); margin: 0; color: var(--fg) }
+p { margin: 0; max-width: 78ch }
+.muted { color: var(--muted) }
+code, kbd { font: .85em var(--mono) }
+.scroll { overflow-x: auto; min-width: 0 }
+table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: .85rem }
+th { text-align: left; font: 500 .68rem var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); white-space: nowrap }
+td { padding: .6rem .75rem .6rem 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); vertical-align: top }
+td.k { font-family: var(--mono); font-size: .79rem; white-space: nowrap }
+.pill-yes { color: var(--accent); font-family: var(--mono); font-size: .78rem }
+.pill-no { color: var(--danger); font-family: var(--mono); font-size: .78rem }
+.pill-part { color: var(--warn); font-family: var(--mono); font-size: .78rem }
+
+/* Audit cards */
+.grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .7rem }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: .8rem .95rem;
+  font-size: .83rem; color: var(--muted); line-height: 1.48; display: flex; flex-direction: column; gap: .35rem;
+}
+.card b { font: 600 .76rem var(--mono); color: var(--fg); letter-spacing: .02em }
+.card .tag {
+  align-self: flex-start; font: 600 .64rem/1 var(--mono); text-transform: uppercase; letter-spacing: .08em;
+  padding: .2rem .42rem; border-radius: 3px; border: 1px solid var(--line);
+}
+.card .tag.bug { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent) }
+.card .tag.ux { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent) }
+.card .tag.sync { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); background: color-mix(in srgb, var(--info) 10%, transparent) }
+.card .tag.fix { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent) }
+
+/* Toolbar */
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: .7rem 1.25rem; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem;
+}
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem }
+.ctl > span { font: 500 .66rem var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted) }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 5px; overflow: hidden }
+.seg button {
+  font: 500 .73rem var(--mono); color: var(--muted); background: transparent; border: 0;
+  border-right: 1px solid var(--line); padding: .34rem .62rem; cursor: pointer; transition: background .12s, color .12s;
+}
+.seg button:last-child { border-right: 0 }
+.seg button:hover { color: var(--fg) }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.callout {
+  font: .8rem/1.55 var(--mono); color: var(--muted);
+  border-left: 2px solid var(--accent); padding: .3rem 0 .3rem .85rem;
+}
+.callout b { color: var(--fg); font-weight: 500 }
+
+/* Compare grid */
+.compare { display: grid; grid-template-columns: 1fr; gap: 1.25rem; align-items: start }
+.compare.split { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+@media (max-width: 960px) { .compare.split { grid-template-columns: 1fr } }
+.pane-label {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  font: 600 .72rem/1 var(--mono); letter-spacing: .09em; text-transform: uppercase;
+  margin-bottom: .5rem; color: var(--muted);
+}
+.pane-label .badge-bad { color: var(--danger) }
+.pane-label .badge-good { color: var(--accent) }
+
+/* ── Product Mock Surface ── */
+.mock {
+  --m-bg: #0f1117; --m-card: #171b24; --m-inset: #0a0c12; --m-well: #292d38; --m-chrome: #181a20;
+  --m-fg: #e8eaf0; --m-2: #818a9c; --m-line: #2d3345; --m-green: #22c55e; --m-ink: #22c55e;
+  --m-yellow: #eab308; --m-red: #ef4444; --m-blue: #60a5fa; --hc: #f45d8b;
+  background: var(--m-bg); color: var(--m-fg); font: 11.5px/1.5 var(--mono);
+  border: 1px solid var(--m-line); border-radius: 10px; overflow: hidden; position: relative;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .32);
+}
+.mock[data-pal="tokyo"] {
+  --m-bg: #1a1b26; --m-card: #1f2335; --m-inset: #16161e; --m-well: #2f334d; --m-chrome: #1f2335;
+  --m-fg: #c0caf5; --m-2: #8a93bd; --m-line: #3b4261; --m-green: #9ece6a; --m-ink: #9ece6a;
+  --m-yellow: #e0af68; --m-red: #f7768e; --m-blue: #7aa2f7;
+}
+.mock[data-pal="light"] {
+  --m-bg: #f8f9fb; --m-card: #ffffff; --m-inset: #eceef2; --m-well: #d6dae3; --m-chrome: #e9ebef;
+  --m-fg: #1a1d24; --m-2: #5d6574; --m-line: #cdd2da; --m-green: #16a34a; --m-ink: #0f7a35;
+  --m-yellow: #b45309; --m-red: #dc2626; --m-blue: #2563eb;
+}
+.mock button, .mock input { font: inherit; color: inherit }
+.mock button { cursor: pointer }
+
+/* Top strip in mock */
+.m-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 12px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--hc) 22%, var(--m-chrome)), var(--m-chrome) 65%);
+  border-bottom: 1px solid var(--m-line); font-size: 11px;
+}
+.m-strip-l { display: flex; align-items: center; gap: 7px; min-width: 0 }
+.m-dots { display: flex; gap: 5px; margin-right: 4px }
+.m-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--m-2); opacity: .45 }
+.m-sq { width: 13px; height: 13px; border-radius: 3px; background: var(--c, var(--hc)); border: 1px solid color-mix(in srgb, var(--m-fg) 22%, transparent); flex: none }
+.m-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 5px;
+  background: color-mix(in srgb, var(--m-card) 85%, transparent); border: 1px solid var(--m-line);
+  font-size: 10.5px; color: var(--m-fg);
+}
+.m-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--m-green) }
+.m-origin { font-size: 10px; color: var(--m-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+/* Settings body */
+.m-body { padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 16px }
+.m-topic { display: flex; flex-direction: column; gap: 6px }
+.m-topic-hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--m-2); padding-bottom: 5px; border-bottom: 1px solid var(--m-line);
+}
+.m-topic-hd .sub { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 10px; opacity: .85 }
+
+/* Scope margin marks (mirrors Settings Scope Studies Treatment C) */
+.m-scope { position: relative; padding-left: 11px }
+.m-scope::before {
+  content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 3px; border-radius: 2px;
+}
+.m-scope.app::before { background: transparent; border-left: 1.5px solid color-mix(in srgb, var(--m-fg) 60%, transparent); border-right: 1.5px solid color-mix(in srgb, var(--m-fg) 60%, transparent); width: 4px; border-radius: 0 }
+.m-scope.host::before { background: var(--hc); opacity: .75; width: 2px }
+.m-scope-legend {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  font-size: 10px; color: var(--m-2); padding: 6px 10px; border-radius: 6px;
+  background: var(--m-card); border: 1px solid var(--m-line);
+}
+.m-scope-legend span { display: inline-flex; align-items: center; gap: 6px }
+.lg-app { display: inline-block; width: 4px; height: 11px; border-left: 1.5px solid color-mix(in srgb, var(--m-fg) 65%, transparent); border-right: 1.5px solid color-mix(in srgb, var(--m-fg) 65%, transparent) }
+.lg-host { display: inline-block; width: 2px; height: 11px; background: var(--hc) }
+
+/* Host list cards */
+.m-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px }
+.m-hint { font-size: 10px; color: var(--m-2) }
+.m-btns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center }
+.m-btn {
+  background: var(--m-card); border: 1px solid var(--m-line); border-radius: 4px;
+  padding: 3px 8px; font-size: 10.5px; color: var(--m-fg); line-height: 1.35;
+}
+.m-btn:hover { border-color: var(--m-green); color: var(--m-green) }
+.m-btn.primary { border-color: color-mix(in srgb, var(--m-green) 55%, transparent); background: color-mix(in srgb, var(--m-green) 14%, var(--m-card)); color: var(--m-ink) }
+.m-btn.danger { border-color: color-mix(in srgb, var(--m-red) 55%, transparent); color: var(--m-red) }
+.m-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 18%, var(--m-well)); border-color: var(--m-green); color: var(--m-ink) }
+.m-btn:disabled { opacity: .45; cursor: not-allowed }
+
+.m-host-card {
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--m-card); border: 1px solid var(--m-line); border-radius: 6px; padding: 8px 10px;
+}
+.m-host-card.self { border-color: color-mix(in srgb, var(--m-green) 50%, transparent) }
+.m-host-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
+.m-host-id { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 }
+.m-host-meta { min-width: 0; flex: 1 }
+.m-host-top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px }
+.m-host-name { font-weight: 600; font-size: 11.5px; color: var(--m-fg) }
+.m-host-url { font-size: 10.5px; color: var(--m-2); word-break: break-all }
+.m-badge {
+  font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px;
+  border: 1px solid var(--m-line); color: var(--m-2);
+}
+.m-badge.self { border-color: color-mix(in srgb, var(--m-green) 55%, transparent); background: color-mix(in srgb, var(--m-green) 12%, transparent); color: var(--m-ink) }
+.m-badge.stale { border-color: color-mix(in srgb, var(--m-yellow) 55%, transparent); background: color-mix(in srgb, var(--m-yellow) 12%, transparent); color: var(--m-yellow) }
+.m-badge.synced { border-color: color-mix(in srgb, var(--m-blue) 55%, transparent); background: color-mix(in srgb, var(--m-blue) 12%, transparent); color: var(--m-blue) }
+.m-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--m-green); margin-top: 3px; flex: none }
+.m-dot.warn { background: var(--m-yellow) }
+
+/* Preference rows */
+.m-pref {
+  display: grid; grid-template-columns: minmax(145px, 38%) 1fr; gap: 4px 12px; align-items: start;
+  padding: 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--m-line) 50%, transparent);
+}
+.m-pref:last-child { border-bottom: 0 }
+@media (max-width: 600px) { .m-pref { grid-template-columns: 1fr } }
+.m-pref-l { display: flex; flex-direction: column; gap: 2px }
+.m-pref-label { font-size: 11.5px; color: var(--m-fg); display: flex; align-items: center; gap: 5px; flex-wrap: wrap }
+.m-pref-sub { font-size: 9.8px; color: var(--m-2); line-height: 1.4 }
+.m-pref-meta { font-size: 9px; color: color-mix(in srgb, var(--m-2) 75%, transparent) }
+.m-pref-r { display: flex; flex-direction: column; gap: 4px; min-width: 0 }
+.m-input {
+  width: 100%; background: var(--m-inset); border: 1px solid var(--m-line); border-radius: 4px;
+  padding: 4px 8px; font-size: 11px; color: var(--m-fg);
+}
+.m-input:focus { border-color: var(--m-green); outline: none }
+.m-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0 }
+.m-code { font-size: 10.5px; color: var(--m-fg); word-break: break-all }
+.m-warn-txt { font-size: 10px; color: var(--m-yellow); line-height: 1.4 }
+.m-err-txt { font-size: 10px; color: var(--m-red); line-height: 1.4 }
+.m-ok-txt { font-size: 10px; color: var(--m-ink); line-height: 1.4 }
+.m-box {
+  background: var(--m-card); border: 1px solid var(--m-line); border-radius: 6px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.m-steps { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 10.5px }
+.m-step { display: inline-flex; align-items: center; gap: 5px }
+.m-step i { width: 7px; height: 7px; border-radius: 50%; background: var(--m-green) }
+.m-step.wait i { background: var(--m-yellow) }
+.m-step.off i { background: var(--m-2); opacity: .4 }
+.m-disc {
+  background: none; border: 0; padding: 4px 0; text-align: left; font-size: 11px;
+  color: var(--m-2); display: inline-flex; align-items: center; gap: 6px;
+}
+.m-disc:hover { color: var(--m-fg) }
+
+/* Defect annotation markers in Today mock */
+.ano {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
+  font: 700 9.5px/1 var(--mono); background: var(--danger); color: #fff; flex: none;
+}
+.ano-outline { outline: 1px dashed color-mix(in srgb, var(--danger) 65%, transparent); outline-offset: 2px; border-radius: 5px }
+.ano-legend {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px;
+  margin-top: 8px; padding: 9px 11px; border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 7%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+  font-size: 11.5px; color: var(--muted);
+}
+.ano-legend div { display: flex; gap: 7px; align-items: flex-start }
+.ano-legend b { color: var(--fg); font-weight: 500 }
+
+/* Inline edit drawer inside mock */
+.m-edit-panel {
+  background: var(--m-inset); border: 1px solid var(--m-line); border-radius: 5px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 7px; margin-top: 4px;
+}
+.m-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 4px;
+  border: 1px solid var(--m-line); background: var(--m-card); font-size: 10.5px;
+}
+.m-toggle.on { border-color: color-mix(in srgb, var(--m-green) 60%, transparent); background: color-mix(in srgb, var(--m-green) 16%, var(--m-card)); color: var(--m-ink) }
+
+/* Sync Simulator */
+.sim-wrap {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem;
+  display: flex; flex-direction: column; gap: .9rem;
+}
+.sim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem }
+@media (max-width: 780px) { .sim-grid { grid-template-columns: 1fr } }
+.sim-col {
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel)); border: 1px solid var(--line); border-radius: 7px;
+  padding: .85rem; display: flex; flex-direction: column; gap: .55rem;
+}
+.sim-col h4 { margin: 0; font: 600 .74rem var(--mono); text-transform: uppercase; letter-spacing: .08em }
+.sim-col.bad h4 { color: var(--danger) }
+.sim-col.good h4 { color: var(--accent) }
+.sim-step {
+  font: .78rem/1.45 var(--mono); color: var(--muted); padding: .45rem .6rem;
+  border-radius: 5px; border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); background: var(--panel);
+}
+.sim-step b { color: var(--fg); font-weight: 500 }
+.sim-step.fail { border-color: color-mix(in srgb, var(--danger) 50%, transparent); color: var(--danger) }
+.sim-step.pass { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent) }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="eyebrow">Design Study · Settings → Hosts · 2026-12-19</div>
+    <h1>Settings → Hosts: Declutter, Safe Tailnet Rename &amp; Remote → Laptop Sync</h1>
+    <p class="deck">
+      Audit triggered by live <code>aws-01</code> / <code>aws-02</code> usage in Desktop Shell.
+      Today's <b>Settings → Hosts</b> repeats <b>MCP endpoint</b> twice, hides display-name editing while placing a destructive <b>Hostname</b> (<code>tailscale.hostname</code>) input front-and-center on <code>onBlur</code>, flashes a false-positive suffixing warning before Tailscale responds, and fails to sync OS hostname or Tailnet URL changes back to the laptop's <code>hosts.json</code> / <code>hosts.yaml</code>.
+    </p>
+  </header>
+
+  <!-- 1. AUDIT SUMMARY -->
+  <section>
+    <h2><span>1. Live Audit — Five Root Defects</span></h2>
+    <div class="grid-cards">
+      <div class="card">
+        <span class="tag ux">Duplicate UI</span>
+        <b>MCP endpoint shown twice (URL repeated 4×)</b>
+        <div><code>settings-remote-this-host.tsx:537</code> renders <b>MCP endpoint</b> (<code>${canonicalUrl}/mcp</code>), and <code>settings-remote-panel.tsx:449</code> renders a second <b>MCP endpoint</b> (<code>${origin}/mcp</code>) directly below under <b>Connections</b>. On remote hosts both show the exact same URL.</div>
+      </div>
+      <div class="card">
+        <span class="tag ux">Label Trap</span>
+        <b>"Hostname" ≠ Display Name</b>
+        <div>Display name (<code>instance_name</code>) is tucked behind <code>Edit</code> on the <code>THIS HOST</code> card, while row #2 of <b>This host</b> is labeled <b>Hostname</b> (<code>tailscale.hostname</code>). Typing <code>aws-02</code> there collides with system <code>tailscaled</code> (<code>aws-02.ts.net</code>) and causes Tailscale to assign <code>aws-02-1</code>.</div>
+      </div>
+      <div class="card">
+        <span class="tag bug">Backend + UX Bug</span>
+        <b>Premature suffix warning &amp; live TLS drop on blur</b>
+        <div><code>tailnet/manager.go:552</code> sets <code>HostnameSuffixed = (Assigned != Desired)</code> immediately before Tailscale processes the rename — flashing "already taken" on <i>every</i> edit. Worse, <code>TailscaleHostnameRow</code> commits silently on <code>onBlur</code>, tearing down the active TLS listener mid-session.</div>
+      </div>
+      <div class="card">
+        <span class="tag sync">Sync Gap</span>
+        <b>Remote changes don't flow back to the laptop</b>
+        <div><code>app/desktop/src/main.ts:3658</code> only refreshes cached host names from <code>ping.hostname</code> when <code>host.name === host.url</code>, leaving <code>aws-02</code> stuck as <code>ip-10-xx-xx-xx</code> forever. There is no live name reporter (unlike color &amp; canonical URL), and Tailnet rename drops WS before the new URL can auto-switch.</div>
+      </div>
+      <div class="card">
+        <span class="tag ux">Clutter</span>
+        <b>Two stacked host lists on remote hosts</b>
+        <div>Viewing <code>aws-02</code> in Desktop Shell shows <b>Hosts in this app</b> at top and <b>Peers on aws-02</b> expanded inside <b>This host</b> immediately below — mixing laptop fleet switching with server-to-server MCP routing.</div>
+      </div>
+      <div class="card">
+        <span class="tag fix">Companion Finding</span>
+        <b>Agent hooks drift on fresh VMs</b>
+        <div>On <code>aws-02</code>, <code>xk agent setup</code> ran at <code>05:37</code> before any agent CLIs were installed (<code>09:09–09:15</code>). <code>xk doctor</code> still reported <code>[ OK ]</code>. Companion fix: warn in <code>xk doctor</code> when CLIs on <code>PATH</code> lack hooks, and have <code>shll update</code> converge hooks when skills were previously placed.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. INTERACTIVE LIVE MOCK -->
+  <section>
+    <h2><span>2. Interactive Comparison — Today vs. Proposed</span></h2>
+    <p class="muted">
+      Switch between <b>Today (annotated)</b> and <b>Proposed</b>, toggle surface/Tailscale states, and test the interactive <b>Edit</b>, <b>Tailnet node name → Change…</b> (try typing <code>aws-02</code> vs <code>hk-build-02</code>!), and <b>Peer hosts</b> disclosure inside the proposed mock.
+    </p>
+
+    <div class="toolbar" role="region" aria-label="Study controls">
+      <div class="ctl">
+        <span>View</span>
+        <div class="seg" id="ctl-view">
+          <button type="button" data-val="split" aria-pressed="true">Side-by-side</button>
+          <button type="button" data-val="today" aria-pressed="false">Today</button>
+          <button type="button" data-val="proposed" aria-pressed="false">Proposed</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span>Surface</span>
+        <div class="seg" id="ctl-surface">
+          <button type="button" data-val="shell-remote" aria-pressed="true">Desktop → aws-02</button>
+          <button type="button" data-val="shell-local" aria-pressed="false">Desktop → MacBook</button>
+          <button type="button" data-val="browser" aria-pressed="false">Browser → aws-02</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span>Tailscale</span>
+        <div class="seg" id="ctl-ts">
+          <button type="button" data-val="ready" aria-pressed="true">Ready</button>
+          <button type="button" data-val="off" aria-pressed="false">Off</button>
+          <button type="button" data-val="suffixed" aria-pressed="false">Collided (-1)</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span>Name Variant</span>
+        <div class="seg" id="ctl-variant">
+          <button type="button" data-val="A" aria-pressed="true">A · Card Edit + Header link</button>
+          <button type="button" data-val="B" aria-pressed="false">B · Explicit Display Name row</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span>Theme</span>
+        <div class="seg" id="ctl-pal">
+          <button type="button" data-val="default" aria-pressed="true">Dark</button>
+          <button type="button" data-val="tokyo" aria-pressed="false">Tokyo</button>
+          <button type="button" data-val="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="compare split" id="compare-root">
+      <!-- TODAY PANE -->
+      <div id="pane-today">
+        <div class="pane-label">
+          <span>Today (shipped v4.0.10)</span>
+          <span class="badge-bad">5 annotated defects</span>
+        </div>
+        <div class="mock" id="mock-today" data-pal="default"></div>
+        <div class="ano-legend">
+          <div><span class="ano">1</span><span><b>Stale cached name:</b> Laptop still shows <code>ip-10-xx-xx-xx</code> even though remote reports <code>hostname: "aws-02"</code>.</span></div>
+          <div><span class="ano">2</span><span><b>Trap "Hostname" box:</b> Looks like host rename; commits on <code>blur</code>, drops live TLS, and immediately flashes false "already taken".</span></div>
+          <div><span class="ano">3</span><span><b>4× repeated URL:</b> Same <code>hk-aws-02.bat-ordinal.ts.net</code> in Host card, FQDN line, Canonical URL, and both MCP rows.</span></div>
+          <div><span class="ano">4</span><span><b>Duplicate MCP endpoint:</b> Identical label &amp; URL in both <b>This host</b> and <b>Connections</b>.</span></div>
+          <div><span class="ano">5</span><span><b>Stacked second host list:</b> <code>Peers on aws-02</code> expanded right below <code>Hosts in this app</code>.</span></div>
+        </div>
+      </div>
+
+      <!-- PROPOSED PANE -->
+      <div id="pane-proposed">
+        <div class="pane-label">
+          <span>Proposed (interactive)</span>
+          <span class="badge-good">Clean · Safe · Synced</span>
+        </div>
+        <div class="mock" id="mock-proposed" data-pal="default"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. SYNC ARCHITECTURE SIMULATOR -->
+  <section>
+    <h2><span>3. Remote → Laptop Sync Simulator</span></h2>
+    <p class="muted">
+      Because the Settings UI is served by the remote host inside a Desktop Shell <code>WebContentsView</code>, laptop-side state (<code>hosts.json</code> + <code>~/.config/hexokit/hosts.yaml</code>) and remote daemon state (<code>config.yaml</code>) only converge where IPC reporters exist. Step through the 4 real failure/sync paths:
+    </p>
+    <div class="sim-wrap">
+      <div class="ctl">
+        <span>Scenario</span>
+        <div class="seg" id="ctl-sim">
+          <button type="button" data-val="os-hostname" aria-pressed="true">1. OS hostname changed (ip-10 → aws-02)</button>
+          <button type="button" data-val="cli-name" aria-pressed="false">2. CLI/browser set instance_name</button>
+          <button type="button" data-val="ts-rename" aria-pressed="false">3. Tailnet node renamed (hk-aws-02 → hk-build-02)</button>
+          <button type="button" data-val="color" aria-pressed="false">4. Host color changed (reference pattern)</button>
+        </div>
+      </div>
+      <div class="sim-grid" id="sim-output"></div>
+    </div>
+  </section>
+
+  <!-- 4. CANDIDATE COMPARISON FOR NAME PLACEMENT -->
+  <section>
+    <h2><span>4. Display Name Placement — Option A vs. Option B</span></h2>
+    <p class="muted">
+      Toggle <b>Name Variant</b> in the toolbar above to inspect both live in the Proposed mock. Both move <code>tailscale.hostname</code> into <code>▸ Advanced</code> as <b>Tailnet node name</b> behind an explicit <b>Change…</b> flow.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>Option A · Card Edit + Header <code>Rename</code> link (Recommended)</th>
+            <th>Option B · Explicit <code>Display name</code> row in This host</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="k">Single source of editing</td>
+            <td><span class="pill-yes">Yes</span> — one edit surface (<code>THIS HOST → Edit</code>); header <code>Rename</code> opens the same dialog.</td>
+            <td><span class="pill-part">Two inputs</span> — editable both on the card and as a text row in <b>This host</b> (must stay locked in sync).</td>
+          </tr>
+          <tr>
+            <td class="k">Discoverability when looking at "This host"</td>
+            <td><span class="pill-yes">Clear</span> — section header reads <code>THIS HOST (AWS-02) · Rename</code>, and <code>Tailnet node name</code> is clearly labeled under Advanced.</td>
+            <td><span class="pill-yes">Immediate</span> — <code>Display name</code> is row #1 of <b>This host</b>.</td>
+          </tr>
+          <tr>
+            <td class="k">Vertical density</td>
+            <td><span class="pill-yes">Compact</span> — saves a full row; keeps <b>This host</b> focused on connectivity &amp; networking.</td>
+            <td>Adds 1 row to <b>This host</b> (partially re-introducing identity into the connectivity section).</td>
+          </tr>
+          <tr>
+            <td class="k">Browser consistency</td>
+            <td><span class="pill-yes">Identical</span> — self card is already row #1 in browser mode too.</td>
+            <td><span class="pill-yes">Identical</span> — works in both Desktop Shell and browser.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 5. IMPLEMENTATION MAP -->
+  <section>
+    <h2><span>5. Proposed Change Plan &amp; Code Anchors</span></h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Area</th>
+            <th>File(s)</th>
+            <th>Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="k">1. Deduplicate MCP &amp; URLs</td>
+            <td class="k">settings-remote-this-host.tsx<br>settings-remote-panel.tsx</td>
+            <td>Remove the <code>MCP endpoint</code> and standalone <code>Canonical URL</code> rows from <code>SettingsRemoteThisHost</code>. Fold the verified HTTPS URL + Copy chip into <code>TailscaleProgressStrip</code> (one compact status card). Keep a single <code>MCP endpoint</code> row under <b>Connections</b> that prefers <code>${status.canonicalUrl}/mcp</code> when Tailscale is ready, falling back to <code>mcpEndpointUrl()</code>.</td>
+          </tr>
+          <tr>
+            <td class="k">2. Collapse off &amp; peers</td>
+            <td class="k">settings-remote-this-host.tsx</td>
+            <td>When <code>Built-in Tailscale</code> is off, hide Tailscale-only rows (<code>Access control</code>, progress strip, <code>Tailnet node name</code>). Wrap <code>RemotePeersSubsection</code> in a collapsed disclosure (<code>▸ Peer hosts on &lt;host&gt; (N)</code>) by default, auto-expanding only if the user opens it.</td>
+          </tr>
+          <tr>
+            <td class="k">3. Safe Tailnet node rename</td>
+            <td class="k">tailnet/manager.go:552<br>settings-remote-this-host.tsx<br>desktop/src/main.ts</td>
+            <td>
+              (a) Fix <code>manager.go:552</code>: clear <code>HostnameSuffixed = false</code> (and optionally set <code>RenamePending: true</code>) during <code>Rename()</code>; only set <code>HostnameSuffixed = true</code> once Tailscale's control plane reports an updated snapshot with <code>assigned != desired</code>.<br>
+              (b) Move <code>tailscale.hostname</code> under <code>▸ Advanced</code>, relabel <b>Tailnet node name</b>, replace silent <code>onBlur</code> with an explicit <b>Change… → Rename &amp; reconnect</b> confirmation. Warn inline if the draft drops the <code>hk-</code> prefix (system <code>tailscaled</code> collision risk).<br>
+              (c) Add Desktop Shell IPC <code>tailscale:expect-rename</code>: before firing <code>POST /api/tailscale/rename</code>, tell main process the expected new origin (<code>https://&lt;desired&gt;.&lt;tailnet&gt;</code>) so main polls the new origin's <code>/api/health</code> for up to 30 s, migrates <code>hosts.json</code> + <code>hosts.yaml</code>, and reloads the view onto the new URL automatically.
+            </td>
+          </tr>
+          <tr>
+            <td class="k">4. Live remote → laptop name sync</td>
+            <td class="k">desktop-shell/canonical-url-reporter.tsx<br>desktop/src/main.ts:3658<br>desktop/src/hosts.ts</td>
+            <td>
+              (a) Add <code>host-identity:set</code> IPC (extending <code>ShellCanonicalUrlReporter</code> → <code>ShellHostIdentityReporter</code>) so the active SPA reports <code>{ displayName, canonicalUrl }</code> whenever <code>/api/health</code> or <code>instance_name</code> updates.<br>
+              (b) Add optional <code>nameOverride?: boolean</code> on <code>HostEntry</code> (set only if the user manually typed a local alias when adding offline). In <code>main.ts:3658</code> (<code>hosts:check</code>) and on <code>host-identity:set</code>, derive <code>ping.instanceName || shortHostLabel(ping.hostname)</code> — matching Go's <code>hosts.DeriveName</code> — and refresh cached names whenever <code>!entry.nameOverride</code>. That immediately heals <code>ip-10-xx-xx-xx → aws-02</code> on connect or check.
+            </td>
+          </tr>
+          <tr>
+            <td class="k">5. Companion: hooks drift</td>
+            <td class="k">cmd/xk/doctor.go<br>shll-cli/src/cmd/shll/update.go</td>
+            <td>
+              (a) In <code>xk doctor</code>, when <code>gig</code> reports installed CLIs on <code>PATH</code> with zero HexoKit hooks, emit <code>[WARN]</code> naming the uncovered CLIs + <code>xk agent setup</code> instead of <code>[ OK ]</code>.<br>
+              (b) In <code>shll update</code> (separate repo <code>shll-cli</code>), run <code>refreshPlacedAgentSkills</code> on full updates even when no binary swapped (quiet on no-op), so installing <code>pi</code>/<code>claude</code>/<code>codex</code> after <code>shll</code> self-heals on the next <code>shll update</code>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 6. DECISIONS & OPEN QUESTIONS -->
+  <section>
+    <h2><span>6. Settled Proposals &amp; Open Questions</span></h2>
+    <div class="callout">
+      <b>Open questions to lock before opening a fab change:</b><br>
+      1. <b>Name placement:</b> Prefer <b>Option A</b> (single <code>Edit</code> on the <code>THIS HOST</code> card + <code>Rename</code> shortcut in the <code>This host</code> header) or <b>Option B</b> (an explicit <code>Display name</code> row inside <code>This host</code>)?<br>
+      2. <b>Tailnet node name location:</b> Move <b>Tailnet node name</b> inside <code>▸ Advanced</code> (keeps <b>This host</b> super clean — most hosts never change their <code>hk-*</code> FQDN after setup), or keep it visible as a read-only row with a <code>Change…</code> button?<br>
+      3. <b>Auto-refreshing cached host names:</b> Should remote <code>instanceName || shortHostLabel(hostname)</code> always overwrite the laptop's cached name on connect/check (matching Go's <code>CheckAndAutoSwitch</code>), or should a name typed manually during <code>+ Add host</code> be pinned via <code>nameOverride: true</code>?
+    </div>
+  </section>
+
+</div>
+
+<script>
+const state = {
+  view: "split",
+  surface: "shell-remote", // shell-remote | shell-local | browser
+  ts: "ready",             // ready | off | suffixed
+  variant: "A",            // A | B
+  pal: "default",          // default | tokyo | light
+  sim: "os-hostname",
+  // Interactive proposed mock state
+  hostDisplayName: "aws-02",
+  instanceNameOverride: "",
+  tailnetNode: "hk-aws-02",
+  tailnetAssigned: "hk-aws-02",
+  tailnetDomain: "bat-ordinal.ts.net",
+  renameOpen: false,
+  renameDraft: "hk-aws-02",
+  renamePhase: "idle", // idle | pending | migrated
+  renameMsg: "",
+  editSelfOpen: false,
+  editNameDraft: "",
+  advOpen: false,
+  peersOpen: false,
+  gptOpen: false,
+  copiedKey: "",
+  accessMode: "owner",
+  sshHost: "",
+};
+
+function bindSeg(id, key, onChange) {
+  const el = document.getElementById(id);
+  el.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-val]");
+    if (!btn) return;
+    state[key] = btn.dataset.val;
+    for (const b of el.querySelectorAll("button")) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
+    if (onChange) onChange();
+    renderAll();
+  });
+}
+
+bindSeg("ctl-view", "view");
+bindSeg("ctl-surface", "surface", () => {
+  if (state.surface === "shell-local") {
+    state.hostDisplayName = "MacBook Pro";
+    state.tailnetNode = "hk-macbook-pro";
+    state.tailnetAssigned = "hk-macbook-pro";
+    state.renameDraft = "hk-macbook-pro";
+  } else {
+    state.hostDisplayName = state.instanceNameOverride || "aws-02";
+    state.tailnetNode = "hk-aws-02";
+    state.tailnetAssigned = "hk-aws-02";
+    state.renameDraft = "hk-aws-02";
+  }
+  state.renameOpen = false;
+  state.renamePhase = "idle";
+  state.renameMsg = "";
+  state.editSelfOpen = false;
+});
+bindSeg("ctl-ts", "ts", () => {
+  state.renamePhase = "idle";
+  state.renameMsg = "";
+  if (state.ts === "suffixed") {
+    state.tailnetNode = "aws-02";
+    state.tailnetAssigned = "aws-02-1";
+    state.renameDraft = "aws-02";
+  } else {
+    const base = state.surface === "shell-local" ? "hk-macbook-pro" : "hk-aws-02";
+    state.tailnetNode = base;
+    state.tailnetAssigned = base;
+    state.renameDraft = base;
+  }
+});
+bindSeg("ctl-variant", "variant");
+bindSeg("ctl-pal", "pal");
+bindSeg("ctl-sim", "sim");
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderToday() {
+  const isLocal = state.surface === "shell-local";
+  const isBrowser = state.surface === "browser";
+  const isShell = !isBrowser;
+  const tsOn = state.ts !== "off";
+  const fqdn = `${state.ts === "suffixed" ? "aws-02-1" : (isLocal ? "hk-macbook-pro" : "hk-aws-02")}.${state.tailnetDomain}`;
+  const url = tsOn ? `https://${fqdn}` : (isLocal ? "http://127.0.0.1:6123" : "https://hk-aws-02.bat-ordinal.ts.net");
+  const selfName = isLocal ? "MacBook Pro" : "ip-10-12-4-88";
+  const liveName = isLocal ? "MacBook Pro" : "aws-02";
+  const hc = isLocal ? "#4ea8de" : "#f45d8b";
+
+  const root = document.getElementById("mock-today");
+  root.dataset.pal = state.pal;
+  root.style.setProperty("--hc", hc);
+
+  const hostsHtml = isShell ? `
+    <div class="m-host-card">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:#f9a8c9"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top"><span class="m-host-name">aws-01</span><span class="m-badge">TAILNET</span></div>
+            <div class="m-host-url">https://hk-aws-01.bat-ordinal.ts.net</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn">Switch to Host</button>
+          <button type="button" class="m-btn">Edit URL</button>
+          <button type="button" class="m-btn">Copy</button>
+          <button type="button" class="m-btn">Remove</button>
+        </div>
+      </div>
+    </div>
+    <div class="m-host-card self ${!isLocal ? "ano-outline" : ""}">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:${hc}"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top">
+              <span class="m-host-name">${esc(selfName)}</span>
+              ${!isLocal ? `<span class="ano" title="Stale EC2 hostname">1</span>` : ""}
+              <span class="m-badge self">THIS HOST</span>
+              <span class="m-badge">${isLocal ? "LOCAL" : "TAILNET"}</span>
+            </div>
+            <div class="m-host-url">${esc(isLocal ? "http://127.0.0.1:6123" : url)}</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn">Edit</button>
+          <button type="button" class="m-btn">Copy</button>
+          <button type="button" class="m-btn">Remove</button>
+        </div>
+      </div>
+    </div>
+  ` : `
+    <div class="m-host-card self">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:${hc}"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top"><span class="m-host-name">${esc(liveName)}</span><span class="m-badge self">THIS HOST</span><span class="m-badge">TAILNET</span></div>
+            <div class="m-host-url">${esc(url)}</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn">Edit</button>
+          <button type="button" class="m-btn">Copy</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  root.innerHTML = `
+    <div class="m-strip">
+      <div class="m-strip-l">
+        ${isShell ? `<span class="m-dots"><i></i><i></i><i></i></span>` : ""}
+        <span class="m-pill"><span class="m-sq" style="--c:${hc}"></span><span>${esc(selfName)}</span><span class="dot"></span></span>
+      </div>
+      <span class="m-origin">Settings → Hosts</span>
+    </div>
+    <div class="m-body">
+      <div class="m-topic">
+        <div class="m-topic-hd"><span>${isShell ? "Hosts in this app" : "Hosts"}</span></div>
+        <div class="m-scope ${isShell ? "app" : "host"}">
+          <div class="m-bar">
+            <span class="m-hint">${isShell ? "HexoKit hosts registered in this app" : "This host and peer HexoKit hosts registered here"}</span>
+            <div class="m-btns">
+              <button type="button" class="m-btn">Check reachability</button>
+              <button type="button" class="m-btn">+ Add host</button>
+              <button type="button" class="m-btn">Link new host</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">${hostsHtml}</div>
+        </div>
+      </div>
+
+      <div class="m-topic">
+        <div class="m-topic-hd"><span>This host (${esc(liveName)})</span></div>
+        <div class="m-scope host">
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">Built-in Tailscale</span>
+              <span class="m-pref-sub">Run an embedded Tailscale node inside HexoKit</span>
+              <span class="m-pref-meta">tailscale.enabled</span>
+            </div>
+            <div class="m-pref-r">
+              <span class="m-toggle ${tsOn ? "on" : ""}" style="align-self:flex-start">${tsOn ? "On" : "Off"}</span>
+            </div>
+          </div>
+
+          <div class="m-pref ano-outline">
+            <div class="m-pref-l">
+              <span class="m-pref-label">Hostname <span class="ano">2</span></span>
+              <span class="m-pref-sub">Tailnet node name; empty uses the default</span>
+              <span class="m-pref-meta">tailscale.hostname</span>
+            </div>
+            <div class="m-pref-r">
+              <input class="m-input" readonly value="${esc(state.ts === "suffixed" ? "aws-02" : "")}" placeholder="${esc(isLocal ? "hk-macbook-pro" : "hk-aws-02")}">
+              ${tsOn ? `<span class="m-hint">FQDN: <code class="m-code">${esc(fqdn)}</code> <span class="ano">3</span></span>` : ""}
+              ${state.ts === "suffixed" ? `<span class="m-warn-txt">Tailscale assigned <code style="color:var(--m-fg)">aws-02-1</code> because <code>aws-02</code> was already taken on the tailnet.</span>` : ""}
+            </div>
+          </div>
+
+          ${tsOn ? `
+            <div class="m-box" style="margin:6px 0">
+              <div class="m-steps">
+                <span class="m-step"><i></i>1. Signed in</span>
+                <span class="m-step"><i></i>2. Joined tailnet</span>
+                <span class="m-step"><i></i>3. HTTPS cert ready</span>
+              </div>
+              <span class="m-hint">tagged · bat-ordinal.ts.net</span>
+            </div>
+            <div class="m-pref ano-outline">
+              <div class="m-pref-l">
+                <span class="m-pref-label">Canonical URL <span class="ano">3</span></span>
+                <span class="m-pref-sub">Verified HTTPS address for this host</span>
+              </div>
+              <div class="m-pref-r">
+                <div class="m-inline"><code class="m-code">https://${esc(fqdn)}</code><button type="button" class="m-btn">Copy</button></div>
+              </div>
+            </div>
+            <div class="m-pref ano-outline">
+              <div class="m-pref-l">
+                <span class="m-pref-label">MCP endpoint <span class="ano">4</span></span>
+                <span class="m-pref-sub">Canonical HTTPS endpoint for remote MCP clients</span>
+              </div>
+              <div class="m-pref-r">
+                <div class="m-inline"><code class="m-code">https://${esc(fqdn)}/mcp</code><button type="button" class="m-btn">Copy</button></div>
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">Access control</span>
+              <span class="m-pref-sub">Who on your tailnet can open HexoKit</span>
+              <span class="m-pref-meta">tailscale.allow_tailnet_members</span>
+            </div>
+            <div class="m-pref-r">
+              <div class="m-btns">
+                <button type="button" class="m-btn" aria-pressed="true">Owner only</button>
+                <button type="button" class="m-btn" aria-pressed="false">Tailnet ACLs</button>
+              </div>
+              <span class="m-hint">This node is tagged — Tailscale ACLs govern access regardless of this setting.</span>
+            </div>
+          </div>
+
+          <div style="padding:5px 0;border-bottom:1px solid color-mix(in srgb,var(--m-line) 50%,transparent)">
+            <span class="m-hint">▸ Advanced</span>
+          </div>
+
+          ${isShell && !isLocal ? `
+            <div class="ano-outline" style="padding:8px 4px;margin:4px 0">
+              <div class="m-bar">
+                <span style="font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px">Peers on ${esc(liveName)} <span class="ano">5</span></span>
+                <button type="button" class="m-btn">+ Share from this computer</button>
+              </div>
+              <span class="m-hint">No peer hosts configured on ${esc(liveName)}.</span>
+            </div>
+          ` : ""}
+
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">SSH host</span>
+              <span class="m-pref-sub">Used verbatim in editor deeplinks; empty derives user@hostname</span>
+              <span class="m-pref-meta">ssh_host</span>
+            </div>
+            <div class="m-pref-r"><input class="m-input" readonly placeholder="alias or user@host"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-topic">
+        <div class="m-topic-hd"><span>Connections</span></div>
+        <div class="m-pref ano-outline">
+          <div class="m-pref-l">
+            <span class="m-pref-label">MCP endpoint <span class="ano">4</span></span>
+            <span class="m-pref-sub">For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh &lt;host&gt; xk mcp instead.</span>
+          </div>
+          <div class="m-pref-r">
+            <div class="m-inline"><code class="m-code">${esc(url)}/mcp</code><button type="button" class="m-btn">Copy</button></div>
+          </div>
+        </div>
+        <div class="m-scope host" style="padding-top:4px"><span class="m-hint">▸ ChatGPT connector · Off</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderProposed() {
+  const isLocal = state.surface === "shell-local";
+  const isBrowser = state.surface === "browser";
+  const isShell = !isBrowser;
+  const tsOn = state.ts !== "off";
+  const activeAssigned = state.renamePhase === "migrated"
+    ? state.renameDraft
+    : (state.ts === "suffixed" ? "aws-02-1" : state.tailnetAssigned);
+  const fqdn = `${activeAssigned}.${state.tailnetDomain}`;
+  const canonicalUrl = tsOn ? `https://${fqdn}` : "";
+  const selfUrl = isLocal ? "http://127.0.0.1:6123" : (canonicalUrl || "http://10.0.1.42:6123");
+  const mcpUrl = canonicalUrl ? `${canonicalUrl}/mcp` : `${selfUrl}/mcp`;
+  const displayName = state.instanceNameOverride || (isLocal ? "MacBook Pro" : "aws-02");
+  const hc = isLocal ? "#4ea8de" : "#f45d8b";
+
+  const draftTrim = state.renameDraft.trim().toLowerCase();
+  const missingHkPrefix = draftTrim !== "" && !draftTrim.startsWith("hk-");
+  const renameChanged = draftTrim !== "" && draftTrim !== activeAssigned;
+
+  const root = document.getElementById("mock-proposed");
+  root.dataset.pal = state.pal;
+  root.style.setProperty("--hc", hc);
+
+  const editSelfHtml = state.editSelfOpen ? `
+    <div class="m-edit-panel">
+      <div style="font-size:10.5px;font-weight:600;color:var(--m-fg)">Edit host</div>
+      <label style="display:flex;flex-direction:column;gap:3px">
+        <span class="m-hint">Display name (writes <code>instance_name</code> on host &amp; syncs to this app)</span>
+        <input id="p-edit-name" class="m-input" value="${esc(state.editNameDraft)}" placeholder="${esc(isLocal ? "MacBook Pro" : "aws-02")}">
+      </label>
+      <div class="m-btns">
+        <button type="button" class="m-btn primary" data-act="save-self-name">Save</button>
+        <button type="button" class="m-btn" data-act="cancel-self-name">Cancel</button>
+      </div>
+    </div>
+  ` : "";
+
+  const hostsHtml = isShell ? `
+    <div class="m-host-card">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:#f9a8c9"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top"><span class="m-host-name">aws-01</span><span class="m-badge">TAILNET</span></div>
+            <div class="m-host-url">https://hk-aws-01.bat-ordinal.ts.net</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn">Switch to Host</button>
+          <button type="button" class="m-btn">Edit URL</button>
+          <button type="button" class="m-btn" data-act="copy" data-val="https://hk-aws-01.bat-ordinal.ts.net">${state.copiedKey === "https://hk-aws-01.bat-ordinal.ts.net" ? "Copied ✓" : "Copy"}</button>
+          <button type="button" class="m-btn">Remove</button>
+        </div>
+      </div>
+    </div>
+    <div class="m-host-card self">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:${hc}"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top">
+              <span class="m-host-name">${esc(displayName)}</span>
+              <span class="m-badge self">THIS HOST</span>
+              <span class="m-badge">${isLocal ? "LOCAL" : "TAILNET"}</span>
+              ${!isLocal ? `<span class="m-badge synced" title="Auto-synced from remote /api/health via ShellHostIdentityReporter">SYNCED</span>` : ""}
+            </div>
+            <div class="m-host-url">${esc(selfUrl)}</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn" data-act="open-edit-self">Edit</button>
+          <button type="button" class="m-btn" data-act="copy" data-val="${esc(selfUrl)}">${state.copiedKey === selfUrl ? "Copied ✓" : "Copy"}</button>
+          <button type="button" class="m-btn">Remove</button>
+        </div>
+      </div>
+      ${editSelfHtml}
+    </div>
+  ` : `
+    <div class="m-host-card self">
+      <div class="m-host-row">
+        <div class="m-host-id">
+          <span class="m-sq" style="--c:${hc}"></span>
+          <span class="m-dot"></span>
+          <div class="m-host-meta">
+            <div class="m-host-top"><span class="m-host-name">${esc(displayName)}</span><span class="m-badge self">THIS HOST</span><span class="m-badge">TAILNET</span></div>
+            <div class="m-host-url">${esc(selfUrl)}</div>
+          </div>
+        </div>
+        <div class="m-btns">
+          <button type="button" class="m-btn" data-act="open-edit-self">Edit</button>
+          <button type="button" class="m-btn" data-act="copy" data-val="${esc(selfUrl)}">${state.copiedKey === selfUrl ? "Copied ✓" : "Copy"}</button>
+        </div>
+      </div>
+      ${editSelfHtml}
+    </div>
+  `;
+
+  const displayNameRowB = state.variant === "B" ? `
+    <div class="m-pref">
+      <div class="m-pref-l">
+        <span class="m-pref-label">Display name</span>
+        <span class="m-pref-sub">Friendly label for this host; empty uses OS hostname. ${isShell ? "Syncs automatically to this app." : ""}</span>
+        <span class="m-pref-meta">instance_name</span>
+      </div>
+      <div class="m-pref-r">
+        <div class="m-inline">
+          <input id="p-inline-name" class="m-input" style="flex:1;min-width:120px" value="${esc(state.instanceNameOverride)}" placeholder="${esc(isLocal ? "MacBook Pro" : "aws-02")}">
+          <button type="button" class="m-btn primary" data-act="commit-inline-name">Save</button>
+        </div>
+      </div>
+    </div>
+  ` : "";
+
+  const renameUi = !state.renameOpen ? `
+    <div class="m-inline">
+      <code class="m-code">${esc(activeAssigned)}</code>
+      <button type="button" class="m-btn" data-act="open-ts-rename">Change…</button>
+    </div>
+    ${state.ts === "suffixed" && state.renamePhase !== "migrated" ? `
+      <span class="m-warn-txt">Tailscale assigned <code style="color:var(--m-fg)">aws-02-1</code> because <code>aws-02</code> is already taken on your tailnet (likely by system <code>tailscaled</code>). Use a prefixed name like <code>hk-aws-02</code>.</span>
+    ` : ""}
+    ${state.renameMsg ? `<span class="m-ok-txt">${esc(state.renameMsg)}</span>` : ""}
+  ` : `
+    <div class="m-edit-panel">
+      <input id="p-ts-draft" class="m-input" value="${esc(state.renameDraft)}" placeholder="hk-aws-02">
+      ${missingHkPrefix ? `
+        <span class="m-warn-txt">⚠ <code>${esc(draftTrim)}</code> has no <code>hk-</code> prefix — if this machine runs system Tailscale as <code>${esc(draftTrim)}</code>, Tailscale will suffix it to <code>${esc(draftTrim)}-1</code>.</span>
+      ` : `<span class="m-hint">New URL will be <code class="m-code">https://${esc(draftTrim || activeAssigned)}.${esc(state.tailnetDomain)}</code></span>`}
+      <span class="m-hint">Changes this host's HTTPS URL and briefly reconnects active sessions.${isShell ? " Desktop Shell will auto-migrate to the new URL." : ""}</span>
+      <div class="m-btns">
+        <button type="button" class="m-btn primary" data-act="apply-ts-rename" ${!renameChanged || state.renamePhase === "pending" ? "disabled" : ""}>
+          ${state.renamePhase === "pending" ? "Renaming &amp; waiting for cert…" : "Rename &amp; reconnect"}
+        </button>
+        <button type="button" class="m-btn" data-act="cancel-ts-rename" ${state.renamePhase === "pending" ? "disabled" : ""}>Cancel</button>
+      </div>
+    </div>
+  `;
+
+  root.innerHTML = `
+    <div class="m-strip">
+      <div class="m-strip-l">
+        ${isShell ? `<span class="m-dots"><i></i><i></i><i></i></span>` : ""}
+        <span class="m-pill"><span class="m-sq" style="--c:${hc}"></span><span>${esc(displayName)}</span><span class="dot"></span></span>
+      </div>
+      <span class="m-origin">Settings → Hosts</span>
+    </div>
+    <div class="m-body">
+      ${isShell ? `
+        <div class="m-scope-legend">
+          <span><i class="lg-app"></i> Stored in this app (laptop)</span>
+          <span><i class="lg-host"></i> Stored on ${esc(displayName)}</span>
+        </div>
+      ` : ""}
+
+      <div class="m-topic">
+        <div class="m-topic-hd"><span>${isShell ? "Hosts in this app" : "Hosts"}</span></div>
+        <div class="m-scope ${isShell ? "app" : "host"}">
+          <div class="m-bar">
+            <span class="m-hint">${isShell ? "Click a host to switch; remote names &amp; URLs stay synced" : "This host and peer HexoKit hosts registered here"}</span>
+            <div class="m-btns">
+              <button type="button" class="m-btn">Check reachability</button>
+              <button type="button" class="m-btn">+ Add host</button>
+              <button type="button" class="m-btn">Link new host</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">${hostsHtml}</div>
+        </div>
+      </div>
+
+      <div class="m-topic">
+        <div class="m-topic-hd">
+          <span>This host (${esc(displayName)})</span>
+          ${state.variant === "A" ? `<button type="button" class="m-btn" style="padding:1px 6px;font-size:9.5px" data-act="open-edit-self">Rename</button>` : ""}
+        </div>
+        <div class="m-scope host">
+          ${displayNameRowB}
+
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">Built-in Tailscale</span>
+              <span class="m-pref-sub">Embedded HTTPS Tailscale node (<code>hk-*</code>) alongside system Tailscale</span>
+              <span class="m-pref-meta">tailscale.enabled</span>
+            </div>
+            <div class="m-pref-r">
+              <button type="button" class="m-toggle ${tsOn ? "on" : ""}" style="align-self:flex-start" data-act="toggle-ts">${tsOn ? "On" : "Off"}</button>
+            </div>
+          </div>
+
+          ${tsOn ? `
+            <div class="m-box" style="margin:6px 0">
+              <div class="m-steps">
+                <span class="m-step ${state.renamePhase === "pending" ? "wait" : ""}"><i></i>${state.renamePhase === "pending" ? "Re-provisioning cert…" : "Ready"}</span>
+                <span class="m-hint">· tagged · ${esc(state.tailnetDomain)}</span>
+              </div>
+              <div class="m-inline" style="justify-content:space-between">
+                <code class="m-code">https://${esc(fqdn)}</code>
+                <button type="button" class="m-btn" data-act="copy" data-val="https://${esc(fqdn)}">${state.copiedKey === `https://${fqdn}` ? "Copied ✓" : "Copy URL"}</button>
+              </div>
+              ${state.ts === "suffixed" && state.renamePhase !== "migrated" ? `
+                <span class="m-warn-txt">Node name collided: assigned <code>aws-02-1</code> (change under Advanced → Tailnet node name).</span>
+              ` : ""}
+            </div>
+
+            <div class="m-pref">
+              <div class="m-pref-l">
+                <span class="m-pref-label">Access control</span>
+                <span class="m-pref-sub">Who on your tailnet can open HexoKit</span>
+                <span class="m-pref-meta">tailscale.allow_tailnet_members</span>
+              </div>
+              <div class="m-pref-r">
+                <div class="m-btns">
+                  <button type="button" class="m-btn" aria-pressed="${state.accessMode === "owner"}" data-act="access-owner">Owner only</button>
+                  <button type="button" class="m-btn" aria-pressed="${state.accessMode === "acl"}" data-act="access-acl">Tailnet ACLs</button>
+                </div>
+                <span class="m-hint">This node is tagged — Tailscale ACLs govern access.</span>
+              </div>
+            </div>
+
+            <div style="padding:4px 0;border-bottom:1px solid color-mix(in srgb,var(--m-line) 50%,transparent)">
+              <button type="button" class="m-disc" data-act="toggle-adv">
+                <span>${state.advOpen ? "▾" : "▸"} Advanced Tailscale</span>
+                <span class="m-hint">(node name: ${esc(activeAssigned)}, control URL, sign out)</span>
+              </button>
+              ${state.advOpen ? `
+                <div style="padding-left:8px;margin-top:4px">
+                  <div class="m-pref">
+                    <div class="m-pref-l">
+                      <span class="m-pref-label">Tailnet node name</span>
+                      <span class="m-pref-sub">Changes the <code>*.ts.net</code> URL (not the display name)</span>
+                      <span class="m-pref-meta">tailscale.hostname</span>
+                    </div>
+                    <div class="m-pref-r">${renameUi}</div>
+                  </div>
+                  <div class="m-pref">
+                    <div class="m-pref-l">
+                      <span class="m-pref-label">Control server URL</span>
+                      <span class="m-pref-sub">Optional Headscale or self-hosted control plane</span>
+                      <span class="m-pref-meta">tailscale.control_url</span>
+                    </div>
+                    <div class="m-pref-r"><input class="m-input" placeholder="https://controlplane.tailscale.com"></div>
+                  </div>
+                  <div class="m-pref">
+                    <div class="m-pref-l">
+                      <span class="m-pref-label">Sign out</span>
+                      <span class="m-pref-sub">Disconnect this node and clear stored tsnet keys</span>
+                    </div>
+                    <div class="m-pref-r"><button type="button" class="m-btn danger" style="align-self:flex-start">Sign out</button></div>
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          ` : `
+            <div class="m-box" style="margin:6px 0">
+              <span class="m-hint">Built-in Tailscale is off. Turn it on for an automatic HTTPS URL (<code>hk-${esc(displayName.toLowerCase().replace(/\s+/g, "-"))}.ts.net</code>) and one-command host linking.</span>
+            </div>
+          `}
+
+          ${isShell && !isLocal ? `
+            <div style="padding:4px 0;border-bottom:1px solid color-mix(in srgb,var(--m-line) 50%,transparent)">
+              <button type="button" class="m-disc" data-act="toggle-peers">
+                <span>${state.peersOpen ? "▾" : "▸"} Peer hosts on ${esc(displayName)}</span>
+                <span class="m-hint">(0 configured · for server-to-server MCP)</span>
+              </button>
+              ${state.peersOpen ? `
+                <div class="m-box" style="margin:6px 0">
+                  <div class="m-bar" style="margin:0">
+                    <span class="m-hint">Peers stored in ${esc(displayName)}'s <code>~/.config/hexokit/hosts.yaml</code></span>
+                    <button type="button" class="m-btn">+ Share from this computer</button>
+                  </div>
+                  <span class="m-hint">No peer hosts configured on ${esc(displayName)}.</span>
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
+
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">SSH host</span>
+              <span class="m-pref-sub">Verbatim SSH target for editor deeplinks; empty derives <code>user@hostname</code></span>
+              <span class="m-pref-meta">ssh_host</span>
+            </div>
+            <div class="m-pref-r"><input class="m-input" value="${esc(state.sshHost)}" placeholder="alias or user@host"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-topic">
+        <div class="m-topic-hd"><span>Connections</span></div>
+        <div class="m-scope host">
+          <div class="m-pref">
+            <div class="m-pref-l">
+              <span class="m-pref-label">MCP endpoint</span>
+              <span class="m-pref-sub">Streamable-HTTP MCP for tailnet clients (Claude Code, Codex). Claude Desktop uses <code>ssh &lt;host&gt; xk mcp</code>.</span>
+            </div>
+            <div class="m-pref-r">
+              <div class="m-inline">
+                <code class="m-code">${esc(mcpUrl)}</code>
+                <button type="button" class="m-btn" data-act="copy" data-val="${esc(mcpUrl)}">${state.copiedKey === mcpUrl ? "Copied ✓" : "Copy"}</button>
+              </div>
+            </div>
+          </div>
+          <div style="padding-top:4px">
+            <button type="button" class="m-disc" data-act="toggle-gpt">
+              <span>${state.gptOpen ? "▾" : "▸"} ChatGPT connector</span>
+              <span class="m-hint">Off</span>
+            </button>
+            ${state.gptOpen ? `
+              <div class="m-box" style="margin-top:6px">
+                <span class="m-hint">Outbound OpenAI Secure MCP Tunnel (<code>openai_mcp.enabled</code>, Tunnel ID, write-only API key). Unchanged from shipped behavior.</span>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Event delegation on proposed mock
+document.getElementById("mock-proposed").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === "copy") {
+    state.copiedKey = btn.dataset.val || "";
+    renderProposed();
+    setTimeout(() => { state.copiedKey = ""; renderProposed(); }, 1200);
+  } else if (act === "toggle-ts") {
+    state.ts = state.ts === "off" ? "ready" : "off";
+    for (const b of document.querySelectorAll("#ctl-ts button")) {
+      b.setAttribute("aria-pressed", String(b.dataset.val === state.ts));
+    }
+    renderAll();
+  } else if (act === "toggle-adv") {
+    state.advOpen = !state.advOpen;
+    renderProposed();
+  } else if (act === "toggle-peers") {
+    state.peersOpen = !state.peersOpen;
+    renderProposed();
+  } else if (act === "toggle-gpt") {
+    state.gptOpen = !state.gptOpen;
+    renderProposed();
+  } else if (act === "access-owner") {
+    state.accessMode = "owner";
+    renderProposed();
+  } else if (act === "access-acl") {
+    state.accessMode = "acl";
+    renderProposed();
+  } else if (act === "open-edit-self") {
+    state.editSelfOpen = true;
+    state.editNameDraft = state.instanceNameOverride;
+    renderProposed();
+    document.getElementById("p-edit-name")?.focus();
+  } else if (act === "cancel-self-name") {
+    state.editSelfOpen = false;
+    renderProposed();
+  } else if (act === "save-self-name") {
+    const val = (document.getElementById("p-edit-name")?.value || "").trim();
+    state.instanceNameOverride = val;
+    state.editSelfOpen = false;
+    renderProposed();
+  } else if (act === "commit-inline-name") {
+    const val = (document.getElementById("p-inline-name")?.value || "").trim();
+    state.instanceNameOverride = val;
+    renderProposed();
+  } else if (act === "open-ts-rename") {
+    state.renameOpen = true;
+    state.renameMsg = "";
+    renderProposed();
+    document.getElementById("p-ts-draft")?.focus();
+  } else if (act === "cancel-ts-rename") {
+    state.renameOpen = false;
+    state.renamePhase = "idle";
+    renderProposed();
+  } else if (act === "apply-ts-rename") {
+    state.renamePhase = "pending";
+    renderProposed();
+    setTimeout(() => {
+      const next = state.renameDraft.trim().toLowerCase();
+      state.tailnetNode = next;
+      state.tailnetAssigned = next;
+      state.renamePhase = "migrated";
+      state.renameOpen = false;
+      state.ts = "ready";
+      state.renameMsg = `Renamed to ${next}.${state.tailnetDomain} — Desktop Shell auto-migrated hosts.json & reconnected.`;
+      renderProposed();
+    }, 900);
+  }
+});
+
+document.getElementById("mock-proposed").addEventListener("input", (e) => {
+  if (e.target && e.target.id === "p-ts-draft") {
+    state.renameDraft = e.target.value;
+    const caret = e.target.selectionStart;
+    renderProposed();
+    const inp = document.getElementById("p-ts-draft");
+    if (inp) { inp.focus(); inp.setSelectionRange(caret, caret); }
+  }
+});
+
+const SIMS = {
+  "os-hostname": {
+    bad: [
+      "1. EC2 boots as <b>ip-10-12-4-88</b>; laptop adds host → saved as <code>name: \"ip-10-12-4-88\"</code> in <code>hosts.json</code> + <code>hosts.yaml</code>.",
+      "2. User runs <code>sudo hostnamectl set-hostname aws-02</code>. Remote <code>/api/health</code> now returns <code>{hostname: \"aws-02\"}</code> (no <code>instanceName</code>).",
+      "3. Laptop runs <code>hosts:check</code> (<code>app/desktop/src/main.ts:3658</code>): <code>ping.instanceName</code> is undefined, and <code>host.name !== host.url</code> → <code>reportedName = undefined</code>.",
+      "FAIL — Laptop stays stuck on <b>ip-10-12-4-88</b> forever, even though <b>This host (aws-02)</b> right below knows the new name!"
+    ],
+    good: [
+      "1. Laptop saves <code>aws-02</code> initially as <code>name: \"ip-10-12-4-88\"</code> (<code>nameOverride</code> unset).",
+      "2. User renames OS hostname to <code>aws-02</code>. Remote <code>/api/health</code> returns <code>{hostname: \"aws-02\"}</code>.",
+      "3. On view mount (<code>ShellHostIdentityReporter</code>) OR <code>hosts:check</code>, Shell derives <code>ping.instanceName || shortHostLabel(ping.hostname)</code> → <b>\"aws-02\"</b>.",
+      "PASS — <code>!entry.nameOverride</code> allows atomic refresh in <code>hosts.yaml</code> + <code>hosts.json</code>. Laptop strip, menu, and card all show <b>aws-02</b> automatically."
+    ]
+  },
+  "cli-name": {
+    bad: [
+      "1. User runs <code>xk settings set instance_name \"Build 02\"</code> over SSH or in a browser tab.",
+      "2. Remote SPA updates its header via <code>/ws/state</code> to <b>Build 02</b>.",
+      "3. Desktop Shell has no live name IPC reporter — the titlebar square tooltip, host list card, and <code>hosts.yaml</code> stay stale until the user manually clicks <b>Check reachability</b>.",
+      "FAIL — Remote SPA and Laptop Shell disagree on the host's name."
+    ],
+    good: [
+      "1. User sets <code>instance_name = \"Build 02\"</code> anywhere (CLI, browser, or UI).",
+      "2. Active SPA's <code>ShellHostIdentityReporter</code> observes the new <code>displayName</code> and emits <code>host-identity:set</code> over IPC.",
+      "3. Main process calls <code>refreshCachedHostName()</code> (updates <code>hosts.yaml</code> + <code>hosts.json</code>, rebuilds menu, broadcasts <code>hosts:changed</code>).",
+      "PASS — Titlebar, menu, and Settings card converge within milliseconds."
+    ]
+  },
+  "ts-rename": {
+    bad: [
+      "1. User blurs <code>Hostname</code> in <b>This host</b> with <code>hk-build-02</code>.",
+      "2. <code>manager.go:552</code> immediately sets <code>HostnameSuffixed = (\"hk-aws-02\" != \"hk-build-02\") = true</code> → false yellow \"already taken\" warning flashes!",
+      "3. Daemon defers <code>triggerEval</code>, tears down TLS listener on <code>hk-aws-02.ts.net</code>, and provisions a cert for <code>hk-build-02.ts.net</code>.",
+      "FAIL — Active WebSocket drops before <code>event: tailscale</code> delivers the new <code>canonicalUrl</code>. Desktop Shell is stranded on dead <code>https://hk-aws-02.ts.net</code>!"
+    ],
+    good: [
+      "1. User clicks <b>Advanced → Tailnet node name → Change…</b>, sees prefix check + reconnect notice, and clicks <b>Rename &amp; reconnect</b>.",
+      "2. SPA calls IPC <code>tailscale:expect-rename({ hostId, expectedOrigin: \"https://hk-build-02.bat-ordinal.ts.net\" })</code> BEFORE posting.",
+      "3. <code>manager.go</code> clears <code>HostnameSuffixed</code> while pending, applies <code>SetHostname</code>, provisions cert, and binds new TLS listener.",
+      "PASS — Desktop Shell polls <code>expectedOrigin/api/health</code> (bounded 30 s), calls <code>migrateHostUrl()</code> on <code>hosts.yaml</code> + <code>hosts.json</code>, and reloads the view onto <b>https://hk-build-02.bat-ordinal.ts.net</b>."
+    ]
+  },
+  "color": {
+    bad: [
+      "Reference: host accent color already has a live SPA → Shell IPC channel.",
+      "1. User picks a color swatch on <code>aws-02</code> → writes <code>instance_color</code> on remote.",
+      "2. SPA reports the resolved hex over IPC → main persists <code>accentColor</code> to <code>hosts.json</code>.",
+      "WORKS — This is the exact pattern <code>displayName</code> and <code>tailscale:expect-rename</code> should follow."
+    ],
+    good: [
+      "Unified <code>ShellHostIdentityReporter</code> owns all three live remote → laptop signals:",
+      "• <code>accentColor</code> (existing)",
+      "• <code>canonicalUrl</code> (existing)",
+      "PASS — Adding <code>displayName</code> + <code>tailscale:expect-rename</code> closes the last two remote-sync gaps."
+    ]
+  }
+};
+
+function renderSim() {
+  const s = SIMS[state.sim];
+  const el = document.getElementById("sim-output");
+  const renderSteps = (arr, isGood) => arr.map((txt, i) => {
+    const cls = i === arr.length - 1 ? (isGood ? "pass" : (txt.startsWith("WORKS") ? "pass" : "fail")) : "";
+    return `<div class="sim-step ${cls}">${txt}</div>`;
+  }).join("");
+  el.innerHTML = `
+    <div class="sim-col bad"><h4>Today</h4>${renderSteps(s.bad, false)}</div>
+    <div class="sim-col good"><h4>Proposed</h4>${renderSteps(s.good, true)}</div>
+  `;
+}
+
+function renderAll() {
+  const cmp = document.getElementById("compare-root");
+  const pToday = document.getElementById("pane-today");
+  const pProp = document.getElementById("pane-proposed");
+  cmp.classList.toggle("split", state.view === "split");
+  pToday.hidden = state.view === "proposed";
+  pProp.hidden = state.view === "today";
+  renderToday();
+  renderProposed();
+  renderSim();
+}
+
+renderAll();
+</script>
+</body>
+</html>

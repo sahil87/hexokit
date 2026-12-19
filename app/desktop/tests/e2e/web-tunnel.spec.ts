@@ -237,9 +237,9 @@ function seedHostsWithTunnel(configHome: string, tunnelOrigin: string): void {
       version: 1,
       activeId: "e2e-a",
       hosts: [
-        { id: "e2e-a", name: "e2e A", url: origins.a },
-        { id: "e2e-b", name: "e2e B", url: origins.b },
-        { id: "e2e-tun", name: "e2e Tun", url: tunnelOrigin },
+        { id: "e2e-a", name: "e2e A", url: origins.a, nameOverride: true },
+        { id: "e2e-b", name: "e2e B", url: origins.b, nameOverride: true },
+        { id: "e2e-tun", name: "e2e Tun", url: tunnelOrigin, nameOverride: true },
       ],
     }),
   );

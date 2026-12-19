@@ -87,18 +87,31 @@ export function TextSettingError({ error }: { error: string }) {
   );
 }
 
-export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
+export function ScopeHeading({
+  label,
+  hint,
+  headerAction,
+}: {
+  label: string;
+  hint: string;
+  headerAction?: React.ReactNode;
+}) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5 mb-1">
       <span
         className={`text-[10px] uppercase tracking-wider text-text-primary font-medium min-w-0 [overflow-wrap:anywhere] ${
-          hint !== "" ? "shrink-0" : ""
+          hint !== "" || headerAction ? "shrink-0" : ""
         }`}
       >
         {label}
       </span>
-      {hint !== "" && (
-        <span className="text-[10px] text-text-secondary text-right">{hint}</span>
+      {(hint !== "" || headerAction) && (
+        <div className="flex items-center gap-2 min-w-0">
+          {hint !== "" && (
+            <span className="text-[10px] text-text-secondary text-right">{hint}</span>
+          )}
+          {headerAction}
+        </div>
       )}
     </div>
   );
@@ -108,16 +121,18 @@ export function SettingsTopic({
   label,
   hint = "",
   anchor,
+  headerAction,
   children,
 }: {
   label: string;
   hint?: string;
   anchor?: SettingsAddress;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section aria-label={label} data-settings-anchor={anchor && settingsAnchorPath(anchor)}>
-      <ScopeHeading label={label} hint={hint} />
+      <ScopeHeading label={label} hint={hint} headerAction={headerAction} />
       <div className="divide-y divide-border/40">{children}</div>
     </section>
   );

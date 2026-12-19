@@ -53,7 +53,7 @@ test("Settings → Hosts adds non-loopback host to hosts.yaml without switching 
     JSON.stringify({
       version: 1,
       activeId: "e2e-a",
-      hosts: [{ id: "e2e-a", name: "e2e A", url: a }],
+      hosts: [{ id: "e2e-a", name: "e2e A", url: a, nameOverride: true }],
     }),
   );
 
@@ -116,7 +116,7 @@ test("external hosts.yaml rename, add, and removal reconcile on window focus pre
       activeId: "e2e-a",
       hostsYamlSeeded: true,
       hosts: [
-        { id: "e2e-a", name: "e2e A", url: a },
+        { id: "e2e-a", name: "e2e A", url: a, nameOverride: true },
         { id: "peer-uuid-1", name: "peer-a", url: PEER_HOST_A, accentColor: "#8b7ff0" },
       ],
     }),
@@ -191,8 +191,8 @@ test("local host canonicalUrl blocks duplicate add while rendering strictly one 
       version: 1,
       activeId: "e2e-b",
       hosts: [
-        { id: "e2e-a", name: "e2e A", url: a, canonicalUrl },
-        { id: "e2e-b", name: "e2e B", url: b },
+        { id: "e2e-a", name: "e2e A", url: a, canonicalUrl, nameOverride: true },
+        { id: "e2e-b", name: "e2e B", url: b, nameOverride: true },
       ],
     }),
   );
@@ -259,8 +259,8 @@ test("Switch to Host keeps workspace while hosts.configure lands on ?settings=ho
       version: 1,
       activeId: "e2e-a",
       hosts: [
-        { id: "e2e-a", name: "e2e A", url: a },
-        { id: "e2e-b", name: "e2e B", url: b, lastPath: "/default" },
+        { id: "e2e-a", name: "e2e A", url: a, nameOverride: true },
+        { id: "e2e-b", name: "e2e B", url: b, lastPath: "/default", nameOverride: true },
       ],
     }),
   );
@@ -428,7 +428,7 @@ test("*.ts.net auto-switches in place on reachable canonicalUrl while custom dom
       activeId: "e2e-a",
       hostsYamlSeeded: true,
       hosts: [
-        { id: "e2e-a", name: "e2e A", url: a },
+        { id: "e2e-a", name: "e2e A", url: a, nameOverride: true },
         {
           id: "loom2-uuid",
           name: "loom2",
@@ -507,5 +507,128 @@ test("*.ts.net auto-switches in place on reachable canonicalUrl while custom dom
     await new Promise<void>((resolve) => tsOldServer.close(() => resolve()));
     await new Promise<void>((resolve) => corpTargetServer.close(() => resolve()));
     await new Promise<void>((resolve) => corpOriginServer.close(() => resolve()));
+  }
+});
+
+/**
+ * Proves: `hosts:check` refreshes stale auto-derived host names (e.g.,
+ * `ip-10-12-4-88` → `aws-02`) in both `hosts.json` and `hosts.yaml` while
+ * preserving manual `nameOverride: true` aliases when `instanceName` is absent,
+ * `hostIdentity.set` live-syncs display name updates, and
+ * `tailscale.expectRename` rejects non-`https://*.ts.net` origins.
+ * Steps:
+ * 1. Start two ephemeral `/api/health` servers: `autoServer` reporting `hostname: "aws-02"` (no `instanceName`) and `manualServer` reporting `hostname: "aws-03"` (no `instanceName`).
+ * 2. Seed `hosts.json` + `hosts.yaml` with `e2e A` (active), `ip-10-12-4-88` (`nameOverride` unset), and `my-alias` (`nameOverride: true`), and launch the shell.
+ * 3. Open Settings → Hosts on `e2e A` so `hosts:check` runs.
+ * 4. Verify `ip-10-12-4-88` auto-refreshes to `aws-02` in `hosts.json`, `hosts.yaml`, and UI, while `my-alias` remains `my-alias`.
+ * 5. Invoke `runkitShell.hostIdentity.set({ displayName: "live-a", hasInstanceName: true })` and verify `e2e A` updates to `live-a`; invoke `runkitShell.tailscale.expectRename("http://not-ts.net")` and verify `{ ok: false }` rejection.
+ */
+test("hosts:check refreshes stale EC2 hostname while preserving nameOverride, and hostIdentity/tailscale IPC validate inputs", async ({
+  configHome,
+}) => {
+  const { a } = hostOrigins();
+
+  const autoServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "aws-02",
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => autoServer.listen(0, "127.0.0.1", () => resolve()));
+  const autoAddr = autoServer.address();
+  if (!autoAddr || typeof autoAddr === "string") throw new Error("Failed to bind autoServer");
+  const autoOrigin = `http://peer-a.test:${autoAddr.port}`;
+
+  const manualServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "aws-03",
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => manualServer.listen(0, "127.0.0.1", () => resolve()));
+  const manualAddr = manualServer.address();
+  if (!manualAddr || typeof manualAddr === "string") throw new Error("Failed to bind manualServer");
+  const manualOrigin = `http://peer-b.test:${manualAddr.port}`;
+
+  writeFileSync(
+    join(configHome, "hosts.json"),
+    JSON.stringify({
+      version: 1,
+      activeId: "e2e-a",
+      hostsYamlSeeded: true,
+      hosts: [
+        { id: "e2e-a", name: "e2e A", url: a },
+        { id: "auto-uuid", name: "ip-10-12-4-88", url: autoOrigin },
+        { id: "manual-uuid", name: "my-alias", url: manualOrigin, nameOverride: true },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(configHome, "hosts.yaml"),
+    `version: 1\nhosts:\n  - name: ip-10-12-4-88\n    url: ${autoOrigin}\n  - name: my-alias\n    url: ${manualOrigin}\n`,
+  );
+
+  const app = await launchShell(configHome, { args: RESOLVER_ARGS });
+  try {
+    const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
+    await pageA.getByRole("button", { name: "Open settings" }).click();
+    const settings = pageA.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("tab", { name: "Hosts" }).click();
+
+    await expect(settings.getByTestId("other-host-row-aws-02")).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
+    await expect(settings.getByTestId("other-host-row-my-alias")).toBeVisible();
+    const yamlAfter = readFileSync(join(configHome, "hosts.yaml"), "utf8");
+    expect(yamlAfter).toContain("name: aws-02");
+    expect(yamlAfter).toContain("name: my-alias");
+
+    const identityRes = await pageA.evaluate(() =>
+      (
+        window.runkitShell as {
+          hostIdentity: { set: (p: { displayName: string; hasInstanceName?: boolean }) => Promise<unknown> };
+        }
+      ).hostIdentity.set({ displayName: "live-a", hasInstanceName: true }),
+    );
+    expect(identityRes).toEqual({ ok: true });
+    await expect
+      .poll(() => {
+        const stored = JSON.parse(readFileSync(join(configHome, "hosts.json"), "utf8")) as {
+          hosts: Array<{ id: string; name: string }>;
+        };
+        return stored.hosts.find((h) => h.id === "e2e-a")?.name;
+      })
+      .toBe("live-a");
+
+    const badExpect = await pageA.evaluate(() =>
+      (
+        window.runkitShell as { tailscale: { expectRename: (origin: string) => Promise<unknown> } }
+      ).tailscale.expectRename("http://not-ts.net"),
+    );
+    expect(badExpect).toEqual({ ok: false, error: "Invalid request" });
+  } finally {
+    await app.close();
+    await new Promise<void>((resolve) => autoServer.close(() => resolve()));
+    await new Promise<void>((resolve) => manualServer.close(() => resolve()));
   }
 });
