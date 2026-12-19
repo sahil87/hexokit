@@ -590,8 +590,10 @@ removed on uninstall only when they are, because the installed line may exec it.
 ### Doctor
 
 `xk doctor`'s `agent hooks` row (`agentHooksCheck`) is computed
-from `gig events status --json` over an injected status reader plus the legacy
-scan's findings (file reads only), so tests never depend on the host's gig:
+from `gig events status --json` over an injected status reader (`eventsStatusFn`),
+an injectable installed events-capable CLI reader (`installedEventCLIsFn`,
+defaulting to `gigfacts.Read(ctx)` checking `cli.Installed && (len(cli.Events.Moments) > 0 || cli.Events.Path != "")`),
+plus the legacy scan's findings (file reads only), so tests never depend on the host's gig:
 
 | Situation | Row |
 |-----------|-----|
@@ -599,8 +601,9 @@ scan's findings (file reads only), so tests never depend on the host's gig:
 | a stale, dangling or file-level (`""`/`"*"` tool) hexokit row | **FAIL**, naming the CLI and path with `re-run xk agent setup`; repair advice is chosen from the reported ownership |
 | legacy entries still present | **FAIL** naming the count and paths, with `<name> agent teardown && <name> agent setup` under the invoked name |
 | a recorded installed CLI with `present:false` | OK with a `WARNING: <cli> installed without hooks` |
-| all hexokit rows current | OK naming the CLIs, `installed via gig: …` |
-| no rows and no record | OK, `not installed (optional)` |
+| installed events-capable CLIs from `installedEventCLIsFn` uncovered by hexokit rows (and not already warned via `present:false`) | **WARN** (`OK: true, Warn: true`, exit `0`) naming `<N> installed CLI(s) without hooks (<sorted CLIs>) — run \`xk agent setup\`` (`installedEventCLIsFn` errors degrade cleanly to OK) |
+| all hexokit rows current and all installed CLIs covered | OK naming the CLIs, `installed via gig: …` |
+| no rows, no record, and zero uncovered installed CLIs | OK, `not installed (optional)` |
 
 **Install-time path resolution** (`resolveRkPath()`): the stable path is
 resolved once per `runAgentSetup` invocation. It prefers

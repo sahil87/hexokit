@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-19T15:41:26Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-19T15:43:37Z", first_started_at: "2026-12-19T15:41:26Z", active_s: 96}
     apply: {started_at: "2026-12-19T16:24:32Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:27:23Z", first_started_at: "2026-12-19T15:43:37Z", active_s: 1689}
     review: {started_at: "2026-12-19T16:27:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:30:15Z", first_started_at: "2026-12-19T16:08:55Z", active_s: 1109}
-    hydrate: {started_at: "2026-12-19T16:30:15Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T16:30:15Z"}
+    hydrate: {started_at: "2026-12-19T16:30:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:33:08Z", first_started_at: "2026-12-19T16:30:15Z", active_s: 173}
+    ship: {started_at: "2026-12-19T16:33:08Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-19T16:33:08Z"}
 prs: []
 base_branch: main
 true_impact:
-    added: 3754
-    deleted: 230
-    net: 3524
+    added: 3885
+    deleted: 231
+    net: 3654
     excluding:
-        added: 1995
-        deleted: 230
-        net: 1765
+        added: 2105
+        deleted: 231
+        net: 1874
     tests:
-        added: 678
+        added: 712
         deleted: 19
-        net: 659
-    computed_at: "2026-12-19T16:27:23Z"
-    computed_at_stage: apply
+        net: 693
+    computed_at: "2026-12-19T16:33:08Z"
+    computed_at_stage: hydrate
+summary: Decluttered Settings -> Hosts, fixed Tailnet rename suffixing/handoff, synced remote host names to Desktop Shell, and added xk doctor uncovered-CLI hooks warning
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-19T16:30:15Z
+last_updated: 2026-12-19T16:33:08Z
