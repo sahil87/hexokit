@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	featureOptionNotify = "option-notify"
-	featureNoTarget     = "no-target"
-	featureNoPTY        = "no-pty"
-	featureStreamMux    = "stream-mux"
+	featureOptionNotify   = "option-notify"
+	featureNoTarget       = "no-target"
+	featureNoPTY          = "no-pty"
+	featureStreamMux      = "stream-mux"
+	featureStreamMuxPaced = "stream-mux-paced"
 
 	featureProbeTimeout = 3 * time.Second
 )
@@ -23,10 +24,11 @@ const (
 // the #{hexokit_features} format variable. Stock tmux leaves the variable empty,
 // producing the zero value (all false).
 type Features struct {
-	OptionNotify bool
-	NoTarget     bool
-	NoPTY        bool
-	StreamMux    bool
+	OptionNotify   bool
+	NoTarget       bool
+	NoPTY          bool
+	StreamMux      bool
+	StreamMuxPaced bool
 }
 
 // ParseFeatures parses the comma-separated output of #{hexokit_features}.
@@ -44,6 +46,8 @@ func ParseFeatures(raw string) Features {
 			f.NoPTY = true
 		case featureStreamMux:
 			f.StreamMux = true
+		case featureStreamMuxPaced:
+			f.StreamMuxPaced = true
 		}
 	}
 	return f
@@ -55,12 +59,22 @@ type binaryFeatureIdentity struct {
 	mtimeNano int64
 }
 
+type cachedServerFeatures struct {
+	info  os.FileInfo
+	feats Features
+}
+
 var (
 	featuresCacheMu sync.RWMutex
 	featuresCache   = map[binaryFeatureIdentity]Features{}
 
+	serverFeaturesCacheMu sync.RWMutex
+	serverFeaturesCache   = map[string]cachedServerFeatures{}
+
 	// probeBinaryFeaturesFn is the test seam behind ProbeFeatures.
 	probeBinaryFeaturesFn = probeBinaryFeatures
+	// probeServerFeaturesFn is the test seam behind ServerFeatures.
+	probeServerFeaturesFn = probeServerFeatures
 )
 
 // ProbeFeatures probes #{hexokit_features} on the resolved real tmux binary
@@ -96,8 +110,11 @@ func ProbeFeatures(ctx context.Context) Features {
 }
 
 // ServerFeatures queries #{hexokit_features} on an already-running tmux server.
-// Side-effect-free (never starts a dead server). Returns zero Features on error
-// or when running against stock tmux, ensuring pre-upgrade stock servers never
+// Side-effect-free (never starts a dead server). Results for live server
+// sockets are cached in memory per socket file identity (os.SameFile + mtime)
+// so repeat stream opens avoid spawning a tmux subprocess per attach while
+// server restarts invalidate automatically. Returns zero Features on error or
+// when running against stock tmux, ensuring pre-upgrade stock servers never
 // receive unrecognized custom -f client flags.
 func ServerFeatures(ctx context.Context, server string) Features {
 	if server == "" {
@@ -106,14 +123,58 @@ func ServerFeatures(ctx context.Context, server string) Features {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
+	sockInfo, hasSock := statServerSocket(server)
+	if hasSock {
+		serverFeaturesCacheMu.RLock()
+		cached, hit := serverFeaturesCache[server]
+		serverFeaturesCacheMu.RUnlock()
+		if hit && os.SameFile(cached.info, sockInfo) && cached.info.ModTime().Equal(sockInfo.ModTime()) {
+			return cached.feats
+		}
+	}
+
+	feats, cacheable := probeServerFeaturesFn(ctx, server)
+	if !cacheable {
+		return Features{}
+	}
+	if hasSock {
+		serverFeaturesCacheMu.Lock()
+		serverFeaturesCache[server] = cachedServerFeatures{info: sockInfo, feats: feats}
+		serverFeaturesCacheMu.Unlock()
+	}
+	return feats
+}
+
+// EvictServerFeatures removes any cached server-feature entry for server.
+// Called by KillServer alongside EvictCommandPipe.
+func EvictServerFeatures(server string) {
+	if server == "" {
+		return
+	}
+	serverFeaturesCacheMu.Lock()
+	delete(serverFeaturesCache, server)
+	serverFeaturesCacheMu.Unlock()
+}
+
+func statServerSocket(server string) (os.FileInfo, bool) {
+	sockPath := filepath.Join(SocketDir(), server)
+	info, err := os.Stat(sockPath)
+	if err != nil || !IsSocketMode(info.Mode()) {
+		return nil, false
+	}
+	return info, true
+}
+
+func probeServerFeatures(ctx context.Context, server string) (Features, bool) {
 	pctx, cancel := context.WithTimeout(ctx, featureProbeTimeout)
 	defer cancel()
 	args := append(serverArgs(server), "display-message", "-p", "#{hexokit_features}")
 	out, err := RunOutput(pctx, args, RunOpts{})
 	if err != nil {
-		return Features{}
+		return Features{}, false
 	}
-	return ParseFeatures(string(out))
+	return ParseFeatures(string(out)), true
 }
 
 func resolveBinaryIdentity() (binPath string, id binaryFeatureIdentity, ok bool) {
@@ -181,4 +242,8 @@ func resetFeaturesCacheForTest() {
 	featuresCacheMu.Lock()
 	featuresCache = map[binaryFeatureIdentity]Features{}
 	featuresCacheMu.Unlock()
+
+	serverFeaturesCacheMu.Lock()
+	serverFeaturesCache = map[string]cachedServerFeatures{}
+	serverFeaturesCacheMu.Unlock()
 }

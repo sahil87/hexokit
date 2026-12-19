@@ -84,6 +84,49 @@ describe("onSnapshot — confirm", () => {
     });
   });
 
+  it("does not prematurely confirm against an intermediate pre-POST snapshot on rapid A -> B -> A return", () => {
+    const preClickToken = { snapshot: "stale-A-1" };
+    const intermediateAToken = { snapshot: "stale-A-2" };
+    const inFlightBToken = { snapshot: "in-flight-B" };
+    const freshAToken = { snapshot: "fresh-A" };
+    const overlay = startOverlay("srv", "@A", 2, "@A", preClickToken, "@B");
+
+    // A newer-token pre-POST snapshot (e.g. triggered by a concurrent attach/resize
+    // before B's select landed) still reports @A while POST @A is pending — must NOT
+    // end the overlay, or the following in-flight @B snapshot would bounce the URL back.
+    expect(
+      onSnapshot(overlay, { server: "srv", activeWindowId: "@A", token: intermediateAToken }),
+    ).toEqual({
+      overlay,
+      ended: null,
+    });
+
+    // In-flight @B snapshot arrives while POST @A is still pending — overlay holds.
+    expect(
+      onSnapshot(overlay, { server: "srv", activeWindowId: "@B", token: inFlightBToken }),
+    ).toEqual({
+      overlay,
+      ended: null,
+    });
+
+    const settled = onPostSettled(
+      overlay,
+      2,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@A" } },
+      inFlightBToken,
+    );
+    expect(settled.ended).toBeNull();
+    if (!settled.overlay) throw new Error("expected overlay to stay active");
+
+    // Post-settle snapshot confirming @A ends the overlay cleanly.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@A", token: freshAToken }),
+    ).toEqual({
+      overlay: null,
+      ended: "confirm",
+    });
+  });
+
   it("still confirms immediately on the held snapshot when switching into another session's already-active window", () => {
     const token = { snapshot: "current" };
     const overlay = startOverlay("srv", "@B", 1, "@A", token, "@A");

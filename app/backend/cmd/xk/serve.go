@@ -522,6 +522,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		var snapshotter *snapshot.Snapshotter
 		supervisor.OnSocketRemoved = func(name string) {
 			tmux.EvictCommandPipe(name)
+			tmux.EvictServerFeatures(name)
 			tmuxmux.Evict(name)
 		}
 		if snapDir, err := snapshot.DefaultDir(); err != nil {
@@ -532,6 +533,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 			snapshotter = snapshot.NewSnapshotter(supervisor, snapStore)
 			supervisor.OnSocketRemoved = func(name string) {
 				tmux.EvictCommandPipe(name)
+				tmux.EvictServerFeatures(name)
 				tmuxmux.Evict(name)
 				snapshotter.OnServerRemoved(name)
 			}

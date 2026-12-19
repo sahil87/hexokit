@@ -1892,3 +1892,229 @@ func TestIntegration_TerminalsWS_LiveStreamMux(t *testing.T) {
 		t.Fatalf("virtual client still in attachRegistry after close: %v", registry.snapshotNames())
 	}
 }
+
+type delayedHasSessionTmuxOps struct {
+	mockTmuxOps
+	delayFn func(session string) time.Duration
+}
+
+func (d *delayedHasSessionTmuxOps) HasSession(ctx context.Context, server, session string) bool {
+	if d.delayFn != nil {
+		if wait := d.delayFn(session); wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return false
+			}
+		}
+	}
+	return d.mockTmuxOps.HasSession(ctx, server, session)
+}
+
+func TestTerminalsWS_MuxConcurrentIsolatedOpenRapidSwitchAndResizeDedup(t *testing.T) {
+	t.Setenv("RK_TERMINAL_MUX", "auto")
+
+	var mu sync.Mutex
+	var resizeFrames [][2]uint16
+	var switchWindows []string
+
+	pool := tmuxmux.NewPool(tmuxmux.WithDialer(func(ctx context.Context, server string) (*tmuxmux.Transport, error) {
+		c2pR, c2pW := io.Pipe()
+		p2cR, p2cW := io.Pipe()
+		var wmu sync.Mutex
+		send := func(op uint8, sid uint32, payload []byte) error {
+			hdr := make([]byte, tmuxmux.FrameHeaderSize+len(payload))
+			hdr[0] = op
+			binary.BigEndian.PutUint32(hdr[1:5], sid)
+			binary.BigEndian.PutUint32(hdr[5:9], uint32(len(payload)))
+			copy(hdr[9:], payload)
+			wmu.Lock()
+			defer wmu.Unlock()
+			_, err := p2cW.Write(hdr)
+			return err
+		}
+		go func() {
+			hello, _ := json.Marshal(tmuxmux.HelloInfo{V: 1, PID: 300, MuxPID: 301, Features: []string{"stream-mux", "stream-mux-paced"}})
+			_ = send(tmuxmux.OpHello, 0, hello)
+			for {
+				var hdr [tmuxmux.FrameHeaderSize]byte
+				if _, err := io.ReadFull(c2pR, hdr[:]); err != nil {
+					return
+				}
+				op := hdr[0]
+				sid := binary.BigEndian.Uint32(hdr[1:5])
+				plen := binary.BigEndian.Uint32(hdr[5:9])
+				payload := make([]byte, plen)
+				if plen > 0 {
+					if _, err := io.ReadFull(c2pR, payload); err != nil {
+						return
+					}
+				}
+				switch op {
+				case tmuxmux.OpOpen:
+					var req struct {
+						WindowID string `json:"window_id"`
+						Isolate  bool   `json:"isolate"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: fmt.Sprintf("mux-301-%d", sid)})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("OPEN:"+req.WindowID))
+				case tmuxmux.OpSwitch:
+					var req struct {
+						WindowID string `json:"window_id"`
+						Isolate  bool   `json:"isolate"`
+					}
+					_ = json.Unmarshal(payload, &req)
+					mu.Lock()
+					switchWindows = append(switchWindows, req.WindowID)
+					mu.Unlock()
+					opened, _ := json.Marshal(tmuxmux.OpenedInfo{Session: "home", WindowID: req.WindowID, ClientName: fmt.Sprintf("mux-301-%d", sid)})
+					_ = send(tmuxmux.OpOpened, sid, opened)
+					_ = send(tmuxmux.OpDataOut, sid, []byte("SWITCH:"+req.WindowID))
+				case tmuxmux.OpResize:
+					if len(payload) == 4 {
+						cols := binary.BigEndian.Uint16(payload[0:2])
+						rows := binary.BigEndian.Uint16(payload[2:4])
+						mu.Lock()
+						resizeFrames = append(resizeFrames, [2]uint16{cols, rows})
+						mu.Unlock()
+					}
+				case tmuxmux.OpClose:
+					closed, _ := json.Marshal(tmuxmux.ClosedInfo{Code: 1000, Reason: "closed"})
+					_ = send(tmuxmux.OpClosed, sid, closed)
+				}
+			}
+		}()
+		return &tmuxmux.Transport{
+			Stdin:  c2pW,
+			Stdout: p2cR,
+			Close: func() error {
+				_ = c2pW.Close()
+				_ = c2pR.Close()
+				_ = p2cW.Close()
+				_ = p2cR.Close()
+				return nil
+			},
+		}, nil
+	}))
+	pool.Enable()
+	defer pool.CloseAll()
+
+	// Delay HasSession on @21 so a rapid follow-up switch to @22 overtakes it;
+	// switchMu + switchSeq must drop @21 and never send @21 after @22.
+	ops := &delayedHasSessionTmuxOps{
+		delayFn: func(session string) time.Duration {
+			if session == "_rk-pin-21" {
+				return 60 * time.Millisecond
+			}
+			return 0
+		},
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router, srv := NewTestRouterAndServer(logger, &mockSessionFetcher{}, ops, "test-host")
+	srv.tmuxMuxPool = pool
+	srv.probeBinaryFeaturesFn = func(context.Context) tmux.Features {
+		return tmux.Features{StreamMux: true, StreamMuxPaced: true}
+	}
+	srv.serverFeaturesFn = func(context.Context, string) tmux.Features {
+		return tmux.Features{StreamMux: true, StreamMuxPaced: true}
+	}
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	conn := dialTerminals(t, ts)
+	defer conn.Close()
+
+	// Open home stream (#1) and isolated foreign stream (#2) concurrently.
+	openStream(t, conn, 1, "muxsrv", "@1", 120, 32)
+	isoOpen, _ := json.Marshal(openOp{Op: "open", ID: 2, Server: "muxsrv", WindowID: "@90", Cols: 60, Rows: 32, Isolate: true})
+	if err := conn.WriteMessage(websocket.TextMessage, isoOpen); err != nil {
+		t.Fatalf("write iso open: %v", err)
+	}
+
+	gotOpened := map[uint32]bool{}
+	gotData := map[uint32]string{}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && (len(gotOpened) < 2 || len(gotData) < 2) {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage during concurrent open: %v", err)
+		}
+		if mt == websocket.TextMessage {
+			var f openedFrame
+			if json.Unmarshal(msg, &f) == nil && f.Op == "opened" && f.Mux {
+				gotOpened[f.ID] = true
+			}
+		} else if mt == websocket.BinaryMessage && len(msg) >= 4 {
+			sid := binary.BigEndian.Uint32(msg[:4])
+			gotData[sid] += string(msg[4:])
+		}
+	}
+	if !gotOpened[1] || !gotOpened[2] || gotData[1] != "OPEN:@1" || gotData[2] != "OPEN:@90" {
+		t.Fatalf("concurrent open failed: opened=%v data=%v", gotOpened, gotData)
+	}
+
+	// No-op resize matching open dimensions (120x32) must NOT emit OP_RESIZE,
+	// whereas a changed size (100x30) must emit exactly one OP_RESIZE.
+	noopResize, _ := json.Marshal(controlIn{Op: "resize", ID: 1, Cols: 120, Rows: 32})
+	if err := conn.WriteMessage(websocket.TextMessage, noopResize); err != nil {
+		t.Fatalf("write noop resize: %v", err)
+	}
+	realResize, _ := json.Marshal(controlIn{Op: "resize", ID: 1, Cols: 100, Rows: 30})
+	if err := conn.WriteMessage(websocket.TextMessage, realResize); err != nil {
+		t.Fatalf("write real resize: %v", err)
+	}
+	if !testutil.WaitUntil(t, 2*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(resizeFrames) == 1
+	}) {
+		mu.Lock()
+		t.Fatalf("resizeFrames = %v, want exactly 1 entry [[100 30]]", resizeFrames)
+		mu.Unlock()
+	}
+	mu.Lock()
+	if resizeFrames[0] != [2]uint16{100, 30} {
+		t.Fatalf("resizeFrames[0] = %v, want [100 30]", resizeFrames[0])
+	}
+	mu.Unlock()
+
+	// Rapid switches: @21 (delayed 60ms in HasSession) immediately followed by @22 (0ms).
+	// @21 must be dropped by switchSeq and never sent after @22.
+	sw21, _ := json.Marshal(openOp{Op: "switch", ID: 1, Server: "muxsrv", WindowID: "@21", Cols: 100, Rows: 30})
+	sw22, _ := json.Marshal(openOp{Op: "switch", ID: 1, Server: "muxsrv", WindowID: "@22", Cols: 100, Rows: 30})
+	if err := conn.WriteMessage(websocket.TextMessage, sw21); err != nil {
+		t.Fatalf("write sw21: %v", err)
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, sw22); err != nil {
+		t.Fatalf("write sw22: %v", err)
+	}
+
+	var sawSw22 bool
+	swDeadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(swDeadline) && !sawSw22 {
+		conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		mt, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ReadMessage during rapid switch: %v", err)
+		}
+		if mt == websocket.BinaryMessage && len(msg) >= 4 && binary.BigEndian.Uint32(msg[:4]) == 1 {
+			if string(msg[4:]) == "SWITCH:@22" {
+				sawSw22 = true
+			}
+		}
+	}
+	if !sawSw22 {
+		t.Fatal("timed out waiting for SWITCH:@22")
+	}
+	// Wait past @21's 60ms delay and confirm @21 was dropped, not sent out of order.
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(switchWindows) != 1 || switchWindows[0] != "@22" {
+		t.Fatalf("switchWindows = %v, want [@22] (superseded @21 must not arrive out of order)", switchWindows)
+	}
+}

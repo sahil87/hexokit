@@ -273,6 +273,9 @@ type stream struct {
 
 	server    string
 	muxHandle *tmuxmux.StreamHandle
+	muxCols   uint16
+	muxRows   uint16
+	switchMu  sync.Mutex
 	switchSeq atomic.Uint64
 
 	ptmx    *os.File
@@ -701,10 +704,18 @@ func (tc *terminalsConn) switchStream(op openOp) {
 					pinCancel()
 				}
 			}
+			old.switchMu.Lock()
+			defer old.switchMu.Unlock()
+
 			tc.mu.Lock()
 			cur := tc.streams[op.ID]
+			live := cur == old && old.switchSeq.Load() == seq
+			if live && op.Cols > 0 && op.Rows > 0 {
+				old.muxCols = op.Cols
+				old.muxRows = op.Rows
+			}
 			tc.mu.Unlock()
-			if cur != old || old.switchSeq.Load() != seq {
+			if !live {
 				return
 			}
 			select {
@@ -1120,6 +1131,8 @@ func (tc *terminalsConn) attachMuxStream(op openOp, st *stream, server string, f
 	}
 	st.muxHandle = handle
 	st.server = server
+	st.muxCols = cols
+	st.muxRows = rows
 	clientName := handle.ClientName()
 	if clientName != "" {
 		st.unregister = func() { tc.s.attachRegistry.unregisterName(clientName) }
@@ -1426,6 +1439,19 @@ func (tc *terminalsConn) resizeStream(id uint32, cols, rows uint16) {
 	}
 	tc.mu.Unlock()
 	if muxHandle != nil {
+		st.switchMu.Lock()
+		defer st.switchMu.Unlock()
+		tc.mu.Lock()
+		cur := tc.streams[id]
+		skip := cur != st || (st.muxCols == cols && st.muxRows == rows)
+		if !skip {
+			st.muxCols = cols
+			st.muxRows = rows
+		}
+		tc.mu.Unlock()
+		if skip {
+			return
+		}
 		_ = muxHandle.Resize(cols, rows)
 		return
 	}

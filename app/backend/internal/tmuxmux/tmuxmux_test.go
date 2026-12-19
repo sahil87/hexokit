@@ -627,6 +627,142 @@ func TestConcurrentStreamsRace(t *testing.T) {
 	wg.Wait()
 }
 
+func TestConcurrentHomeAndIsolatedOpenAndRapidSwitchUnderLatency(t *testing.T) {
+	p := NewPool(WithDialer(func(ctx context.Context, server string) (*Transport, error) {
+		fp, tr := newFakePeer()
+		go func() {
+			_ = fp.sendHello(1)
+			for {
+				op, sid, payload, err := fp.readFrame()
+				if err != nil {
+					return
+				}
+				switch op {
+				case OpOpen:
+					var req openPayloadJSON
+					_ = json.Unmarshal(payload, &req)
+					// Simulate WAN/server scheduling jitter between concurrent opens.
+					if req.Isolate {
+						time.Sleep(15 * time.Millisecond)
+					} else {
+						time.Sleep(5 * time.Millisecond)
+					}
+					_ = fp.sendJSON(OpOpened, sid, OpenedInfo{
+						Session:    "home",
+						WindowID:   req.WindowID,
+						ClientName: fmt.Sprintf("mux-lat-%d", sid),
+					})
+					_ = fp.sendFrame(OpDataOut, sid, []byte("PAINT:"+req.WindowID))
+				case OpSwitch:
+					var req switchPayloadJSON
+					_ = json.Unmarshal(payload, &req)
+					time.Sleep(10 * time.Millisecond)
+					_ = fp.sendJSON(OpOpened, sid, OpenedInfo{
+						Session:    "home",
+						WindowID:   req.WindowID,
+						ClientName: fmt.Sprintf("mux-lat-%d", sid),
+					})
+					_ = fp.sendFrame(OpDataOut, sid, []byte("PAINT:"+req.WindowID))
+				case OpClose:
+					_ = fp.sendJSON(OpClosed, sid, ClosedInfo{Code: 1000, Reason: "closed"})
+				}
+			}
+		}()
+		return tr, nil
+	}))
+	p.Enable()
+	defer p.CloseAll()
+
+	// Concurrently open a home stream and an isolated foreign stream, then drive
+	// rapid switches on the home stream alongside repeated isolated open/close cycles.
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Home stream: open + 10 rapid SwitchAsync calls.
+	go func() {
+		defer wg.Done()
+		h, err := p.Open(context.Background(), "wan-srv", OpenReq{WindowID: "@1", Cols: 120, Rows: 32, Isolate: false})
+		if err != nil {
+			t.Errorf("home Open: %v", err)
+			return
+		}
+		defer h.Close()
+
+		// Drain initial paint.
+		select {
+		case ev := <-h.Events():
+			if string(ev.Data) != "PAINT:@1" {
+				t.Errorf("home initial paint = %q, want PAINT:@1", ev.Data)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("home initial paint timeout")
+			return
+		}
+
+		const switches = 10
+		for i := range switches {
+			win := fmt.Sprintf("@%d", 10+i)
+			if err := h.SwitchAsync(SwitchReq{WindowID: win, Cols: 120, Rows: 32}); err != nil {
+				t.Errorf("SwitchAsync(%s): %v", win, err)
+				return
+			}
+		}
+
+		// Collect every Opened -> Data pair in strict wire order.
+		for i := range switches {
+			wantWin := fmt.Sprintf("@%d", 10+i)
+			select {
+			case ev := <-h.Events():
+				if ev.Opened == nil || ev.Opened.WindowID != wantWin {
+					t.Errorf("switch %d: got %+v, want Opened(%s)", i, ev, wantWin)
+					return
+				}
+			case <-time.After(3 * time.Second):
+				t.Errorf("switch %d: timeout waiting for Opened(%s)", i, wantWin)
+				return
+			}
+			select {
+			case ev := <-h.Events():
+				if string(ev.Data) != "PAINT:"+wantWin {
+					t.Errorf("switch %d: data = %q, want PAINT:%s", i, ev.Data, wantWin)
+					return
+				}
+			case <-time.After(3 * time.Second):
+				t.Errorf("switch %d: timeout waiting for data(%s)", i, wantWin)
+				return
+			}
+		}
+	}()
+
+	// Isolated stream: 10 open -> read initial paint -> close cycles concurrently.
+	go func() {
+		defer wg.Done()
+		for i := range 10 {
+			win := fmt.Sprintf("@%d", 50+(i%2))
+			h, err := p.Open(context.Background(), "wan-srv", OpenReq{WindowID: win, Cols: 60, Rows: 32, Isolate: true})
+			if err != nil {
+				t.Errorf("iso iter %d Open(%s): %v", i, win, err)
+				return
+			}
+			select {
+			case ev := <-h.Events():
+				if string(ev.Data) != "PAINT:"+win {
+					t.Errorf("iso iter %d paint = %q, want PAINT:%s", i, ev.Data, win)
+					_ = h.Close()
+					return
+				}
+			case <-time.After(3 * time.Second):
+				t.Errorf("iso iter %d timeout waiting for initial paint(%s)", i, win)
+				_ = h.Close()
+				return
+			}
+			_ = h.Close()
+		}
+	}()
+
+	wg.Wait()
+}
+
 func BenchmarkFrameEncodeDecode(b *testing.B) {
 	payload := bytes.Repeat([]byte("a"), 4096)
 	var buf bytes.Buffer

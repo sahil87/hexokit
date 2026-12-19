@@ -110,8 +110,9 @@ export function onSnapshot(
   if (snapshot.activeWindowId === overlay.windowId) {
     if (
       overlay.previousActiveWindowId === overlay.windowId &&
-      overlay.initialSnapshotToken !== undefined &&
-      snapshot.token === overlay.initialSnapshotToken
+      (overlay.post === "pending" ||
+        (overlay.initialSnapshotToken !== undefined &&
+          snapshot.token === overlay.initialSnapshotToken))
     ) {
       return keep(overlay);
     }
