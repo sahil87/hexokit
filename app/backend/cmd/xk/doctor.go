@@ -1146,12 +1146,12 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 	resolved, err := lookPath("tmux")
 	if err != nil {
 		check.OK = false
-		check.Hint = "shim installed but no tmux resolves on PATH — open a new shell, or check the `rk tmux guard` block in ~/.zshenv"
+		check.Hint = "shim installed but no tmux resolves on PATH — open a new shell, or check the `rk tmux guard` block in ~/.zshenv, ~/.bashrc, or ~/.profile"
 		return check
 	}
 	if !doctorSamePath(resolved, shimPath) {
 		check.OK = false
-		check.Hint = fmt.Sprintf("shim installed at %s but PATH resolves tmux to %s — the shims dir must precede it (check the `rk tmux guard` block in ~/.zshenv, then open a new shell)", shimPath, resolved)
+		check.Hint = fmt.Sprintf("shim installed at %s but PATH resolves tmux to %s — the shims dir must precede it (check the `rk tmux guard` block in ~/.zshenv, ~/.bashrc, or ~/.profile, then open a new shell)", shimPath, resolved)
 		return check
 	}
 	// The shim only fronts the real tmux — confirm one actually exists behind

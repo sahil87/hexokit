@@ -280,10 +280,14 @@ is available under `--dry-run`.
   lost execute bits, and preserves symlinks and files without the exact ownership
   header. See [browser shim](/hexokit/browser-shim.md).
 - **PATH block** is delimited by `# >>> rk tmux guard >>>` and
-  `# <<< rk tmux guard <<<`. Its body prepends `$HOME/.local/share/rk/shims`
-  to `PATH` and sets `export BROWSER=rk-browser`. Setup targets `.zshenv` in
-  `$ZDOTDIR` or `~`, `~/.bashrc`, and `~/.bash_profile` if it exists. It creates
-  missing `.zshenv` and `.bashrc` files.
+  `# <<< rk tmux guard <<<`. Its body front-idempotently prepends
+  `$HOME/.local/share/rk/shims` to `PATH` (no-op when already first, so
+  sourcing both `~/.profile` and `~/.bashrc` never duplicates it) and sets
+  `export BROWSER=rk-browser`. Setup targets `.zshenv` in `$ZDOTDIR` or `~`,
+  `~/.bashrc`, and any existing bash login profile (`~/.bash_profile`,
+  `~/.bash_login`, `~/.profile` — covering non-interactive login bash on
+  Debian/Ubuntu where stock `~/.bashrc` returns early). It creates missing
+  `.zshenv` and `.bashrc` files and never creates absent login profiles.
 - **Upsert semantics**: an existing block is replaced **in position** (never moved
   to EOF — hopping it past later user lines would change PATH precedence);
   otherwise it is appended, mirroring the file's trailing-newline state so an

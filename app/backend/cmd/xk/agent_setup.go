@@ -536,11 +536,14 @@ const (
 )
 
 // tmuxGuardPathBlock is the full marker-owned block appended to shell startup
-// files. It prepends the rk shims dir to PATH so the shim shadows the real
-// tmux. Nothing in it is user-interpolated ($HOME is expanded by the shell at
-// source time, deliberately — the block is home-relocatable).
+// files. It prepends the rk shims dir to PATH when it is not already first
+// (front-idempotent so sourcing both ~/.profile and ~/.bashrc does not
+// duplicate the entry, while still pulling rk/shims back to the front if
+// another directory was prepended ahead of it). Nothing in it is
+// user-interpolated ($HOME is expanded by the shell at source time,
+// deliberately — the block is home-relocatable).
 const tmuxGuardPathBlock = tmuxGuardBlockBegin + "\n" +
-	`export PATH="$HOME/.local/share/rk/shims:$PATH"` + "\n" +
+	`case ":$PATH:" in ":$HOME/.local/share/rk/shims:"*) ;; *) export PATH="$HOME/.local/share/rk/shims:$PATH" ;; esac` + "\n" +
 	"export BROWSER=" + browserShimName + "\n" +
 	tmuxGuardBlockEnd + "\n"
 
@@ -552,10 +555,13 @@ func tmuxShimPath(home string) string {
 // tmuxGuardStartupFiles returns the shell startup files the PATH block is
 // managed in: .zshenv (read by every zsh, including the non-interactive
 // shells agent Bash tools spawn) and ~/.bashrc always — both safe to create —
-// plus ~/.bash_profile only when it already exists. Creating a NEW
-// .bash_profile would make login bash skip ~/.profile (bash reads only the
-// first of .bash_profile/.bash_login/.profile), silently breaking a user's
-// existing setup; appending to one the user already has is side-effect-free.
+// plus any existing bash login profile (~/.bash_profile, ~/.bash_login,
+// ~/.profile). Creating a NEW .bash_profile or .bash_login would make login
+// bash skip ~/.profile (bash reads only the first of
+// .bash_profile/.bash_login/.profile), silently breaking a user's existing
+// setup; appending to login profiles the user already has is side-effect-free
+// and covers non-interactive login bash (`bash -lc`, systemd, SSH login) on
+// Debian/Ubuntu where stock ~/.bashrc returns early when non-interactive.
 //
 // zdotdir is the caller's $ZDOTDIR (threaded as a parameter so tests stay
 // hermetic over temp dirs, mirroring the injected home). When it is non-empty,
@@ -571,9 +577,11 @@ func tmuxGuardStartupFiles(home, zdotdir string) []string {
 		filepath.Join(zshenvDir, ".zshenv"),
 		filepath.Join(home, ".bashrc"),
 	}
-	bashProfile := filepath.Join(home, ".bash_profile")
-	if _, err := os.Stat(bashProfile); err == nil {
-		files = append(files, bashProfile)
+	for _, name := range []string{".bash_profile", ".bash_login", ".profile"} {
+		candidate := filepath.Join(home, name)
+		if _, err := os.Stat(candidate); err == nil {
+			files = append(files, candidate)
+		}
 	}
 	return files
 }

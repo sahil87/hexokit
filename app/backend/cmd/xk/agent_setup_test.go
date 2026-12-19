@@ -3,11 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hexokit/internal/selfpath"
 	"hexokit/internal/testutil"
@@ -256,6 +259,11 @@ func TestTmuxShimFreshInstall(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".bash_profile")); !os.IsNotExist(err) {
 		t.Errorf(".bash_profile must not be created by the install; stat err = %v", err)
 	}
+	for _, absent := range []string{".bash_login", ".profile"} {
+		if _, err := os.Stat(filepath.Join(home, absent)); !os.IsNotExist(err) {
+			t.Errorf("%s must not be created by the install; stat err = %v", absent, err)
+		}
+	}
 }
 
 func TestTmuxShimInstallIntoExistingBashProfile(t *testing.T) {
@@ -272,6 +280,96 @@ func TestTmuxShimInstallIntoExistingBashProfile(t *testing.T) {
 	}
 	if !strings.Contains(content, tmuxGuardBlockBegin) {
 		t.Errorf("existing .bash_profile did not receive the PATH block: %q", content)
+	}
+}
+
+func TestTmuxShimInstallIntoExistingProfileAndBashLogin(t *testing.T) {
+	home := t.TempDir()
+	dotProfile := filepath.Join(home, ".profile")
+	bashLogin := filepath.Join(home, ".bash_login")
+	if err := os.WriteFile(dotProfile, []byte("# ubuntu profile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bashLogin, []byte("# bash login\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installShim(t, home, "/opt/homebrew/bin/rk")
+
+	for _, path := range []string{dotProfile, bashLogin} {
+		content := readFileOrEmpty(t, path)
+		if !strings.Contains(content, tmuxGuardBlockBegin) {
+			t.Errorf("existing %s did not receive the PATH block: %q", filepath.Base(path), content)
+		}
+	}
+
+	// Uninstall strips the block cleanly from both files while preserving user content.
+	var out bytes.Buffer
+	sink := newSinkWriters(&out, &out)
+	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("")), home, "", "/opt/homebrew/bin/rk", true, consent{yes: true}); err != nil {
+		t.Fatalf("uninstall err = %v", err)
+	}
+	if got := readFileOrEmpty(t, dotProfile); got != "# ubuntu profile\n" {
+		t.Errorf(".profile after uninstall = %q", got)
+	}
+	if got := readFileOrEmpty(t, bashLogin); got != "# bash login\n" {
+		t.Errorf(".bash_login after uninstall = %q", got)
+	}
+}
+
+func TestTmuxShimUbuntuBashNonInteractiveLoginAndNoDuplicatePath(t *testing.T) {
+	bashBin, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not on PATH")
+	}
+	home := t.TempDir()
+	// Stock Ubuntu/Debian ~/.bashrc returns early for non-interactive shells,
+	// so blocks appended to ~/.bashrc never execute in `bash -lc`.
+	bashrc := "# If not running interactively, don't do anything\ncase $- in\n    *i*) ;;\n      *) return;;\nesac\n"
+	dotProfile := "if [ -n \"$BASH_VERSION\" ] && [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n"
+	if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(bashrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(dotProfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installShim(t, home, "/opt/homebrew/bin/rk")
+
+	wantShims := rkShimsDir(home)
+
+	// 1. Non-interactive login bash (`bash -lc`): .bashrc returns early, .profile
+	//    still places rk/shims first on PATH and sets BROWSER=rk-browser.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bashBin, "-lc", `printf '%s\n%s\n' "$PATH" "$BROWSER"`)
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash -lc failed: %v\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("bash -lc output = %q, want 2 lines", out)
+	}
+	if !strings.HasPrefix(lines[0], wantShims+":") {
+		t.Errorf("bash -lc PATH = %q, want prefix %q", lines[0], wantShims+":")
+	}
+	if lines[1] != browserShimName {
+		t.Errorf("bash -lc BROWSER = %q, want %q", lines[1], browserShimName)
+	}
+
+	// 2. Sourcing both .profile and .bashrc (interactive login) must not duplicate
+	//    rk/shims on PATH because tmuxGuardPathBlock is front-idempotent.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	cmd2 := exec.CommandContext(ctx2, bashBin, "-c", `. "$HOME/.profile" && . "$HOME/.bashrc" && printf '%s\n' "$PATH"`)
+	cmd2.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out2, err := cmd2.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash double-source failed: %v\n%s", err, out2)
+	}
+	gotPath := strings.TrimSpace(string(out2))
+	if count := strings.Count(":"+gotPath+":", ":"+wantShims+":"); count != 1 {
+		t.Errorf("double-sourced PATH contains rk/shims %d times (want 1): %q", count, gotPath)
 	}
 }
 
