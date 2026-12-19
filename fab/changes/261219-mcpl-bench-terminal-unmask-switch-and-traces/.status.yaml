@@ -1,0 +1,57 @@
+id: mcpl
+name: 261219-mcpl-bench-terminal-unmask-switch-and-traces
+created: 2026-12-19T04:20:31Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 12
+    acceptance_completed: 12
+confidence:
+    certain: 5
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 91.7
+        competence: 89.2
+        disambiguation: 84.2
+stage_metrics:
+    intake: {started_at: "2026-12-19T04:20:31Z", driver: fab-new, iterations: 1, completed_at: "2026-12-19T04:27:16Z", first_started_at: "2026-12-19T04:20:31Z", active_s: 93}
+    apply: {started_at: "2026-12-19T04:27:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T04:58:39Z", first_started_at: "2026-12-19T04:27:16Z", active_s: 1883}
+    review: {started_at: "2026-12-19T04:58:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T05:09:44Z", first_started_at: "2026-12-19T04:58:39Z", active_s: 665}
+    hydrate: {started_at: "2026-12-19T05:09:44Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T05:10:56Z", first_started_at: "2026-12-19T05:09:44Z", active_s: 72}
+    ship: {started_at: "2026-12-19T05:10:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T05:14:37Z", first_started_at: "2026-12-19T05:10:56Z", active_s: 221}
+prs:
+    - https://github.com/shllai/hexokit/pull/1487
+base_branch: hexokit-perf
+true_impact:
+    added: 1070
+    deleted: 174
+    net: 896
+    excluding:
+        added: 684
+        deleted: 170
+        net: 514
+    tests:
+        added: 396
+        deleted: 95
+        net: 301
+    computed_at: "2026-12-19T05:14:37Z"
+    computed_at_stage: ship
+summary: Unmasked bench-terminal switch latency (reducedMotion, in-page timing, production Vite preview), fixed rapid A->B->A switch-overlay bounce, added >500ms WS outlier traces and board WS msg/s & KB/s metrics
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-19T05:14:37Z

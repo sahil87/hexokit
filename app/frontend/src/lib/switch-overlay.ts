@@ -28,6 +28,13 @@ export interface SwitchOverlay {
   readonly seq: number;
   readonly post: "pending" | "ok" | "verified";
   readonly previousActiveWindowId: string | undefined;
+  /** Outgoing URL window when the switch started; an in-flight snapshot from a
+   *  rapid prior switch (A -> B -> A) can still report it after this POST settles. */
+  readonly previousUrlWindowId: string | undefined;
+  /** Snapshot token held when the overlay started; a stale pre-click snapshot
+   *  that already carries `windowId` (from before A -> B reached SSE) must not
+   *  confirm the return switch B -> A before tmux's post-click snapshot arrives. */
+  readonly initialSnapshotToken: unknown;
   /** Snapshot token held when the POST settled 200; meaningful once the POST resolves. */
   readonly snapshotAtSettle: unknown;
 }
@@ -54,8 +61,19 @@ export function startOverlay(
   windowId: string,
   seq: number,
   previousActiveWindowId?: string,
+  initialSnapshotToken?: unknown,
+  previousUrlWindowId?: string,
 ): SwitchOverlay {
-  return { server, windowId, seq, previousActiveWindowId, post: "pending", snapshotAtSettle: undefined };
+  return {
+    server,
+    windowId,
+    seq,
+    previousActiveWindowId,
+    previousUrlWindowId,
+    initialSnapshotToken,
+    post: "pending",
+    snapshotAtSettle: undefined,
+  };
 }
 
 const keep = (overlay: SwitchOverlay): OverlayTransition => ({ overlay, ended: null });
@@ -89,9 +107,23 @@ export function onSnapshot(
   snapshot: { server: string; activeWindowId: string | undefined; token: unknown },
 ): OverlayTransition {
   if (snapshot.server !== overlay.server) return keep(overlay);
-  if (snapshot.activeWindowId === overlay.windowId) return end("confirm");
+  if (snapshot.activeWindowId === overlay.windowId) {
+    if (
+      overlay.previousActiveWindowId === overlay.windowId &&
+      overlay.initialSnapshotToken !== undefined &&
+      snapshot.token === overlay.initialSnapshotToken
+    ) {
+      return keep(overlay);
+    }
+    return end("confirm");
+  }
   if (overlay.post === "pending" || snapshot.token === overlay.snapshotAtSettle) return keep(overlay);
-  if (overlay.post === "verified" && snapshot.activeWindowId === overlay.previousActiveWindowId) {
+  if (
+    overlay.post === "verified" &&
+    (snapshot.activeWindowId === overlay.previousActiveWindowId ||
+      (overlay.previousUrlWindowId !== undefined &&
+        snapshot.activeWindowId === overlay.previousUrlWindowId))
+  ) {
     return keep(overlay);
   }
   return end("post-settle-snapshot");

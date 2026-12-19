@@ -45,6 +45,54 @@ describe("onSnapshot — confirm", () => {
     expect(t).toEqual({ overlay: null, ended: "confirm" });
   });
 
+  it("does not prematurely confirm against the stale pre-click snapshot on rapid A -> B -> A return", () => {
+    const preClickToken = { snapshot: "stale-A" };
+    const inFlightBToken = { snapshot: "in-flight-B" };
+    const freshAToken = { snapshot: "fresh-A" };
+    const overlay = startOverlay("srv", "@A", 2, "@A", preClickToken, "@B");
+
+    // Stale snapshot held at click time still reports @A — must NOT confirm.
+    expect(onSnapshot(overlay, { server: "srv", activeWindowId: "@A", token: preClickToken })).toEqual({
+      overlay,
+      ended: null,
+    });
+
+    // POST for @A verifies while SSE still holds the stale snapshot.
+    const settled = onPostSettled(
+      overlay,
+      2,
+      { kind: "resolved", resp: { ok: true, activeWindow: "@A" } },
+      preClickToken,
+    );
+    expect(settled.ended).toBeNull();
+    if (!settled.overlay) throw new Error("expected overlay to stay active");
+
+    // In-flight SSE snapshot from the earlier A -> B switch reports @B — must NOT bounce back to @B.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@B", token: inFlightBToken }),
+    ).toEqual({
+      overlay: settled.overlay,
+      ended: null,
+    });
+
+    // Newer SSE snapshot finally confirming @A ends the overlay cleanly.
+    expect(
+      onSnapshot(settled.overlay, { server: "srv", activeWindowId: "@A", token: freshAToken }),
+    ).toEqual({
+      overlay: null,
+      ended: "confirm",
+    });
+  });
+
+  it("still confirms immediately on the held snapshot when switching into another session's already-active window", () => {
+    const token = { snapshot: "current" };
+    const overlay = startOverlay("srv", "@B", 1, "@A", token, "@A");
+    expect(onSnapshot(overlay, { server: "srv", activeWindowId: "@B", token })).toEqual({
+      overlay: null,
+      ended: "confirm",
+    });
+  });
+
   it("holds while the snapshot still reports the previous window and no POST settled", () => {
     const overlay = startOverlay("srv", "@B", 1);
     const t = onSnapshot(overlay, { server: "srv", activeWindowId: "@A", token: TOKEN_NEWER });

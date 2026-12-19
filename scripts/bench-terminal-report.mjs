@@ -100,6 +100,7 @@ export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
     "switch_same_session_ms",
     "switch_cross_session_ms",
     "switch_isolated_ms",
+    "outliers",
     "echo_idle_ms",
     "echo_baseline_ms",
     "echo_tax_ms",
@@ -110,6 +111,12 @@ export function buildSchemaV1({ browser = null, goText = "", meta = {} } = {}) {
   ];
   for (const key of knownKeys) {
     if (browserMetrics[key] !== undefined && browserMetrics[key] !== null) {
+      if (
+        key === "outliers" &&
+        (!Array.isArray(browserMetrics[key]) || browserMetrics[key].length === 0)
+      ) {
+        continue;
+      }
       metrics[key] = browserMetrics[key];
     }
   }
@@ -306,6 +313,18 @@ function collectMetricRows(afterMetrics = {}, beforeMetrics = null) {
       pushBoard("attach procs", (x) => x.attach_procs, 0);
       pushBoard("PTY FDs", (x) => x.pty_fds, 0);
       pushBoard("renderer CPU (%)", (x) => x.renderer_cpu_pct, 1);
+      if (
+        typeof a?.ws_msg_per_sec === "number" ||
+        typeof b?.ws_msg_per_sec === "number"
+      ) {
+        pushBoard("WS (msg/s)", (x) => x.ws_msg_per_sec, 1);
+      }
+      if (
+        typeof a?.ws_kb_per_sec === "number" ||
+        typeof b?.ws_kb_per_sec === "number"
+      ) {
+        pushBoard("WS (KB/s)", (x) => x.ws_kb_per_sec, 1);
+      }
       const fmtRenderers = (x) =>
         x && typeof x.webgl_count === "number" && typeof x.dom_fallback_count === "number"
           ? `${x.webgl_count} / ${x.dom_fallback_count}`

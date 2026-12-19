@@ -45,14 +45,17 @@ import {
 
 const EXEC_TIMEOUT_MS = 10_000;
 const SWITCH_TRIALS = 20;
+const SWITCH_OUTLIER_THRESHOLD_MS = 500;
+const SWITCH_OUTLIER_FRAME_LIMIT = 30;
 const ECHO_IDLE_TRIALS = 30;
 const ECHO_FLOOD_TRIALS = 25;
 const ECHO_DEADLINE_MS = 5_000;
 const BOARD_SCALE_COUNTS = [1, 4, 9, 16] as const;
-const BOARD_SETTLE_MS = 1_000;
-const BOARD_CPU_SAMPLE_MS = 2_000;
+const BOARD_SETTLE_MS = 2_000;
+const BOARD_CPU_SAMPLE_MS = 4_000;
 const CAT_20MB_LINE_COUNT = 283_400; // ~20.97 MB of ANSI-styled 74B lines
 const TUI_FRAME_COUNT = 300; // 5s at 60 Hz
+const TERMINALS_WS_RE = /\/ws\/terminals(\?|$)/;
 
 const ONLY_SET = new Set(
   (process.env.BENCH_ONLY ?? "switch,echo,flood,board")
@@ -62,6 +65,28 @@ const ONLY_SET = new Set(
 );
 
 const BASE = harnessOrigin();
+
+type SwitchWorkloadName =
+  | "switch_same_session"
+  | "switch_cross_session"
+  | "switch_isolated";
+
+interface SwitchOutlierFrame {
+  rel_ms: number;
+  dir: "send" | "recv";
+  kind: string;
+  bytes?: number;
+  stream_id?: number;
+  summary: string;
+}
+
+interface SwitchOutlier {
+  workload: SwitchWorkloadName;
+  trial: number;
+  target_window_id: string;
+  duration_ms: number;
+  frames: SwitchOutlierFrame[];
+}
 
 interface SwitchMetrics extends Percentiles {
   mask_rate: number;
@@ -74,6 +99,8 @@ interface BoardScaleEntry {
   attach_procs: number;
   pty_fds: number;
   renderer_cpu_pct: number;
+  ws_msg_per_sec: number;
+  ws_kb_per_sec: number;
   webgl_count: number;
   dom_fallback_count: number;
 }
@@ -82,6 +109,7 @@ interface BrowserMetrics {
   switch_same_session_ms?: SwitchMetrics;
   switch_cross_session_ms?: SwitchMetrics;
   switch_isolated_ms?: Percentiles;
+  outliers?: SwitchOutlier[];
   echo_idle_ms?: Percentiles;
   echo_baseline_ms?: number;
   echo_tax_ms?: number;
@@ -397,7 +425,7 @@ async function attachBenchCdp(browser: Browser, page: Page) {
   });
   cdp.on("Network.webSocketFrameReceived", (e) => {
     const url = reqUrls.get(e.requestId) ?? "";
-    if (!/\/ws\/terminals(\?|$)/.test(url)) return;
+    if (!TERMINALS_WS_RE.test(url)) return;
     wsFrames += 1;
     const frame = e.response;
     wsBytes +=
@@ -513,12 +541,163 @@ async function startTlsProxy(
   };
 }
 
+interface RawWsFrame {
+  atMs: number;
+  dir: "send" | "recv";
+  kind: string;
+  bytes?: number;
+  streamId?: number;
+  detail?: string;
+}
+
+interface SwitchWsTracer {
+  snapshot: (trialStartNodeMs: number) => SwitchOutlierFrame[];
+  detach: () => Promise<void>;
+}
+
+function decodeWsFrame(
+  dir: "send" | "recv",
+  opcode: number,
+  payloadData: string,
+  atMs: number,
+): RawWsFrame {
+  if (opcode === 1) {
+    try {
+      const parsed: unknown = JSON.parse(payloadData);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        const kind = typeof rec.op === "string" ? rec.op : "json";
+        const streamId = typeof rec.id === "number" ? rec.id : undefined;
+        const parts: string[] = [];
+        const winId =
+          typeof rec.windowId === "string"
+            ? rec.windowId
+            : typeof rec.window === "string"
+              ? rec.window
+              : undefined;
+        if (winId) parts.push(winId);
+        if (rec.isolate === true) parts.push("iso");
+        if (typeof rec.code === "number") parts.push(String(rec.code));
+        return {
+          atMs,
+          dir,
+          kind,
+          streamId,
+          detail: parts.length > 0 ? parts.join(",") : undefined,
+        };
+      }
+    } catch {
+      // Fall through to raw text summary for non-JSON payloads.
+    }
+    return {
+      atMs,
+      dir,
+      kind: "text",
+      bytes: Buffer.byteLength(payloadData, "utf8"),
+    };
+  }
+  const buf = Buffer.from(payloadData, "base64");
+  if (buf.length >= 4) {
+    return {
+      atMs,
+      dir,
+      kind: "data",
+      streamId: buf.readUInt32BE(0),
+      bytes: buf.length - 4,
+    };
+  }
+  return { atMs, dir, kind: "data", bytes: buf.length };
+}
+
+function formatOutlierFrame(frame: RawWsFrame, trialStartNodeMs: number): SwitchOutlierFrame {
+  const relMs = roundTo(frame.atMs - trialStartNodeMs, 1);
+  const sign = relMs >= 0 ? "+" : "";
+  const streamTag = frame.streamId !== undefined ? `#${frame.streamId}` : "";
+  let body = frame.kind;
+  if (frame.kind === "data" && frame.bytes !== undefined) {
+    body = `data(${frame.bytes}B)`;
+  } else if (frame.detail) {
+    body = `${frame.kind}(${frame.detail})`;
+  } else if (frame.bytes !== undefined) {
+    body = `${frame.kind}(${frame.bytes}B)`;
+  }
+  return {
+    rel_ms: relMs,
+    dir: frame.dir,
+    kind: frame.kind,
+    ...(frame.bytes !== undefined ? { bytes: frame.bytes } : {}),
+    ...(frame.streamId !== undefined ? { stream_id: frame.streamId } : {}),
+    summary: `${sign}${relMs}ms ${frame.dir} ${body}${streamTag}`,
+  };
+}
+
+async function attachSwitchWsTracer(page: Page): Promise<SwitchWsTracer> {
+  const cdp: CDPSession = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+
+  const reqUrls = new Map<string, string>();
+  const ring: RawWsFrame[] = [];
+
+  const pushFrame = (frame: RawWsFrame) => {
+    ring.push(frame);
+    if (ring.length > SWITCH_OUTLIER_FRAME_LIMIT) {
+      ring.shift();
+    }
+  };
+
+  cdp.on("Network.webSocketCreated", (e) => {
+    reqUrls.set(e.requestId, e.url);
+  });
+  cdp.on("Network.webSocketFrameSent", (e) => {
+    const url = reqUrls.get(e.requestId) ?? "";
+    if (!TERMINALS_WS_RE.test(url)) return;
+    pushFrame(decodeWsFrame("send", e.response.opcode, e.response.payloadData, performance.now()));
+  });
+  cdp.on("Network.webSocketFrameReceived", (e) => {
+    const url = reqUrls.get(e.requestId) ?? "";
+    if (!TERMINALS_WS_RE.test(url)) return;
+    pushFrame(decodeWsFrame("recv", e.response.opcode, e.response.payloadData, performance.now()));
+  });
+
+  return {
+    snapshot: (trialStartNodeMs: number) =>
+      ring.map((frame) => formatOutlierFrame(frame, trialStartNodeMs)),
+    detach: async () => {
+      await cdp.detach().catch(() => {});
+    },
+  };
+}
+
+function recordSwitchOutlier(
+  outliers: SwitchOutlier[],
+  workload: SwitchWorkloadName,
+  trial: number,
+  targetWindowId: string,
+  durationMs: number,
+  frames: SwitchOutlierFrame[],
+): void {
+  if (durationMs <= SWITCH_OUTLIER_THRESHOLD_MS) return;
+  const entry: SwitchOutlier = {
+    workload,
+    trial,
+    target_window_id: targetWindowId,
+    duration_ms: roundTo(durationMs, 2),
+    frames,
+  };
+  outliers.push(entry);
+  const timeline = frames.map((f) => f.summary).join(", ");
+  console.log(
+    `[bench outlier] ${workload} trial=${trial} target=${targetWindowId} duration=${entry.duration_ms}ms: ${timeline || "(no /ws/terminals frames)"}`,
+  );
+}
+
 async function runSidebarSwitchTrial(
   page: Page,
+  wsTracer: SwitchWsTracer,
   targetRowWindowId: string,
   targetTermWindowId: string,
   targetMarker: string,
-): Promise<{ ms: number; masked: boolean }> {
+): Promise<{ ms: number; masked: boolean; frames: SwitchOutlierFrame[] }> {
   const row = page
     .locator("nav[aria-label='Groups']")
     .locator(`[data-window-id="${targetRowWindowId}"]`)
@@ -526,43 +705,89 @@ async function runSidebarSwitchTrial(
     .first();
   await expect(row).toBeVisible({ timeout: READY_TIMEOUT });
 
-  // Track any appearance of `.rk-window-switch-mask` during the switch.
-  await page.evaluate(() => {
-    const w = window as unknown as {
-      __rkMaskSeen?: boolean;
-      __rkMaskObs?: MutationObserver;
-    };
-    w.__rkMaskSeen = document.querySelector(".rk-window-switch-mask") !== null;
-    w.__rkMaskObs?.disconnect();
-    const obs = new MutationObserver(() => {
-      if (document.querySelector(".rk-window-switch-mask") !== null) {
-        w.__rkMaskSeen = true;
+  // Stamp t0 and dispatch the row click in-page, then poll the target terminal
+  // buffer on requestAnimationFrame in the same evaluation so Playwright
+  // actionability checks and Node<->browser IPC do not add a measurement floor.
+  const trialStartNodeMs = performance.now();
+  const { ms, masked } = await page.evaluate(
+    async ({ targetRowWindowId, targetTermWindowId, targetMarker, timeoutMs }) => {
+      const nav = document.querySelector("nav[aria-label='Groups']");
+      const rowEl = nav?.querySelector(
+        `[data-window-id="${CSS.escape(targetRowWindowId)}"]`,
+      );
+      const btn =
+        rowEl?.querySelector<HTMLButtonElement>(":scope > button") ??
+        rowEl?.querySelector<HTMLButtonElement>("button");
+      if (!btn) {
+        throw new Error(`sidebar row button not found for ${targetRowWindowId}`);
       }
-    });
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true });
-    w.__rkMaskObs = obs;
-  });
 
-  const t0 = performance.now();
-  await row.click();
-  await waitForMarkerInTerminal(page, targetTermWindowId, targetMarker, READY_TIMEOUT);
-  const ms = performance.now() - t0;
+      let maskSeen = document.querySelector(".rk-window-switch-mask") !== null;
+      const maskObs = new MutationObserver(() => {
+        if (document.querySelector(".rk-window-switch-mask") !== null) {
+          maskSeen = true;
+        }
+      });
+      maskObs.observe(document.body, { childList: true, subtree: true, attributes: true });
 
-  const masked = await page.evaluate(() => {
-    const w = window as unknown as {
-      __rkMaskSeen?: boolean;
-      __rkMaskObs?: MutationObserver;
-    };
-    w.__rkMaskObs?.disconnect();
-    return Boolean(w.__rkMaskSeen);
-  });
+      const t0 = performance.now();
+      btn.click();
 
-  // Ensure any switch mask has settled before the next trial.
+      const deadline = t0 + timeoutMs;
+      const elapsed = await new Promise<number>((resolve, reject) => {
+        const tick = () => {
+          const term = window.__rkTerminals?.[targetTermWindowId];
+          if (term) {
+            const buf = term.buffer.active;
+            for (let y = 0; y < buf.length; y++) {
+              if ((buf.getLine(y)?.translateToString(true) ?? "").includes(targetMarker)) {
+                resolve(performance.now() - t0);
+                return;
+              }
+            }
+          }
+          if (performance.now() > deadline) {
+            const keys = Object.keys(window.__rkTerminals ?? {});
+            const curBuf = term
+              ? Array.from({ length: Math.min(term.buffer.active.length, 6) }, (_, y) =>
+                  term.buffer.active.getLine(y)?.translateToString(true) ?? "",
+                ).join(" | ")
+              : "(no term)";
+            reject(
+              new Error(
+                `timeout waiting for marker ${targetMarker} in ${targetTermWindowId} (url=${location.pathname}, reg=[${keys.join(",")}], buf=${JSON.stringify(curBuf)})`,
+              ),
+            );
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }).finally(() => {
+        maskObs.disconnect();
+      });
+
+      return { ms: elapsed, masked: maskSeen };
+    },
+    { targetRowWindowId, targetTermWindowId, targetMarker, timeoutMs: READY_TIMEOUT },
+  );
+
+  // Snapshot the WS frame window immediately upon paint before post-trial
+  // settle waits so later frames do not leak into an outlier's timeline.
+  const frames = ms > SWITCH_OUTLIER_THRESHOLD_MS ? wsTracer.snapshot(trialStartNodeMs) : [];
+
+  // Ensure any switch mask has settled and SSE has confirmed the target window
+  // as active before starting the next trial (otherwise rapid alternating
+  // clicks race the previous switch's in-flight SSE snapshot and trigger URL
+  // writeback bounce).
   await expect(page.locator(".rk-window-switch-mask")).toHaveCount(0, {
     timeout: READY_TIMEOUT,
   });
+  await expect(row).toHaveAttribute("aria-current", "page", {
+    timeout: READY_TIMEOUT,
+  });
 
-  return { ms, masked };
+  return { ms, masked, frames };
 }
 
 test.describe("Terminal Benchmark Suite", () => {
@@ -634,73 +859,111 @@ test.describe("Terminal Benchmark Suite", () => {
       setWindowOption(hostA, "@rk_win_layout", `h(tty,${isoA}/tty)`);
       setWindowOption(hostB, "@rk_win_layout", `h(tty,${isoB}/tty)`);
 
-      // Warm up SPA + sidebar before timing.
-      const sidebar = await gotoServerReady(page, TMUX_SERVER, sameSess);
-      for (const grp of [sameSess, cs1Sess, cs2Sess, isoHostSess]) {
-        const expand = sidebar.getByRole("button", { name: `Expand ${grp}`, exact: true });
-        if (await expand.isVisible().catch(() => false)) {
-          await expand.click();
+      // Emulate reduced motion for switch trials so document.startViewTransition
+      // does not add the 180ms slide animation or pointer-dead window on top of
+      // data-plane switch latency.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const wsTracer = await attachSwitchWsTracer(page);
+      const outliers: SwitchOutlier[] = [];
+
+      try {
+        // Warm up SPA + sidebar before timing.
+        const sidebar = await gotoServerReady(page, TMUX_SERVER, sameSess);
+        for (const grp of [sameSess, cs1Sess, cs2Sess, isoHostSess]) {
+          const expand = sidebar.getByRole("button", { name: `Expand ${grp}`, exact: true });
+          if (await expand.isVisible().catch(() => false)) {
+            await expand.click();
+          }
         }
+
+        // 1) Same-session switch (20 trials)
+        await page.goto(`${BASE}/${TMUX_SERVER}/${encodeURIComponent(swA)}`);
+        await waitForMarkerInTerminal(page, swA, "BENCH_SW_A", READY_TIMEOUT);
+        await expect(
+          page
+            .locator("nav[aria-label='Groups']")
+            .locator(`[data-window-id="${swA}"]`)
+            .getByRole("button")
+            .first(),
+        ).toHaveAttribute("aria-current", "page", { timeout: READY_TIMEOUT });
+        await runSidebarSwitchTrial(page, wsTracer, swB, swB, "BENCH_SW_B");
+        await runSidebarSwitchTrial(page, wsTracer, swA, swA, "BENCH_SW_A");
+
+        const sameSamples: number[] = [];
+        let sameMasks = 0;
+        for (let i = 0; i < SWITCH_TRIALS; i++) {
+          const toB = i % 2 === 0;
+          const targetId = toB ? swB : swA;
+          const targetMarker = toB ? "BENCH_SW_B" : "BENCH_SW_A";
+          const { ms, masked, frames } = await runSidebarSwitchTrial(
+            page,
+            wsTracer,
+            targetId,
+            targetId,
+            targetMarker,
+          );
+          sameSamples.push(ms);
+          if (masked) sameMasks += 1;
+          recordSwitchOutlier(outliers, "switch_same_session", i + 1, targetId, ms, frames);
+        }
+        collectedMetrics.switch_same_session_ms = {
+          ...percentiles(sameSamples),
+          mask_rate: roundTo(sameMasks / SWITCH_TRIALS, 3),
+        };
+
+        // 2) Cross-session switch (20 trials)
+        await runSidebarSwitchTrial(page, wsTracer, cs1, cs1, "BENCH_CS_1");
+        await runSidebarSwitchTrial(page, wsTracer, cs2, cs2, "BENCH_CS_2");
+        await runSidebarSwitchTrial(page, wsTracer, cs1, cs1, "BENCH_CS_1");
+
+        const crossSamples: number[] = [];
+        let crossMasks = 0;
+        for (let i = 0; i < SWITCH_TRIALS; i++) {
+          const to2 = i % 2 === 0;
+          const targetId = to2 ? cs2 : cs1;
+          const targetMarker = to2 ? "BENCH_CS_2" : "BENCH_CS_1";
+          const { ms, masked, frames } = await runSidebarSwitchTrial(
+            page,
+            wsTracer,
+            targetId,
+            targetId,
+            targetMarker,
+          );
+          crossSamples.push(ms);
+          if (masked) crossMasks += 1;
+          recordSwitchOutlier(outliers, "switch_cross_session", i + 1, targetId, ms, frames);
+        }
+        collectedMetrics.switch_cross_session_ms = {
+          ...percentiles(crossSamples),
+          mask_rate: roundTo(crossMasks / SWITCH_TRIALS, 3),
+        };
+
+        // 3) Isolated / borrowed foreign tile switch (20 trials)
+        await runSidebarSwitchTrial(page, wsTracer, hostA, isoA, "BENCH_ISO_A");
+        await runSidebarSwitchTrial(page, wsTracer, hostB, isoB, "BENCH_ISO_B");
+        await runSidebarSwitchTrial(page, wsTracer, hostA, isoA, "BENCH_ISO_A");
+
+        const isoSamples: number[] = [];
+        for (let i = 0; i < SWITCH_TRIALS; i++) {
+          const toB = i % 2 === 0;
+          const targetTermId = toB ? isoB : isoA;
+          const { ms, frames } = await runSidebarSwitchTrial(
+            page,
+            wsTracer,
+            toB ? hostB : hostA,
+            targetTermId,
+            toB ? "BENCH_ISO_B" : "BENCH_ISO_A",
+          );
+          isoSamples.push(ms);
+          recordSwitchOutlier(outliers, "switch_isolated", i + 1, targetTermId, ms, frames);
+        }
+        collectedMetrics.switch_isolated_ms = percentiles(isoSamples);
+        if (outliers.length > 0) {
+          collectedMetrics.outliers = outliers;
+        }
+      } finally {
+        await wsTracer.detach();
       }
-
-      // 1) Same-session switch (20 trials)
-      await page.goto(`${BASE}/${TMUX_SERVER}/${encodeURIComponent(swA)}`);
-      await waitForMarkerInTerminal(page, swA, "BENCH_SW_A", READY_TIMEOUT);
-      await runSidebarSwitchTrial(page, swB, swB, "BENCH_SW_B");
-      await runSidebarSwitchTrial(page, swA, swA, "BENCH_SW_A");
-
-      const sameSamples: number[] = [];
-      let sameMasks = 0;
-      for (let i = 0; i < SWITCH_TRIALS; i++) {
-        const toB = i % 2 === 0;
-        const targetId = toB ? swB : swA;
-        const targetMarker = toB ? "BENCH_SW_B" : "BENCH_SW_A";
-        const { ms, masked } = await runSidebarSwitchTrial(page, targetId, targetId, targetMarker);
-        sameSamples.push(ms);
-        if (masked) sameMasks += 1;
-      }
-      collectedMetrics.switch_same_session_ms = {
-        ...percentiles(sameSamples),
-        mask_rate: roundTo(sameMasks / SWITCH_TRIALS, 3),
-      };
-
-      // 2) Cross-session switch (20 trials)
-      await runSidebarSwitchTrial(page, cs1, cs1, "BENCH_CS_1");
-      await runSidebarSwitchTrial(page, cs2, cs2, "BENCH_CS_2");
-      await runSidebarSwitchTrial(page, cs1, cs1, "BENCH_CS_1");
-
-      const crossSamples: number[] = [];
-      let crossMasks = 0;
-      for (let i = 0; i < SWITCH_TRIALS; i++) {
-        const to2 = i % 2 === 0;
-        const targetId = to2 ? cs2 : cs1;
-        const targetMarker = to2 ? "BENCH_CS_2" : "BENCH_CS_1";
-        const { ms, masked } = await runSidebarSwitchTrial(page, targetId, targetId, targetMarker);
-        crossSamples.push(ms);
-        if (masked) crossMasks += 1;
-      }
-      collectedMetrics.switch_cross_session_ms = {
-        ...percentiles(crossSamples),
-        mask_rate: roundTo(crossMasks / SWITCH_TRIALS, 3),
-      };
-
-      // 3) Isolated / borrowed foreign tile switch (20 trials)
-      await runSidebarSwitchTrial(page, hostA, isoA, "BENCH_ISO_A");
-      await runSidebarSwitchTrial(page, hostB, isoB, "BENCH_ISO_B");
-      await runSidebarSwitchTrial(page, hostA, isoA, "BENCH_ISO_A");
-
-      const isoSamples: number[] = [];
-      for (let i = 0; i < SWITCH_TRIALS; i++) {
-        const toB = i % 2 === 0;
-        const { ms } = await runSidebarSwitchTrial(
-          page,
-          toB ? hostB : hostA,
-          toB ? isoB : isoA,
-          toB ? "BENCH_ISO_B" : "BENCH_ISO_A",
-        );
-        isoSamples.push(ms);
-      }
-      collectedMetrics.switch_isolated_ms = percentiles(isoSamples);
     });
   }
 
@@ -1125,6 +1388,11 @@ test.describe("Terminal Benchmark Suite", () => {
             pty_fds: countOpenPtyFds(backendPid),
             renderer_cpu_pct: roundTo(
               ((cpuEnd.rendererCpuSec - cpuStart.rendererCpuSec) / cpuWallSec) * 100,
+              1,
+            ),
+            ws_msg_per_sec: roundTo((cpuEnd.wsFrames - cpuStart.wsFrames) / cpuWallSec, 1),
+            ws_kb_per_sec: roundTo(
+              (cpuEnd.wsBytes - cpuStart.wsBytes) / 1024 / cpuWallSec,
               1,
             ),
             webgl_count: rendererCounts.webgl,
