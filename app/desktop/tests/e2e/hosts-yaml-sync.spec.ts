@@ -117,7 +117,13 @@ test("external hosts.yaml rename, add, and removal reconcile on window focus pre
       hostsYamlSeeded: true,
       hosts: [
         { id: "e2e-a", name: "e2e A", url: a, nameOverride: true },
-        { id: "peer-uuid-1", name: "peer-a", url: PEER_HOST_A, accentColor: "#8b7ff0" },
+        {
+          id: "peer-uuid-1",
+          name: "peer-a",
+          url: PEER_HOST_A,
+          accentColor: "#8b7ff0",
+          nameOverride: true,
+        },
       ],
     }),
   );
