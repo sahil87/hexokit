@@ -110,6 +110,128 @@ test("buildSchemaV1 assembles Contract B JSON with optional degraded WAN note", 
   assert.equal(doc.metrics.switch_same_session_ms.p50, 12.3);
   assert.equal(doc.metrics.go_bench.length, 1);
   assert.equal(doc.metrics.echo_idle_ms, undefined);
+  assert.equal(doc.metrics.outliers, undefined);
+});
+
+test("buildSchemaV1 preserves non-empty outliers and omits empty outliers arrays", () => {
+  const withOutliers = buildSchemaV1({
+    browser: {
+      switch_isolated_ms: { p50: 45, p95: 800, p99: 1200 },
+      outliers: [
+        {
+          workload: "switch_isolated",
+          trial: 4,
+          target_window_id: "@8",
+          duration_ms: 1200.5,
+          frames: [
+            {
+              rel_ms: 0.4,
+              dir: "send",
+              kind: "open",
+              stream_id: 2,
+              summary: "+0.4ms send open(@8,iso)#2",
+            },
+            {
+              rel_ms: 1180.2,
+              dir: "recv",
+              kind: "data",
+              bytes: 1420,
+              stream_id: 2,
+              summary: "+1180.2ms recv data(1420B)#2",
+            },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(withOutliers.metrics.outliers.length, 1);
+  assert.equal(withOutliers.metrics.outliers[0].trial, 4);
+  assert.equal(withOutliers.metrics.outliers[0].frames.length, 2);
+
+  const emptyOutliers = buildSchemaV1({
+    browser: {
+      switch_same_session_ms: { p50: 14, p95: 20, p99: 24, mask_rate: 0 },
+      outliers: [],
+    },
+  });
+  assert.equal(emptyOutliers.metrics.outliers, undefined);
+});
+
+test("renderMarkdownReport renders board WS msg/s and KB/s rows and falls back to em-dash for older snapshots", () => {
+  const legacyBefore = buildSchemaV1({
+    browser: {
+      board_scale: [
+        {
+          panes: 4,
+          paint_all_ms: 800,
+          daemon_rss_mb: 48.0,
+          attach_procs: 4,
+          pty_fds: 4,
+          renderer_cpu_pct: 8.0,
+          webgl_count: 0,
+          dom_fallback_count: 4,
+        },
+      ],
+    },
+  });
+  const afterWithWs = buildSchemaV1({
+    browser: {
+      board_scale: [
+        {
+          panes: 4,
+          paint_all_ms: 720,
+          daemon_rss_mb: 42.0,
+          attach_procs: 0,
+          pty_fds: 0,
+          renderer_cpu_pct: 6.5,
+          ws_msg_per_sec: 12.5,
+          ws_kb_per_sec: 4.2,
+          webgl_count: 0,
+          dom_fallback_count: 4,
+        },
+      ],
+    },
+  });
+  const beforeWithWs = buildSchemaV1({
+    browser: {
+      board_scale: [
+        {
+          panes: 4,
+          paint_all_ms: 800,
+          daemon_rss_mb: 48.0,
+          attach_procs: 4,
+          pty_fds: 4,
+          renderer_cpu_pct: 8.0,
+          ws_msg_per_sec: 25.0,
+          ws_kb_per_sec: 8.4,
+          webgl_count: 0,
+          dom_fallback_count: 4,
+        },
+      ],
+    },
+  });
+
+  const singleMd = renderMarkdownReport(afterWithWs);
+  assert.match(singleMd, /\| Board 4p WS \(msg\/s\) \| 12\.5 \|/);
+  assert.match(singleMd, /\| Board 4p WS \(KB\/s\) \| 4\.2 \|/);
+
+  const compatDiffMd = renderMarkdownReport(afterWithWs, legacyBefore);
+  assert.match(compatDiffMd, /\| Board 4p WS \(msg\/s\) \| — \| 12\.5 \| — \|/);
+  assert.match(compatDiffMd, /\| Board 4p WS \(KB\/s\) \| — \| 4\.2 \| — \|/);
+
+  const fullDiffMd = renderMarkdownReport(afterWithWs, beforeWithWs);
+  assert.match(
+    fullDiffMd,
+    /\| Board 4p WS \(msg\/s\) \| 25\.0 \| 12\.5 \| -12\.5 \(-50\.0%\) \|/,
+  );
+  assert.match(
+    fullDiffMd,
+    /\| Board 4p WS \(KB\/s\) \| 8\.4 \| 4\.2 \| -4\.2 \(-50\.0%\) \|/,
+  );
+
+  // Older snapshots on both sides omit the new WS rows rather than printing empty placeholders.
+  const oldSingleMd = renderMarkdownReport(legacyBefore);
+  assert.doesNotMatch(oldSingleMd, /Board 4p WS/);
 });
 
 test("renderMarkdownReport supports single-run baseline, --compare Before/After/Delta, and partial --only snapshots", () => {

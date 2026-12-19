@@ -143,13 +143,16 @@ declare global {
   }
 }
 
+const EXPOSE_TEST_TERMINALS =
+  import.meta.env.DEV || import.meta.env.VITE_RK_TEST_TERMINALS === "1";
+
 function registerTestTerminal(windowId: string, terminal: import("@xterm/xterm").Terminal) {
-  if (!import.meta.env.DEV || typeof window === "undefined") return;
+  if (!EXPOSE_TEST_TERMINALS || typeof window === "undefined") return;
   (window.__rkTerminals ??= {})[windowId] = terminal;
 }
 
 function unregisterTestTerminal(windowId: string) {
-  if (!import.meta.env.DEV || typeof window === "undefined" || !window.__rkTerminals) return;
+  if (!EXPOSE_TEST_TERMINALS || typeof window === "undefined" || !window.__rkTerminals) return;
   delete window.__rkTerminals[windowId];
 }
 

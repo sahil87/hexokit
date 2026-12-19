@@ -3477,7 +3477,16 @@ function AppShell() {
       if (rendered?.server === target.server && rendered.windowId === target.windowId) {
         feedback?.setRenderedEligibility(rendered);
       }
-      commitOverlay(startOverlay(target.server, target.windowId, seq, activeWindowRef.current?.windowId));
+      commitOverlay(
+        startOverlay(
+          target.server,
+          target.windowId,
+          seq,
+          activeWindowRef.current?.windowId,
+          snapshotTokenRef.current,
+          opts.previousWindowId,
+        ),
+      );
       deadlineTimerRef.current = setTimeout(() => {
         deadlineTimerRef.current = null;
         const cur = overlayRef.current;

@@ -451,9 +451,19 @@ spawn_group() {
 }
 
 if [ -n "${RK_E2E_APP_ROOT:-}" ]; then
-  # RK_E2E_APP_ROOT (the demo lane's --before pass) serves another checkout's
-  # code: `just dev` must resolve THAT tree's justfile and entrypoint.
-  spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
+  if [ "${RK_E2E_LANE:-web}" = "bench" ] && grep -q "VITE_RK_TEST_TERMINALS" "$RK_E2E_APP_ROOT/app/frontend/src/components/terminal-client.tsx" 2>/dev/null; then
+    cp "$RK_E2E_APP_ROOT/configs/tmux/default.conf" "$RK_E2E_APP_ROOT/app/backend/build/tmux.conf"
+    echo "e2e harness: building comparison backend and production frontend (bench lane)..."
+    (cd "$RK_E2E_APP_ROOT/app/backend" && go build -o "$E2E_STATE_HOME/rk" ./cmd/xk)
+    (cd "$RK_E2E_APP_ROOT/app/frontend" && VITE_RK_TEST_TERMINALS=1 pnpm exec vite build --outDir "$E2E_STATE_HOME/dist")
+    _p="${RIG_PORT[0]}"; _f="${RIG_FAMILY[0]}"; _s="${RIG_STATE[0]}"
+    spawn_group "cd \"$RK_E2E_APP_ROOT/app/backend\" && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[0]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
+    spawn_group "cd \"$RK_E2E_APP_ROOT/app/frontend\" && RK_PORT=$_p RK_HOST=127.0.0.1 exec pnpm exec vite preview --outDir \"$E2E_STATE_HOME/dist\" --port $_p --strictPort"
+  else
+    # RK_E2E_APP_ROOT (the demo lane's --before pass) serves another checkout's
+    # code: `just dev` must resolve THAT tree's justfile and entrypoint.
+    spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
+  fi
 else
   # Build the backend binary once into the run's state home and run it directly
   # (no air / live-reload needed — the suite never edits Go sources mid-run,
@@ -461,15 +471,26 @@ else
   # In multi-rig mode every rig gets its own Vite dep-optimizer cache dir so
   # concurrent Vite instances never race on node_modules/.vite; single-rig runs
   # keep Vite's default node_modules/.vite cache so repeated local runs stay warm.
+  # For the bench lane, build and preview a production frontend bundle (with
+  # VITE_RK_TEST_TERMINALS=1) so React 19 dev-mode jsxDEV/StrictMode overhead
+  # (~250ms per route navigation) does not mask real data-plane switch latency.
   cp "$REPO_ROOT/configs/tmux/default.conf" "$REPO_ROOT/app/backend/build/tmux.conf"
   echo "e2e harness: building the backend once..."
   (cd "$REPO_ROOT/app/backend" && go build -o "$E2E_STATE_HOME/rk" ./cmd/xk)
+  if [ "${RK_E2E_LANE:-web}" = "bench" ]; then
+    echo "e2e harness: building production frontend for bench lane..."
+    (cd "$REPO_ROOT/app/frontend" && VITE_RK_TEST_TERMINALS=1 pnpm exec vite build --outDir "$E2E_STATE_HOME/dist")
+  fi
   for (( i=0; i<E2E_WORKERS; i++ )); do
     _p="${RIG_PORT[$i]}"; _f="${RIG_FAMILY[$i]}"; _s="${RIG_STATE[$i]}"
     spawn_group "cd $REPO_ROOT/app/backend && echo \$\$ > $_s/backend.pid && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} RK_TERMINAL_MUX=${RK_TERMINAL_MUX:-legacy} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
-    _vite_cache=""
-    [ "$E2E_WORKERS" -gt 1 ] && _vite_cache="VITE_CACHE_DIR=$_s/vite"
-    spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 $_vite_cache exec pnpm dev --port $_p"
+    if [ "${RK_E2E_LANE:-web}" = "bench" ]; then
+      spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 exec pnpm exec vite preview --outDir \"$E2E_STATE_HOME/dist\" --port $_p --strictPort"
+    else
+      _vite_cache=""
+      [ "$E2E_WORKERS" -gt 1 ] && _vite_cache="VITE_CACHE_DIR=$_s/vite"
+      spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 $_vite_cache exec pnpm dev --port $_p"
+    fi
   done
 fi
 
