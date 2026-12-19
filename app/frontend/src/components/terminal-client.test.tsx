@@ -18,7 +18,7 @@ import {
 } from "./terminal-client";
 import { ToastProvider } from "@/components/toast";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
-import type { OpenStreamOpts, RelayStream, SwitchStreamOpts } from "@/lib/relay-mux";
+import type { OpenStreamOpts, RelayStream } from "@/lib/relay-mux";
 import { notifyFirstWrite } from "@/lib/window-transition";
 import {
   TERMINAL_LINK_EVENT,
@@ -55,14 +55,12 @@ vi.mock("@/lib/window-transition", async (importOriginal) => {
 class MockStream implements RelayStream {
   static instances: MockStream[] = [];
   opts: OpenStreamOpts;
-  mux = false;
   dataCb: ((d: Uint8Array) => void) | null = null;
   openedCb: (() => void) | null = null;
   closedCb: ((code: number, reason: string) => void) | null = null;
   send = vi.fn();
   resize = vi.fn();
   setWindowIdSpy = vi.fn();
-  switchWindowSpy = vi.fn();
   closeSpy = vi.fn();
   closed = false;
 
@@ -73,16 +71,6 @@ class MockStream implements RelayStream {
   setWindowId = (windowId: string) => {
     this.opts = { ...this.opts, windowId };
     this.setWindowIdSpy(windowId);
-  };
-  switchWindow = (opts: SwitchStreamOpts) => {
-    this.opts = {
-      ...this.opts,
-      windowId: opts.windowId,
-      cols: opts.cols,
-      rows: opts.rows,
-      ...(opts.isolate !== undefined ? { isolate: opts.isolate } : {}),
-    };
-    this.switchWindowSpy(opts);
   };
   close = () => {
     this.closed = true;
@@ -99,9 +87,8 @@ class MockStream implements RelayStream {
   };
 
   // --- test drivers ---
-  /** Fire the stream-opened callback (initial open, re-open, or switch reply). */
-  emitOpened(mux = false) {
-    this.mux = mux;
+  /** Fire the stream-opened callback (initial open or a transparent re-open). */
+  emitOpened() {
     this.openedCb?.();
   }
   /** Fire an inbound data frame. Strings are UTF-8 encoded to bytes. */
@@ -1123,149 +1110,6 @@ describe("TerminalClient connection identity — (server, owning session), not w
     expect(term.reset.mock.invocationCallOrder[1]).toBeLessThan(
       writeOrderOf(term, "new"),
     );
-    expect(st1.switchWindowSpy).not.toHaveBeenCalled();
-  });
-
-  it("switches in place via stream.switchWindow() on same-server cross-session change when mux is true", async () => {
-    const { view, renderAt } = createHarness({
-      sessionName: "sess-a",
-      windowId: "@0",
-      clearOnRide: true,
-    });
-    await flushInit();
-    const st1 = lastStream();
-    const term = terminalSpies();
-
-    act(() => {
-      st1.emitOpened(true);
-      st1.emitData("old-content");
-    });
-    expect(term.reset).toHaveBeenCalledTimes(1);
-    const instanceCount = MockStream.instances.length;
-
-    // Cross-session switch on the same server with stream.mux === true:
-    // uses switchWindow() in place with zero close/open churn.
-    view.rerender(renderAt({ sessionName: "sess-b", windowId: "@3", clearOnRide: true }));
-    await act(async () => {});
-
-    expect(st1.closeSpy).not.toHaveBeenCalled();
-    expect(MockStream.instances.length).toBe(instanceCount);
-    expect(st1.switchWindowSpy).toHaveBeenCalledTimes(1);
-    expect(st1.switchWindowSpy).toHaveBeenCalledWith({
-      windowId: "@3",
-      cols: 80,
-      rows: 24,
-      isolate: false,
-    });
-
-    // A pre-opened tail chunk from @0 must NOT trigger a premature clear()
-    // (pendingClearRef was cleared immediately when issuing switchWindow), and
-    // a large chunk buffered in rAF must be discarded once the switch's opened
-    // frame arrives.
-    const staleBuffered = "x".repeat(200);
-    act(() => {
-      st1.emitData("tail");
-      st1.emitData(staleBuffered);
-    });
-    expect(term.clear).not.toHaveBeenCalled();
-
-    // Switch reply: opened arrives ahead of @3's first data frame, discarding
-    // staleBuffered and arming pendingReset (no reset until first data arrives).
-    const writesBeforeOpened = term.write.mock.calls.length;
-    act(() => {
-      st1.emitOpened(true);
-    });
-    expect(term.reset).toHaveBeenCalledTimes(1);
-    // Draining any stale rAF must not write staleBuffered or consume reset.
-    act(() => {
-      runRafCallbacks();
-    });
-    expect(term.reset).toHaveBeenCalledTimes(1);
-    expect(term.write.mock.calls.length).toBe(writesBeforeOpened);
-
-    // First chunk of @3 (coalesced path): reset runs immediately before write.
-    const incoming = "y".repeat(200);
-    act(() => {
-      st1.emitData(incoming);
-    });
-    expect(term.reset).toHaveBeenCalledTimes(1); // deferred to rAF flush
-    act(() => {
-      runRafCallbacks();
-    });
-    expect(term.reset).toHaveBeenCalledTimes(2);
-    expect(term.reset.mock.invocationCallOrder[1]).toBeLessThan(
-      writeOrderOf(term, incoming),
-    );
-    expect(term.clear).not.toHaveBeenCalled();
-
-    // Second in-place cross-session switch (immediate small-chunk path).
-    view.rerender(renderAt({ sessionName: "sess-c", windowId: "@7", clearOnRide: true }));
-    await act(async () => {});
-    expect(st1.switchWindowSpy).toHaveBeenCalledTimes(2);
-    expect(st1.closeSpy).not.toHaveBeenCalled();
-
-    act(() => {
-      st1.emitOpened(true);
-      st1.emitData("ok");
-    });
-    expect(term.reset).toHaveBeenCalledTimes(3);
-    expect(term.reset.mock.invocationCallOrder[2]).toBeLessThan(
-      writeOrderOf(term, "ok"),
-    );
-  });
-
-  it("still rides same-session switches via setWindowId (never switchWindow) when mux is true", async () => {
-    const { view, renderAt } = createHarness({
-      sessionName: "sess-a",
-      windowId: "@0",
-      clearOnRide: true,
-    });
-    await flushInit();
-    const st1 = lastStream();
-    const term = terminalSpies();
-
-    act(() => {
-      st1.emitOpened(true);
-      st1.emitData("first");
-    });
-    expect(term.reset).toHaveBeenCalledTimes(1);
-
-    view.rerender(renderAt({ sessionName: "sess-a", windowId: "@2", clearOnRide: true }));
-    await act(async () => {});
-
-    expect(st1.switchWindowSpy).not.toHaveBeenCalled();
-    expect(st1.setWindowIdSpy).toHaveBeenCalledWith("@2");
-    expect(st1.closeSpy).not.toHaveBeenCalled();
-
-    act(() => {
-      runRafCallbacks();
-      st1.emitData("second");
-    });
-    expect(term.clear).toHaveBeenCalledTimes(1);
-    expect(term.reset).toHaveBeenCalledTimes(1);
-  });
-
-  it("still tears down and reopens on cross-server switch even when mux is true", async () => {
-    const { view, renderAt } = createHarness({
-      sessionName: "sess-a",
-      windowId: "@0",
-      server: "alpha",
-    });
-    await flushInit();
-    const st1 = lastStream();
-    act(() => {
-      st1.emitOpened(true);
-    });
-    const instanceCount = MockStream.instances.length;
-
-    view.rerender(renderAt({ sessionName: "sess-b", windowId: "@1", server: "beta" }));
-    await act(async () => {});
-    await act(async () => {});
-
-    expect(st1.switchWindowSpy).not.toHaveBeenCalled();
-    expect(st1.closeSpy).toHaveBeenCalled();
-    expect(MockStream.instances.length).toBe(instanceCount + 1);
-    expect(lastStream().opts.server).toBe("beta");
   });
 
   it('reopens when windowId changes while sessionName is still "" — unresolved identity falls back to windowId', async () => {

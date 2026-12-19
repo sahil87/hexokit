@@ -1,5 +1,5 @@
 ---
-description: "The internal/tmux package — exec.CommandContext Run/RunOutput runner core (caller-owned timeouts, explicit -L socket targeting, TMUX/TMUX_PANE scrub), daemon-opt-in persistent per-server tmux -C command pipe (cmdpipe.go) with subprocess fallback, shllai/tmux feature probe and KillServer hook, startup UTF-8 locale repair and delimiter guard, server-wide ListAllWindowsAndPanes, user-option helpers, and managed tmux.conf."
+description: "The internal/tmux package — exec.CommandContext Run/RunOutput runner core (caller-owned timeouts, explicit -L socket targeting, TMUX/TMUX_PANE scrub), daemon-opt-in persistent per-server tmux -C command pipe (cmdpipe.go) with subprocess fallback, startup UTF-8 locale repair and delimiter guard (tmuxExecList/ErrNoFieldDelimiter), server-wide ListAllWindowsAndPanes and per-session read/write paths, user-option helpers, and managed tmux.conf."
 type: memory
 ---
 # run-kit Architecture — tmux Runner
@@ -112,13 +112,11 @@ Consumers: in-package `CreateSession` (`RunOpts{Env: CleanEnvForServer(), Dir: S
 
 ### Custom `shllai/tmux` Capability Probe (`features.go`)
 
-`internal/tmux/features.go` feature-detects optional custom capabilities advertised by `shllai/tmux` via `#{hexokit_features}` (`"option-notify,no-target,no-pty,stream-mux"`), degrading cleanly to zero `Features{}` on stock `tmux` (5sew, 261218-x3ms):
+`internal/tmux/features.go` feature-detects optional custom capabilities advertised by `shllai/tmux` (`3.8a-hk1`) via `#{hexokit_features}` (`"option-notify,no-target,no-pty"`), degrading cleanly to zero `Features{}` on stock `tmux` (5sew):
 
-- **`Features{OptionNotify, NoTarget, NoPTY, StreamMux bool}`** and pure **`ParseFeatures(raw string) Features`** (comma-separated token parser; empty output and unknown tokens yield `false`).
+- **`Features{OptionNotify, NoTarget, NoPTY bool}`** and pure **`ParseFeatures(raw string) Features`** (comma-separated token parser; empty output and unknown tokens yield `false`).
 - **`ProbeFeatures(ctx context.Context) Features`**: resolves the real tmux binary via `ResolveBinary(nil)` (`filepath.EvalSymlinks` + `os.Stat` → `{path, size, mtimeNano}`), caches results in memory per binary identity so on-disk binary upgrades invalidate automatically, and runs the probe on an isolated temporary socket (`-S <tmpdir>/s -f /dev/null start-server ; display-message -p #{hexokit_features} ; kill-server`, bounded by `featureProbeTimeout = 3s`, `os.RemoveAll` on defer) so live or default tmux servers are never touched. Cancellation/timeout errors return zero `Features` without poisoning the cache.
-- **`ServerFeatures(ctx context.Context, server string) Features`**: queries an already-running server via `display-message -p "#{hexokit_features}"` (`serverArgs(server)`, bounded 3 s, side-effect-free — never starts a dead server). Separating server features from binary features prevents sending custom `-f` flags or `stream-mux` opens to pre-upgrade servers when the on-disk binary is newer.
-
-`KillServer(server)` runs `EvictCommandPipe(server)` and invokes any callbacks registered via `RegisterKillServerHook(fn func(server string))` (such as `tmuxmux.Evict`) prior to executing `tmux -L <server> kill-server`, allowing external pools that import `internal/tmux` to evict persistent server connections cleanly without introducing an import cycle. `ListClients(ctx, server)` uses the 12-field `clientFormat` (`#{client_name}` appended at index 11 into `ClientInfo.Name`, retaining the 7-field compatibility floor in `parseClients`). (261218-x3ms)
+- **`ServerFeatures(ctx context.Context, server string) Features`**: queries an already-running server via `display-message -p "#{hexokit_features}"` (`serverArgs(server)`, bounded 3 s, side-effect-free — never starts a dead server). Separating server features from binary features prevents sending custom `-f` flags to pre-upgrade stock servers when the on-disk binary is newer.
 
 ### Persistent Command Pipe (`cmdpipe.go`)
 

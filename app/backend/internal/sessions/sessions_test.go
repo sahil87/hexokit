@@ -630,23 +630,7 @@ func TestWindowPRKey(t *testing.T) {
 // device/peer and the LastInbound closure's value; a miss, a nil resolver,
 // and PID 0 all stay "tty" with tmux's own times.
 func TestFoldViewers(t *testing.T) {
-	rkResolver := func(pid int, clientName string) (AttachMeta, bool) {
-		switch clientName {
-		case "mux-500-1":
-			return AttachMeta{
-				Peer:        "100.64.0.12",
-				Device:      "phone",
-				ConnectedAt: time.Unix(1757500000, 0),
-				LastInbound: func() int64 { return 1757500410 },
-			}, true
-		case "mux-500-2":
-			return AttachMeta{
-				Peer:        "100.64.0.20",
-				Device:      "desktop",
-				ConnectedAt: time.Unix(1757500005, 0),
-				LastInbound: func() int64 { return 1757500420 },
-			}, true
-		}
+	rkResolver := func(pid int) (AttachMeta, bool) {
 		if pid == 4242 {
 			return AttachMeta{
 				Peer:        "100.64.0.12",
@@ -734,26 +718,12 @@ func TestFoldViewers(t *testing.T) {
 			},
 		},
 		{
-			name: "virtual clients sharing one mux_pid resolve independently by client_name",
-			clients: []tmux.ClientInfo{
-				{TTY: "mux-500-1", Name: "mux-500-1", Width: 116, Height: 37, SessionName: "work", PID: 500, Created: time.Unix(1757500000, 0), Activity: time.Unix(1757500300, 0)},
-				{TTY: "mux-500-2", Name: "mux-500-2", Width: 144, Height: 91, SessionName: "work", PID: 500, Created: time.Unix(1757500005, 0), Activity: time.Unix(1757500305, 0)},
-			},
-			resolve: rkResolver,
-			want: map[string][]Viewer{
-				"work": {
-					{Width: 116, Height: 37, Kind: "rk", PID: 500, Device: "phone", Peer: "100.64.0.12", CreatedAt: 1757500000, LastActiveAt: 1757500410},
-					{Width: 144, Height: 91, Kind: "rk", PID: 500, Device: "desktop", Peer: "100.64.0.20", CreatedAt: 1757500005, LastActiveAt: 1757500420},
-				},
-			},
-		},
-		{
 			name: "PID 0 stays tty even when the resolver would match 0",
 			clients: []tmux.ClientInfo{
 				{Width: 116, Height: 37, SessionName: "runKit"},
 			},
-			resolve: func(pid int, clientName string) (AttachMeta, bool) {
-				return AttachMeta{Device: "phone"}, pid == 0 && clientName == ""
+			resolve: func(pid int) (AttachMeta, bool) {
+				return AttachMeta{Device: "phone"}, pid == 0
 			},
 			want: map[string][]Viewer{
 				"runKit": {{Width: 116, Height: 37, Kind: "tty"}},
@@ -764,7 +734,7 @@ func TestFoldViewers(t *testing.T) {
 			clients: []tmux.ClientInfo{
 				{Width: 116, Height: 37, SessionName: "runKit", PID: 4242, Activity: time.Unix(1757500300, 0)},
 			},
-			resolve: func(pid int, clientName string) (AttachMeta, bool) {
+			resolve: func(pid int) (AttachMeta, bool) {
 				return AttachMeta{Device: "desktop"}, true
 			},
 			want: map[string][]Viewer{
@@ -776,7 +746,7 @@ func TestFoldViewers(t *testing.T) {
 			clients: []tmux.ClientInfo{
 				{Width: 116, Height: 37, SessionName: "runKit", PID: 4242, Activity: time.Unix(1757500300, 0)},
 			},
-			resolve: func(pid int, clientName string) (AttachMeta, bool) {
+			resolve: func(pid int) (AttachMeta, bool) {
 				return AttachMeta{Device: "desktop", LastInbound: func() int64 { return 0 }}, true
 			},
 			want: map[string][]Viewer{

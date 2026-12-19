@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1857,9 +1856,6 @@ type ClientInfo struct {
 	Activity time.Time
 	// TermName is #{client_termname}.
 	TermName string
-	// Name is #{client_name} — the client identifier (unique per virtual
-	// stream-mux client, e.g. "mux-1234-7").
-	Name string
 }
 
 // SessionKey returns the UI session key this client's attach counts against:
@@ -1892,13 +1888,12 @@ func isNumericGroupID(s string) bool {
 
 // clientFormat is the list-clients format string: client_tty, client_width,
 // client_height, session_name, session_group, session_group_list,
-// client_flags, client_pid, client_created, client_activity, client_termname,
-// client_name (12 fields). session_group_list rides along because
-// #{session_group} is an opaque numeric id on tmux 3.6a (see baseGroupName) —
-// the member-name list is the cross-version join key. client_pid is the attach
-// process — for an rk-forked attach, the daemon's own child. The trailing
-// fields are append-only so a 7-field line from an older tmux still parses
-// (with zero values).
+// client_flags, client_pid, client_created, client_activity, client_termname
+// (11 fields). session_group_list rides along because #{session_group} is an
+// opaque numeric id on tmux 3.6a (see baseGroupName) — the member-name list is
+// the cross-version join key. client_pid is the attach process — for an
+// rk-forked attach, the daemon's own child. The trailing fields are append-only
+// so a 7-field line from an older tmux still parses (with zero values).
 var clientFormat = strings.Join([]string{
 	"#{client_tty}",
 	"#{client_width}",
@@ -1911,7 +1906,6 @@ var clientFormat = strings.Join([]string{
 	"#{client_created}",
 	"#{client_activity}",
 	"#{client_termname}",
-	"#{client_name}",
 }, listDelim)
 
 // nonSizingClientFlags are the client_flags tokens whose attach class never
@@ -1924,9 +1918,9 @@ var nonSizingClientFlags = map[string]bool{
 }
 
 // parseClients parses tmux list-clients output lines into ClientInfo structs.
-// Lines are 12-field tab-delimited per clientFormat; the 7-field floor keeps a
-// legacy line from an older tmux (fields 7–11 stay zero — PID 0, zero times,
-// empty TermName/Name — and the viewer still survives). A non-parsable trailing
+// Lines are 11-field tab-delimited per clientFormat; the 7-field floor keeps a
+// legacy line from an older tmux (fields 7–10 stay zero — PID 0, zero times,
+// empty TermName — and the viewer still survives). A non-parsable trailing
 // field yields its zero value, never a dropped line. A line is dropped when
 // its flags contain a nonSizingClientFlags token or when its width/height
 // parses non-positive (an unsized client cannot arbitrate window size either).
@@ -1978,9 +1972,6 @@ func parseClients(lines []string) []ClientInfo {
 		}
 		if len(parts) > 10 {
 			ci.TermName = parts[10]
-		}
-		if len(parts) > 11 {
-			ci.Name = strings.TrimSpace(parts[11])
 		}
 		clients = append(clients, ci)
 	}
@@ -4809,33 +4800,10 @@ func ListKeys(server string) ([]string, error) {
 	return lines, nil
 }
 
-var (
-	killServerHooksMu sync.RWMutex
-	killServerHooks   []func(server string)
-)
-
-// RegisterKillServerHook registers a callback invoked by KillServer prior to
-// executing `tmux kill-server` so external pools (such as internal/tmuxmux)
-// can evict persistent connections without creating an import cycle.
-func RegisterKillServerHook(fn func(server string)) {
-	if fn == nil {
-		return
-	}
-	killServerHooksMu.Lock()
-	killServerHooks = append(killServerHooks, fn)
-	killServerHooksMu.Unlock()
-}
-
 // KillServer kills a tmux server by name.
 // Returns nil if the server is already gone (no socket).
 func KillServer(server string) error {
 	EvictCommandPipe(server)
-	killServerHooksMu.RLock()
-	hooks := slices.Clone(killServerHooks)
-	killServerHooksMu.RUnlock()
-	for _, fn := range hooks {
-		fn(server)
-	}
 
 	ctx, cancel := withTimeout()
 	defer cancel()

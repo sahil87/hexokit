@@ -42,7 +42,6 @@ import (
 	"hexokit/internal/snapshot"
 	"hexokit/internal/tailnet"
 	"hexokit/internal/tmux"
-	"hexokit/internal/tmuxmux"
 	"hexokit/internal/updatecheck"
 	"hexokit/internal/validate"
 	"hexokit/internal/wt"
@@ -314,17 +313,10 @@ type Server struct {
 	// The entry is released on a managed-check read failure so a transient
 	// wobble retries on a later attach. See reloadConfigForAttach.
 	attachReloaded sync.Map
-	// attachRegistry annotates relay-forked attach pids and stream-mux virtual
-	// client names with their conn facts (viewer kind "rk"); prodSessionFetcher
-	// reads it through Lookup. Nil on test-constructed Servers — Lookup is
-	// nil-receiver safe.
+	// attachRegistry annotates relay-forked attach pids with their conn facts
+	// (viewer kind "rk"); prodSessionFetcher reads it through Lookup. Nil on
+	// test-constructed Servers — Lookup is nil-receiver safe.
 	attachRegistry *attachRegistry
-
-	// Binary stream-mux relay pool and feature probes (nil defaults to
-	// tmuxmux.DefaultPool, tmux.ProbeFeatures, and tmux.ServerFeatures).
-	tmuxMuxPool           *tmuxmux.Pool
-	probeBinaryFeaturesFn func(context.Context) tmux.Features
-	serverFeaturesFn      func(context.Context, string) tmux.Features
 	// version is the running daemon version (ldflags-injected main.version),
 	// seeded once at startup via SetVersion. Read by handleRestart's dev guard
 	// (a "dev" build must not bounce the real daemon out from under `just dev`'s
@@ -1058,10 +1050,7 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Con
 	// viewer-wide collector; both exit on ctx cancellation.
 	prstatus.DefaultBranchRefresher.Start(ctx)
 
-	registry := &attachRegistry{
-		byPID:  map[int]sessions.AttachMeta{},
-		byName: map[string]sessions.AttachMeta{},
-	}
+	registry := &attachRegistry{byPID: map[int]sessions.AttachMeta{}}
 	startupSettings := settings.Load()
 	s := &Server{
 		logger:          logger,

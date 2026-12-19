@@ -52,10 +52,10 @@ type AttachMeta struct {
 	LastInbound func() int64
 }
 
-// AttachResolver answers "is this list-clients entry one of the relay's forked
-// attaches or stream-mux virtual clients, and what does the relay know about
-// its socket?". nil = every viewer is tty.
-type AttachResolver func(pid int, clientName string) (AttachMeta, bool)
+// AttachResolver answers "is this list-clients pid one of the relay's forked
+// attaches, and what does the relay know about its socket?". nil = every
+// viewer is tty.
+type AttachResolver func(pid int) (AttachMeta, bool)
 
 // ProjectSession is a tmux session with its windows and optional fab enrichment.
 type ProjectSession struct {
@@ -190,12 +190,8 @@ func foldViewers(clients []tmux.ClientInfo, resolve AttachResolver) map[string][
 		if !c.Activity.IsZero() {
 			v.LastActiveAt = c.Activity.Unix()
 		}
-		clientName := c.Name
-		if clientName == "" {
-			clientName = c.TTY
-		}
-		if resolve != nil && (c.PID > 0 || clientName != "") {
-			if meta, ok := resolve(c.PID, clientName); ok {
+		if c.PID > 0 && resolve != nil {
+			if meta, ok := resolve(c.PID); ok {
 				v.Kind = "rk"
 				v.Device = meta.Device
 				v.Peer = meta.Peer
