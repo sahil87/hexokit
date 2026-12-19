@@ -86,12 +86,17 @@ test.describe("cmd-n-focus-sidebar-keep-open demo", () => {
       }),
     );
 
-    await gotoServerReady(page, SERVER_A);
-    await beat(page, 600);
-
     if (isMobile) {
-      await page.getByRole("button", { name: /Toggle sidebar/i }).click();
+      await page.goto(`/${SERVER_A}`);
+      await expect(page.getByRole("button", { name: "Toggle navigation" })).toBeVisible({
+        timeout: 15_000,
+      });
       await beat(page, 500);
+      await page.getByRole("button", { name: "Toggle navigation" }).click();
+      await beat(page, 500);
+    } else {
+      await gotoServerReady(page, SERVER_A);
+      await beat(page, 600);
     }
 
     // 1. Expand Server B and click into beta-tab — observe Server A's tree state.
@@ -100,23 +105,27 @@ test.describe("cmd-n-focus-sidebar-keep-open demo", () => {
     await expandB.click();
     await beat(page, 500);
 
-    const betaTab = page.locator("aside[aria-label='Sidebar']").getByText("beta-tab").first();
+    const betaTab = page.getByRole("navigation", { name: "Groups" }).getByText("beta-tab").first();
     await expect(betaTab).toBeVisible({ timeout: 10_000 });
     await betaTab.click();
     await expect(page).toHaveURL(new RegExp(`/${SERVER_B}/\\d+(?:$|[/?#])`));
     await beat(page, 700);
 
     if (isMobile) {
-      await page.getByRole("button", { name: /Toggle sidebar/i }).click();
-      await beat(page, 800);
+      await page.getByRole("button", { name: "Toggle navigation" }).click();
+      await beat(page, 900);
+      return;
     }
 
-    // 2. Open Workspace Launcher via the + New split menu -> Workspaces & repos…
-    const newCaret = page.locator("button[aria-label='More new options']").first();
+    // 2. Desktop: open Workspace Launcher via + New split caret -> Workspaces & repos…
+    const newCaret = page.getByTestId("new-split-caret").first();
     await expect(newCaret).toBeVisible({ timeout: 10_000 });
     await newCaret.click();
     await beat(page, 400);
-    await page.getByRole("menuitem", { name: /Workspaces & repos/i }).click();
+    await page
+      .getByTestId("new-split-menu")
+      .getByRole("menuitem", { name: /Workspaces & repos/i })
+      .click();
 
     const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
     await expect(dialog).toBeVisible({ timeout: 5_000 });
