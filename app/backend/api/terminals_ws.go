@@ -184,17 +184,18 @@ const (
 )
 
 // ParseTerminalMuxMode parses RK_TERMINAL_MUX into a TerminalMuxMode.
-// Empty string defaults to TerminalMuxAuto.
+// Empty string defaults to TerminalMuxLegacy (stream-mux is opt-in via
+// RK_TERMINAL_MUX=auto|mux until proven across benchmarks and WAN workloads).
 func ParseTerminalMuxMode(raw string) (TerminalMuxMode, bool) {
 	switch strings.TrimSpace(strings.ToLower(raw)) {
-	case "", string(TerminalMuxAuto):
+	case "", string(TerminalMuxLegacy):
+		return TerminalMuxLegacy, true
+	case string(TerminalMuxAuto):
 		return TerminalMuxAuto, true
 	case string(TerminalMuxMux):
 		return TerminalMuxMux, true
-	case string(TerminalMuxLegacy):
-		return TerminalMuxLegacy, true
 	default:
-		return TerminalMuxAuto, false
+		return TerminalMuxLegacy, false
 	}
 }
 
@@ -202,8 +203,8 @@ func terminalMuxModeFromEnv() TerminalMuxMode {
 	raw := os.Getenv("RK_TERMINAL_MUX")
 	mode, ok := ParseTerminalMuxMode(raw)
 	if !ok {
-		slog.Warn("invalid RK_TERMINAL_MUX value; defaulting to auto", "value", raw)
-		return TerminalMuxAuto
+		slog.Warn("invalid RK_TERMINAL_MUX value; defaulting to legacy", "value", raw)
+		return TerminalMuxLegacy
 	}
 	return mode
 }

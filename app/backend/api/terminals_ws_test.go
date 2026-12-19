@@ -1296,14 +1296,14 @@ func TestParseTerminalMuxMode(t *testing.T) {
 		want   TerminalMuxMode
 		wantOK bool
 	}{
-		{"", TerminalMuxAuto, true},
+		{"", TerminalMuxLegacy, true},
 		{"auto", TerminalMuxAuto, true},
 		{"AUTO", TerminalMuxAuto, true},
 		{"mux", TerminalMuxMux, true},
 		{" MUX ", TerminalMuxMux, true},
 		{"legacy", TerminalMuxLegacy, true},
 		{"Legacy", TerminalMuxLegacy, true},
-		{"bogus", TerminalMuxAuto, false},
+		{"bogus", TerminalMuxLegacy, false},
 	}
 	for _, tc := range cases {
 		got, ok := ParseTerminalMuxMode(tc.raw)
@@ -1333,6 +1333,7 @@ func TestUseStreamMux_SelectionAndFallback(t *testing.T) {
 		wantUse    bool
 		wantReason bool
 	}{
+		{"empty env defaults to legacy even with stream-mux", "", false, enabledPool, hasMux, srvMux, false, false},
 		{"auto + pool disabled falls back", "auto", false, disabledPool, hasMux, srvMux, false, false},
 		{"auto + binary lacks stream-mux falls back", "auto", false, enabledPool, noMux, srvMux, false, false},
 		{"auto + server lacks stream-mux falls back", "auto", false, enabledPool, hasMux, srvNoMux, false, false},
