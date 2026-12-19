@@ -2,6 +2,8 @@ package tmux
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -19,8 +21,10 @@ func TestParseFeatures(t *testing.T) {
 		{"whitespace only", "  \n\t ", Features{}},
 		{"all three", "option-notify,no-target,no-pty\n", Features{OptionNotify: true, NoTarget: true, NoPTY: true}},
 		{"all four with stream-mux", "option-notify,no-target,no-pty,stream-mux\n", Features{OptionNotify: true, NoTarget: true, NoPTY: true, StreamMux: true}},
+		{"all five with stream-mux-paced", "option-notify,no-target,no-pty,stream-mux,stream-mux-paced\n", Features{OptionNotify: true, NoTarget: true, NoPTY: true, StreamMux: true, StreamMuxPaced: true}},
 		{"stream-mux standalone", "stream-mux", Features{StreamMux: true}},
-		{"subset with spaces", " option-notify , no-pty ", Features{OptionNotify: true, NoPTY: true}},
+		{"stream-mux-paced standalone", "stream-mux-paced", Features{StreamMuxPaced: true}},
+		{"subset with spaces", " option-notify , no-pty , stream-mux-paced ", Features{OptionNotify: true, NoPTY: true, StreamMuxPaced: true}},
 		{"unknown tokens ignored", "future-flag,no-target,other", Features{NoTarget: true}},
 		{"unknown only", "something-else", Features{}},
 	}
@@ -125,5 +129,88 @@ func TestServerFeatures_DeadOrEmptyServer(t *testing.T) {
 	dead := "rk-test-feat-dead-nonexistent-0"
 	if got := ServerFeatures(context.Background(), dead); got != (Features{}) {
 		t.Fatalf("ServerFeatures dead = %+v, want zero", got)
+	}
+}
+
+func TestServerFeatures_CachesBySocketIdentityAndEvicts(t *testing.T) {
+	tmpRoot := t.TempDir()
+	t.Setenv("TMUX_TMPDIR", tmpRoot)
+	sockDir := filepath.Join(tmpRoot, fmt.Sprintf("tmux-%d", os.Getuid()))
+	if err := os.MkdirAll(sockDir, 0o700); err != nil {
+		t.Fatalf("mkdir sockDir: %v", err)
+	}
+
+	const serverName = "srv-feat-cache"
+	sockPath := filepath.Join(sockDir, serverName)
+	ln1, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix sock1: %v", err)
+	}
+	t.Cleanup(func() { _ = ln1.Close() })
+
+	resetFeaturesCacheForTest()
+	t.Cleanup(resetFeaturesCacheForTest)
+
+	origProbe := probeServerFeaturesFn
+	t.Cleanup(func() { probeServerFeaturesFn = origProbe })
+
+	var probes atomic.Int32
+	var wantFeats Features
+	var cacheable atomic.Bool
+	cacheable.Store(true)
+	wantFeats = Features{OptionNotify: true, NoTarget: true, NoPTY: true, StreamMux: true, StreamMuxPaced: true}
+
+	probeServerFeaturesFn = func(ctx context.Context, server string) (Features, bool) {
+		probes.Add(1)
+		if !cacheable.Load() {
+			return Features{}, false
+		}
+		return wantFeats, true
+	}
+
+	// 1. Transient failure must not poison the cache.
+	cacheable.Store(false)
+	if got := ServerFeatures(context.Background(), serverName); got != (Features{}) {
+		t.Fatalf("transient failure = %+v, want zero", got)
+	}
+	cacheable.Store(true)
+
+	// 2. First successful probe populates cache; second hits cache without probing.
+	got1 := ServerFeatures(context.Background(), serverName)
+	got2 := ServerFeatures(context.Background(), serverName)
+	if got1 != wantFeats || got2 != wantFeats {
+		t.Fatalf("ServerFeatures = (%+v, %+v), want %+v", got1, got2, wantFeats)
+	}
+	if probes.Load() != 2 {
+		t.Fatalf("probes after cache hit = %d, want 2 (1 failed + 1 cached)", probes.Load())
+	}
+
+	// 3. Explicit eviction forces a re-probe.
+	EvictServerFeatures(serverName)
+	_ = ServerFeatures(context.Background(), serverName)
+	if probes.Load() != 3 {
+		t.Fatalf("probes after EvictServerFeatures = %d, want 3", probes.Load())
+	}
+
+	// 4. Replacing the socket file (server restart with new inode/mtime) invalidates automatically.
+	_ = ln1.Close()
+	_ = os.Remove(sockPath)
+	ln2, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix sock2: %v", err)
+	}
+	t.Cleanup(func() { _ = ln2.Close() })
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(sockPath, future, future); err != nil {
+		t.Fatalf("chtimes sock2: %v", err)
+	}
+
+	wantFeats = Features{StreamMux: true}
+	got3 := ServerFeatures(context.Background(), serverName)
+	if got3 != wantFeats {
+		t.Fatalf("post-restart ServerFeatures = %+v, want %+v", got3, wantFeats)
+	}
+	if probes.Load() != 4 {
+		t.Fatalf("probes after socket replacement = %d, want 4", probes.Load())
 	}
 }

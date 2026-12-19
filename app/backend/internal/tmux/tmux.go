@@ -4830,6 +4830,7 @@ func RegisterKillServerHook(fn func(server string)) {
 // Returns nil if the server is already gone (no socket).
 func KillServer(server string) error {
 	EvictCommandPipe(server)
+	EvictServerFeatures(server)
 	killServerHooksMu.RLock()
 	hooks := slices.Clone(killServerHooks)
 	killServerHooksMu.RUnlock()

@@ -1171,11 +1171,14 @@ describe("TerminalClient connection identity — (server, owning session), not w
 
     // Switch reply: opened arrives ahead of @3's first data frame, discarding
     // staleBuffered and arming pendingReset (no reset until first data arrives).
+    // In-place mux switch also skips redundant resize on the already-sized mount.
     const writesBeforeOpened = term.write.mock.calls.length;
+    const resizesBeforeSwitchOpened = st1.resize.mock.calls.length;
     act(() => {
       st1.emitOpened(true);
     });
     expect(term.reset).toHaveBeenCalledTimes(1);
+    expect(st1.resize).toHaveBeenCalledTimes(resizesBeforeSwitchOpened);
     // Draining any stale rAF must not write staleBuffered or consume reset.
     act(() => {
       runRafCallbacks();

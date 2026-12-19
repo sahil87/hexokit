@@ -1,6 +1,7 @@
 package tmuxmux
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -16,7 +17,10 @@ import (
 	"hexokit/internal/tmux"
 )
 
-const childExitWait = 2 * time.Second
+const (
+	childExitWait  = 2 * time.Second
+	muxReadBufSize = 64 * 1024
+)
 
 // Transport abstracts the plain-pipe I/O of a stream-mux peer so tests can
 // inject an in-process pipe peer without spawning tmux.
@@ -98,6 +102,7 @@ type muxConn struct {
 	server  string
 	slot    *serverSlot
 	tr      *Transport
+	reader  *bufio.Reader
 	hello   HelloInfo
 	writeMu sync.Mutex
 
@@ -120,6 +125,7 @@ func newMuxConn(server string, slot *serverSlot, tr *Transport) *muxConn {
 		server:      server,
 		slot:        slot,
 		tr:          tr,
+		reader:      bufio.NewReaderSize(tr.Stdout, muxReadBufSize),
 		nextID:      1,
 		streams:     make(map[uint32]*StreamHandle),
 		pingWaiters: make(map[uint64]chan struct{}),
@@ -140,7 +146,7 @@ func (c *muxConn) handshake(ctx context.Context, timeout time.Duration) error {
 	stopWatch := context.AfterFunc(hctx, func() {
 		c.shutdown(1000, "handshake timeout")
 	})
-	op, sid, payload, err := readFrame(c.tr.Stdout)
+	op, sid, payload, err := readFrame(c.reader)
 	if !stopWatch() {
 		// Context cancelled or timed out before read completed.
 		if hctx.Err() != nil {
@@ -175,7 +181,7 @@ func (c *muxConn) startReader() {
 func (c *muxConn) readLoop() {
 	defer close(c.readerEnd)
 	for {
-		op, sid, payload, err := readFrame(c.tr.Stdout)
+		op, sid, payload, err := readFrame(c.reader)
 		if err != nil {
 			c.shutdown(1000, "mux disconnected")
 			if c.slot != nil {

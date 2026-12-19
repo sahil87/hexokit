@@ -1471,6 +1471,11 @@ export function TerminalClient({
   // chunk keeps the no-blank-frame invariant (the old content persists until
   // the redraw paints in the same tick).
   const pendingClearRef = useRef(false);
+  // True between issuing an in-place stream.switchWindow() and receiving its
+  // acknowledging `opened` frame. Lets onOpened skip the redundant synchronous
+  // fitAddon.fit() layout reflow and no-op resize frame on an already-sized
+  // mounted container (ResizeObserver still tracks any real container resize).
+  const inPlaceSwitchPendingRef = useRef(false);
 
   // Same-session windowId ride: keep the live stream's re-open target fresh.
   // The connect effect deliberately does NOT depend on windowId (a same-session
@@ -1628,6 +1633,7 @@ export function TerminalClient({
       // commit so an in-flight chunk from the outgoing window cannot clear the
       // screen before the switch reply's `opened` arms the deferred reset.
       pendingClearRef.current = false;
+      inPlaceSwitchPendingRef.current = true;
       connectedWindowIdRef.current = windowId;
       const term = xtermRef.current;
       stream.switchWindow({
@@ -1849,6 +1855,7 @@ export function TerminalClient({
 
     /** Open a fresh stream for the CURRENT window and wire its callbacks. */
     function openAndWire(): RelayStream {
+      inPlaceSwitchPendingRef.current = false;
       const stream = relayMux.openStream({
         server,
         windowId: windowIdRef.current,
@@ -1884,9 +1891,13 @@ export function TerminalClient({
           cancelAnimationFrame(flushRafId);
           flushRafId = null;
         }
-        fitAddonRef.current?.fit();
-        stream.resize(terminal.cols, terminal.rows);
-        onGridChangeRef.current?.(terminal.cols, terminal.rows);
+        const wasInPlaceSwitch = inPlaceSwitchPendingRef.current && stream.mux;
+        inPlaceSwitchPendingRef.current = false;
+        if (!wasInPlaceSwitch) {
+          fitAddonRef.current?.fit();
+          stream.resize(terminal.cols, terminal.rows);
+          onGridChangeRef.current?.(terminal.cols, terminal.rows);
+        }
       });
 
       stream.onData((chunk) => {
