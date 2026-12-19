@@ -1146,12 +1146,12 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 	resolved, err := lookPath("tmux")
 	if err != nil {
 		check.OK = false
-		check.Hint = "shim installed but no tmux resolves on PATH — open a new shell, or check the `rk tmux guard` block in ~/.zshenv"
+		check.Hint = "shim installed but no tmux resolves on PATH — open a new shell, or check the `rk tmux guard` block in ~/.zshenv, ~/.bashrc, or ~/.profile"
 		return check
 	}
 	if !doctorSamePath(resolved, shimPath) {
 		check.OK = false
-		check.Hint = fmt.Sprintf("shim installed at %s but PATH resolves tmux to %s — the shims dir must precede it (check the `rk tmux guard` block in ~/.zshenv, then open a new shell)", shimPath, resolved)
+		check.Hint = fmt.Sprintf("shim installed at %s but PATH resolves tmux to %s — the shims dir must precede it (check the `rk tmux guard` block in ~/.zshenv, ~/.bashrc, or ~/.profile, then open a new shell)", shimPath, resolved)
 		return check
 	}
 	// The shim only fronts the real tmux — confirm one actually exists behind
@@ -1216,7 +1216,7 @@ func browserShimStatus(dir, name, marker string, lookPath func(string) (string, 
 		return "", fmt.Sprintf("shim at %s has an unusable HexoKit executable %q, reinstall with `xk agent setup`", path, target)
 	}
 	if name == browserShimName && getenv("BROWSER") != browserShimName {
-		return "", "BROWSER is not set to rk-browser, open a new shell to load the managed startup block"
+		return "", fmt.Sprintf("BROWSER is not set to %s, open a new shell to load the managed startup block", browserShimName)
 	}
 	resolved, err := lookPath(name)
 	if err != nil || !doctorSamePath(resolved, path) {

@@ -28,8 +28,8 @@ func shellInitBanner(shell string, includeReassert bool) string {
 	if includeReassert {
 		reassert = `
 #
-# It also re-asserts the HexoKit tmux guard shim (~/.local/share/rk/shims) at the
-# front of PATH when ~/.local/share/rk/shims/tmux exists, so a PATH prepend that
+# It also re-asserts the HexoKit tmux guard shim (~/.local/share/hexokit/shims) at the
+# front of PATH when ~/.local/share/hexokit/shims/tmux exists, so a PATH prepend that
 # ran earlier in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
 	}
 	return fmt.Sprintf(`# hexokit(1) %[1]s completion
@@ -61,8 +61,8 @@ func shellInitBanner(shell string, includeReassert bool) string {
 const shimPathReassert = `
 # Keep the HexoKit tmux guard shim first on PATH (idempotent: drops every
 # occurrence, then prepends it once).
-if [ -e "$HOME/.local/share/rk/shims/tmux" ]; then
-  _rk_shims="$HOME/.local/share/rk/shims"
+if [ -e "$HOME/.local/share/hexokit/shims/tmux" ]; then
+  _rk_shims="$HOME/.local/share/hexokit/shims"
   _rk_path=":$PATH:"
   while :; do
     case "$_rk_path" in

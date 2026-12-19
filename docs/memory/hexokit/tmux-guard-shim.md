@@ -272,18 +272,24 @@ is available under `--dry-run`.
   Retiring or skipping the `tmux` shim never blocks installation of
   `rk-browser`, `xdg-open`, or the shared PATH block. On stock `tmux`,
   pre-`3.8a-hk4` builds, or unknown versions, setup installs the `tmux` shim.
-- **Shim files** live in `~/.local/share/rk/shims`. The `tmux` shim carries
-  `# managed-by: rk agent-setup (tmux guard shim)` on line two and execs
-  `"<abs-rk>" mux guard "$@"`. The permanent `tmux-guard` alias also supports
-  installed scripts that invoke it. The directory also holds `rk-browser` and,
-  on Linux, `xdg-open`. Setup writes owned regular files at mode `0755`, repairs
+- **Shim files** live in `~/.local/share/hexokit/shims` (legacy `~/.local/share/rk/shims`
+  remains recognized during `FindRealBinary` / `managedpath` / redundant-tmux-shim
+  retirement). The `tmux` shim carries `# managed-by: rk agent-setup (tmux guard shim)`
+  on line two and execs `"<abs-rk>" mux guard "$@"`. The permanent `tmux-guard` alias
+  also supports installed scripts that invoke it. The directory also holds `xk-browser`
+  and, on Linux, `xdg-open`. Setup writes owned regular files at mode `0755`, repairs
   lost execute bits, and preserves symlinks and files without the exact ownership
   header. See [browser shim](/hexokit/browser-shim.md).
-- **PATH block** is delimited by `# >>> rk tmux guard >>>` and
-  `# <<< rk tmux guard <<<`. Its body prepends `$HOME/.local/share/rk/shims`
-  to `PATH` and sets `export BROWSER=rk-browser`. Setup targets `.zshenv` in
-  `$ZDOTDIR` or `~`, `~/.bashrc`, and `~/.bash_profile` if it exists. It creates
-  missing `.zshenv` and `.bashrc` files.
+- **Shell wiring (`shll` drop-in vs standalone PATH block)**:
+  - When `<shll-home>/env` exists (all `shll`-managed installs), `xk agent setup`
+    writes a single managed drop-in at `<shll-home>/env.d/hexokit.sh` (front-idempotent
+    `$HOME/.local/share/hexokit/shims` `PATH` guard, `export BROWSER=xk-browser`, and
+    the `$TMUX_PANE` `gui env` derivation with `|| true`) and strips any legacy
+    `# >>> rk tmux guard >>>` / `# >>> rk gui display >>>` blocks from existing
+    dotfiles without creating new dotfiles. `--uninstall` removes `env.d/hexokit.sh`.
+  - On standalone (non-`shll`) installs, setup writes the marker-owned `# >>> rk tmux guard >>>`
+    and `# >>> rk gui display >>>` blocks into `.zshenv` (`$ZDOTDIR` or `~`), `~/.bashrc`,
+    and any existing bash login profile (`~/.bash_profile`, `~/.bash_login`, `~/.profile`).
 - **Upsert semantics**: an existing block is replaced **in position** (never moved
   to EOF — hopping it past later user lines would change PATH precedence);
   otherwise it is appended, mirroring the file's trailing-newline state so an

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent browser opens via BROWSER=rk-browser, the Linux xdg-open shim, and xk browse. Covers managed installation, platform fallback, viewer routing, and doctor diagnostics."
+description: "Agent browser opens via BROWSER=xk-browser (legacy rk-browser stripped on fallback), the Linux xdg-open shim, and xk browse. Covers managed installation, platform fallback, viewer routing, and doctor diagnostics."
 ---
 # Agent Browser Opens
 
@@ -8,7 +8,7 @@ description: "Agent browser opens via BROWSER=rk-browser, the Linux xdg-open shi
 
 ## Managed openers
 
-`xk agent setup` installs `rk-browser` on Linux and macOS and an `xdg-open` shim on Linux under `~/.local/share/rk/shims`. With consent and all platform shims in place, setup writes the shared shell block that prepends this directory to `PATH` and exports `BROWSER=rk-browser`. New shells read the block. Direct `/usr/bin/open` calls on macOS open on the Mac host. See [shell startup and install gating](/hexokit/tmux-guard-shim.md#requirement-rk-agent-setup-installuninstall-contract).
+`xk agent setup` installs `xk-browser` on Linux and macOS and an `xdg-open` shim on Linux under `~/.local/share/hexokit/shims`. Under `shll`-managed installs (`<shll-home>/env` present), setup writes the `PATH` and `BROWSER=xk-browser` wiring into `<shll-home>/env.d/hexokit.sh`; on standalone installs it writes the shared marker block to shell startup files. New shells read the wiring. Direct `/usr/bin/open` calls on macOS open on the Mac host. See [shell startup and install gating](/hexokit/tmux-guard-shim.md#requirement-rk-agent-setup-installuninstall-contract).
 
 Both shims are mode `0755` and embed the validated absolute rk path. A regular file belongs to setup when its second line exactly matches the shim's ownership header. Setup preserves foreign entries, including symlinks and empty files, and repairs missing execute bits on owned scripts. `--uninstall` removes the owned shims and the shared block under the installer consent rules. See [agent setup](/hexokit/agent-state.md).
 

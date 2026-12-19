@@ -137,8 +137,11 @@ func TestStableComposesResolveAndStableFor(t *testing.T) {
 }
 
 func TestLauncherFor(t *testing.T) {
-	if got := LauncherFor("/home/u"); got != "/home/u/.local/share/rk/bin/run-kit" {
-		t.Errorf("LauncherFor = %q, want /home/u/.local/share/rk/bin/run-kit", got)
+	if got := LauncherFor("/home/u"); got != "/home/u/.local/share/hexokit/bin/hexokit" {
+		t.Errorf("LauncherFor = %q, want /home/u/.local/share/hexokit/bin/hexokit", got)
+	}
+	if got := LegacyLauncherFor("/home/u"); got != "/home/u/.local/share/rk/bin/run-kit" {
+		t.Errorf("LegacyLauncherFor = %q, want /home/u/.local/share/rk/bin/run-kit", got)
 	}
 }
 

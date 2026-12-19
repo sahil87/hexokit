@@ -63,7 +63,7 @@ if [ -n "$_rk_real" ]; then
 	set -- "$_rk_real" "$@"
 	echo "xk browse: $_rk_path is not executable (HexoKit may be mid-upgrade) — using the platform opener." >&2
 	# xdg-open may itself consult BROWSER.
-	if [ "${BROWSER-}" = "%[6]s" ]; then
+	if [ "${BROWSER-}" = "%[6]s" ] || [ "${BROWSER-}" = "rk-browser" ]; then
 		unset BROWSER
 	fi
 	_rk_scrub
@@ -128,13 +128,20 @@ type managedShim struct {
 	name, label, marker, script string
 }
 
-func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent, goos string) error {
+func applyManagedShimsFiles(sink outputSink, reader *bufio.Reader, home, rkPath string, uninstall bool, cons consent, goos string) (bool, error) {
 	var shims []managedShim
 	retired := false
 	if !uninstall {
 		if ver, ok := probeRealTmuxVersionFn(home); ok && ver.HasBuiltinKillServerGuard() {
 			if err := retireRedundantTmuxShim(sink, reader, tmuxShimPath(home), ver.Raw, cons); err != nil {
-				return err
+				return false, err
+			}
+			// Also retire any legacy ~/.local/share/rk/shims/tmux if present.
+			legacyTmux := filepath.Join(home, filepath.FromSlash(tmux.LegacyShimsRelDir), "tmux")
+			if _, info, err := readShimEntry(legacyTmux); err == nil && info != nil {
+				if err := retireRedundantTmuxShim(sink, reader, legacyTmux, ver.Raw, cons); err != nil {
+					return false, err
+				}
 			}
 			retired = true
 		}
@@ -155,15 +162,23 @@ func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkP
 		path := filepath.Join(rkShimsDir(home), shim.name)
 		if uninstall {
 			if err := removeManagedShim(sink, reader, path, shim.marker, shim.label, shim.name, cons); err != nil {
-				return err
+				return false, err
 			}
 			continue
 		}
 		installed, err := installManagedShim(sink, reader, path, shim.marker, shim.label, shim.name, shim.script, cons)
 		if err != nil {
-			return err
+			return false, err
 		}
 		inPlace = inPlace && installed
+	}
+	return inPlace, nil
+}
+
+func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkPath string, uninstall bool, cons consent, goos string) error {
+	inPlace, err := applyManagedShimsFiles(sink, reader, home, rkPath, uninstall, cons, goos)
+	if err != nil {
+		return err
 	}
 	if !inPlace {
 		sink.Notef("xk agent setup: skipping the PATH block (a managed shim is not in place).\n")

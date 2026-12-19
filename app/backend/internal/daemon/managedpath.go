@@ -28,9 +28,11 @@ func withManagedBin(pathVar, binDir string) string {
 		return pathVar
 	}
 	shimsSuffix := string(filepath.Separator) + filepath.FromSlash(tmux.ShimsRelDir)
+	legacyShimsSuffix := string(filepath.Separator) + filepath.FromSlash(tmux.LegacyShimsRelDir)
 	var shims, rest []string
 	for _, d := range dirs {
-		if !strings.HasSuffix(filepath.Clean(d), shimsSuffix) {
+		clean := filepath.Clean(d)
+		if !strings.HasSuffix(clean, shimsSuffix) && !strings.HasSuffix(clean, legacyShimsSuffix) {
 			rest = append(rest, d)
 		} else if len(shims) == 0 {
 			shims = append(shims, d)

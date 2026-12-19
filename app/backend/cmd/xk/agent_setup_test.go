@@ -3,11 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hexokit/internal/selfpath"
 	"hexokit/internal/testutil"
@@ -249,12 +252,17 @@ func TestTmuxShimFreshInstall(t *testing.T) {
 		if !strings.Contains(content, tmuxGuardBlockBegin) || !strings.Contains(content, tmuxGuardBlockEnd) {
 			t.Errorf("%s missing the marker-owned PATH block: %q", name, content)
 		}
-		if !strings.Contains(content, `.local/share/rk/shims`) {
+		if !strings.Contains(content, `.local/share/hexokit/shims`) {
 			t.Errorf("%s block does not prepend the shims dir: %q", name, content)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(home, ".bash_profile")); !os.IsNotExist(err) {
 		t.Errorf(".bash_profile must not be created by the install; stat err = %v", err)
+	}
+	for _, absent := range []string{".bash_login", ".profile"} {
+		if _, err := os.Stat(filepath.Join(home, absent)); !os.IsNotExist(err) {
+			t.Errorf("%s must not be created by the install; stat err = %v", absent, err)
+		}
 	}
 }
 
@@ -272,6 +280,96 @@ func TestTmuxShimInstallIntoExistingBashProfile(t *testing.T) {
 	}
 	if !strings.Contains(content, tmuxGuardBlockBegin) {
 		t.Errorf("existing .bash_profile did not receive the PATH block: %q", content)
+	}
+}
+
+func TestTmuxShimInstallIntoExistingProfileAndBashLogin(t *testing.T) {
+	home := t.TempDir()
+	dotProfile := filepath.Join(home, ".profile")
+	bashLogin := filepath.Join(home, ".bash_login")
+	if err := os.WriteFile(dotProfile, []byte("# ubuntu profile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bashLogin, []byte("# bash login\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installShim(t, home, "/opt/homebrew/bin/rk")
+
+	for _, path := range []string{dotProfile, bashLogin} {
+		content := readFileOrEmpty(t, path)
+		if !strings.Contains(content, tmuxGuardBlockBegin) {
+			t.Errorf("existing %s did not receive the PATH block: %q", filepath.Base(path), content)
+		}
+	}
+
+	// Uninstall strips the block cleanly from both files while preserving user content.
+	var out bytes.Buffer
+	sink := newSinkWriters(&out, &out)
+	if err := applyTmuxShim(sink, bufio.NewReader(strings.NewReader("")), home, "", "/opt/homebrew/bin/rk", true, consent{yes: true}); err != nil {
+		t.Fatalf("uninstall err = %v", err)
+	}
+	if got := readFileOrEmpty(t, dotProfile); got != "# ubuntu profile\n" {
+		t.Errorf(".profile after uninstall = %q", got)
+	}
+	if got := readFileOrEmpty(t, bashLogin); got != "# bash login\n" {
+		t.Errorf(".bash_login after uninstall = %q", got)
+	}
+}
+
+func TestTmuxShimUbuntuBashNonInteractiveLoginAndNoDuplicatePath(t *testing.T) {
+	bashBin, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not on PATH")
+	}
+	home := t.TempDir()
+	// Stock Ubuntu/Debian ~/.bashrc returns early for non-interactive shells,
+	// so blocks appended to ~/.bashrc never execute in `bash -lc`.
+	bashrc := "# If not running interactively, don't do anything\ncase $- in\n    *i*) ;;\n      *) return;;\nesac\n"
+	dotProfile := "if [ -n \"$BASH_VERSION\" ] && [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n"
+	if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(bashrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(dotProfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installShim(t, home, "/opt/homebrew/bin/rk")
+
+	wantShims := rkShimsDir(home)
+
+	// 1. Non-interactive login bash (`bash -lc`): .bashrc returns early, .profile
+	//    still places rk/shims first on PATH and sets BROWSER=rk-browser.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bashBin, "-lc", `printf '%s\n%s\n' "$PATH" "$BROWSER"`)
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash -lc failed: %v\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("bash -lc output = %q, want 2 lines", out)
+	}
+	if !strings.HasPrefix(lines[0], wantShims+":") {
+		t.Errorf("bash -lc PATH = %q, want prefix %q", lines[0], wantShims+":")
+	}
+	if lines[1] != browserShimName {
+		t.Errorf("bash -lc BROWSER = %q, want %q", lines[1], browserShimName)
+	}
+
+	// 2. Sourcing both .profile and .bashrc (interactive login) must not duplicate
+	//    rk/shims on PATH because tmuxGuardPathBlock is front-idempotent.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	cmd2 := exec.CommandContext(ctx2, bashBin, "-c", `. "$HOME/.profile" && . "$HOME/.bashrc" && printf '%s\n' "$PATH"`)
+	cmd2.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out2, err := cmd2.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash double-source failed: %v\n%s", err, out2)
+	}
+	gotPath := strings.TrimSpace(string(out2))
+	if count := strings.Count(":"+gotPath+":", ":"+wantShims+":"); count != 1 {
+		t.Errorf("double-sourced PATH contains rk/shims %d times (want 1): %q", count, gotPath)
 	}
 }
 
@@ -899,7 +997,7 @@ func TestTmuxShimConsentSummaries(t *testing.T) {
 	if !strings.Contains(got, "(appended at end):") {
 		t.Errorf("PATH-block placement wording missing, got: %q", got)
 	}
-	if !strings.Contains(got, `export PATH="$HOME/.local/share/rk/shims:$PATH"`) {
+	if !strings.Contains(got, `export PATH="$HOME/.local/share/hexokit/shims:$PATH"`) {
 		t.Errorf("PATH-block excerpt missing the export line, got: %q", got)
 	}
 	if strings.Contains(got, "# my private zshenv line") {
@@ -1074,7 +1172,7 @@ func TestGuiDisplayBlockText(t *testing.T) {
 	// DISPLAY, silent on a missing/dangling pointer, stderr discarded so an off
 	// GUI is silent. The block embeds no display number or other GUI state.
 	want := "# >>> rk gui display >>>\n" +
-		`[ -n "$TMUX_PANE" ] && [ -z "${DISPLAY-}" ] && [ -x "$HOME/.local/share/rk/bin/run-kit" ] && eval "$("$HOME/.local/share/rk/bin/run-kit" gui env 2>/dev/null)"` + "\n" +
+		`[ -n "$TMUX_PANE" ] && [ -z "${DISPLAY-}" ] && [ -x "$HOME/.local/share/hexokit/bin/hexokit" ] && eval "$("$HOME/.local/share/hexokit/bin/hexokit" gui env 2>/dev/null)"` + "\n" +
 		"# <<< rk gui display <<<\n"
 	if block != want {
 		t.Errorf("block body drifted:\n got: %q\nwant: %q", block, want)
@@ -1083,8 +1181,87 @@ func TestGuiDisplayBlockText(t *testing.T) {
 		t.Errorf("block embeds a display number — the value is derived at each shell start: %q", block)
 	}
 	// The shell literal and the Go-side pointer path must name the same file.
-	if got := guiPointerPath("/h"); got != "/h/.local/share/rk/bin/run-kit" {
-		t.Errorf("guiPointerPath = %q, want /h/.local/share/rk/bin/run-kit", got)
+	if got := guiPointerPath("/h"); got != "/h/.local/share/hexokit/bin/hexokit" {
+		t.Errorf("guiPointerPath = %q, want /h/.local/share/hexokit/bin/hexokit", got)
+	}
+}
+
+func TestShllEnvDropInInstallMigrateAndUninstall(t *testing.T) {
+	home := t.TempDir()
+	shllDir := filepath.Join(home, ".local", "share", "shll")
+	if err := os.MkdirAll(shllDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shllEnv := "# Managed by shll — do not edit.\n" +
+		`_shll_home="${SHLL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/shll}"` + "\n" +
+		`case ":$PATH:" in *":$_shll_home/bin:"*) ;; *) export PATH="$_shll_home/bin:$PATH" ;; esac` + "\n" +
+		`[ -r "$_shll_home/env.d/hexokit.sh" ] && . "$_shll_home/env.d/hexokit.sh"` + "\n" +
+		"unset _shll_home\n"
+	if err := os.WriteFile(filepath.Join(shllDir, "env"), []byte(shllEnv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pre-existing .bashrc with legacy rk blocks; .zshenv does NOT exist.
+	legacyBashrc := "# user bashrc\n" +
+		tmuxGuardBlockBegin + "\nexport PATH=\"$HOME/.local/share/rk/shims:$PATH\"\nexport BROWSER=rk-browser\n" + tmuxGuardBlockEnd + "\n" +
+		guiDisplayBlockBegin + "\n[ -n \"$TMUX_PANE\" ] && eval ok\n" + guiDisplayBlockEnd + "\n"
+	bashrc := filepath.Join(home, ".bashrc")
+	if err := os.WriteFile(bashrc, []byte(legacyBashrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, dropInPath, managed := shllEnvPaths(home)
+	if !managed {
+		t.Fatalf("expected shllEnvPaths to detect managed shll/env under %s", home)
+	}
+
+	var out bytes.Buffer
+	sink := newSinkWriters(&out, &out)
+	reader := bufio.NewReader(strings.NewReader(""))
+	if err := applyShllEnvDropIn(sink, reader, dropInPath, true, true, false, consent{yes: true}); err != nil {
+		t.Fatalf("applyShllEnvDropIn err = %v", err)
+	}
+	if err := stripLegacyStartupBlocks(sink, reader, home, "", consent{yes: true}); err != nil {
+		t.Fatalf("stripLegacyStartupBlocks err = %v", err)
+	}
+
+	// Drop-in carries updated hexokit/shims, xk-browser, and hexokit/bin/hexokit.
+	dropIn := readFileOrEmpty(t, dropInPath)
+	for _, want := range []string{".local/share/hexokit/shims", "export BROWSER=xk-browser", ".local/share/hexokit/bin/hexokit", "|| true"} {
+		if !strings.Contains(dropIn, want) {
+			t.Errorf("env.d/hexokit.sh missing %q:\n%s", want, dropIn)
+		}
+	}
+	// Legacy blocks stripped from .bashrc; .zshenv NOT created.
+	if got := readFileOrEmpty(t, bashrc); got != "# user bashrc\n" {
+		t.Errorf(".bashrc after legacy strip = %q, want %q", got, "# user bashrc\n")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".zshenv")); !os.IsNotExist(err) {
+		t.Errorf(".zshenv must not be created when shll/env manages startup; stat err = %v", err)
+	}
+
+	// Real bash sourcing shll/env gets hexokit/shims first on PATH, BROWSER=xk-browser, and exit 0.
+	if bashBin, err := exec.LookPath("bash"); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bashBin, "-c", `. "$HOME/.local/share/shll/env" && printf '%s\n%s\n' "${PATH%%:*}" "$BROWSER"`)
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+		bOut, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("bash sourcing shll/env failed: %v\n%s", err, bOut)
+		}
+		lines := strings.Split(strings.TrimSpace(string(bOut)), "\n")
+		if len(lines) != 2 || lines[0] != rkShimsDir(home) || lines[1] != browserShimName {
+			t.Fatalf("bash shll/env output = %q, want [%q, %q]", lines, rkShimsDir(home), browserShimName)
+		}
+	}
+
+	// Uninstall removes env.d/hexokit.sh cleanly.
+	if err := applyShllEnvDropIn(sink, reader, dropInPath, false, false, true, consent{yes: true}); err != nil {
+		t.Fatalf("uninstall applyShllEnvDropIn err = %v", err)
+	}
+	if _, err := os.Stat(dropInPath); !os.IsNotExist(err) {
+		t.Errorf("env.d/hexokit.sh should be removed on uninstall; stat err = %v", err)
 	}
 }
 
