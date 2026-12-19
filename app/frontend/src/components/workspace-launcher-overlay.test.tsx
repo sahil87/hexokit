@@ -294,7 +294,7 @@ describe("WorkspaceLauncherOverlay v2", () => {
     expect(screen.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-boot-mode", "shell");
   });
 
-  it("focuses dialog on bloom for immediate 1-9 quick launch, focuses filter on /, and drops redundant -> nextName pill", async () => {
+  it("auto-focuses filter input on bloom, retires bare 1-9, uses single Esc to dismiss empty filter, and drops redundant -> nextName pill", async () => {
     const { controller, onCreateWorkspace, onJumpWorkspace } = renderLauncher();
 
     act(() => {
@@ -303,63 +303,61 @@ describe("WorkspaceLauncherOverlay v2", () => {
     });
     await flushPromises();
 
-    const dialog = screen.getByRole("dialog", { name: "New Workspace and Containers" });
-    expect(document.activeElement).toBe(dialog);
+    const filterInput = screen.getByLabelText("Filter workspaces and hop repos");
+    expect(document.activeElement).toBe(filterInput);
 
-    // Row diet: open repo shows "1 open" + "Jump ↗" without "→ hexokit-2"
+    // Row diet: open repo shows "1 open" + "Jump ↗" without "→ hexokit-2" and no [1]/[2] keycaps
     const hexokitRow = screen.getByTestId("launcher-repo-hexokit");
     expect(hexokitRow).toHaveTextContent("1 open");
     expect(hexokitRow).toHaveTextContent("Jump ↗");
     expect(hexokitRow).not.toHaveTextContent("→ hexokit-2");
+    expect(within(hexokitRow).queryByText("1")).toBeNull();
 
     // Uncloned repo shows URL -> path + clone in pane badge
     const plannerRow = screen.getByTestId("launcher-repo-planner");
     expect(plannerRow).toHaveTextContent("git@github.com:sahil87/planner.git");
     expect(plannerRow).toHaveTextContent("clone in pane");
 
-    // Bare key "2" immediately launches 2nd item (fab-kit) without touching filter
+    // Bare key "2" does NOT launch item 2 (1-9 quick-launch retired)
     act(() => {
-      fireEvent.keyDown(window, { key: "2" });
+      fireEvent.keyDown(filterInput, { key: "2", code: "Digit2" });
     });
-    expect(onCreateWorkspace).toHaveBeenCalledWith(
-      "fab-kit",
-      "/home/u/code/sahil87/fab-kit",
-      "shell",
-    );
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
 
-    // Re-open, press / to focus filter, type query, Esc clears query, Esc blurs, Esc dismisses
-    act(() => {
-      controller.openBloomed();
-    });
-    await flushPromises();
-
-    const filterInput = screen.getByLabelText("Filter workspaces and hop repos");
-    expect(document.activeElement).not.toBe(filterInput);
-    act(() => {
-      fireEvent.keyDown(window, { key: "/" });
-    });
-    expect(document.activeElement).toBe(filterInput);
-
+    // Typing directly filters the list without pressing / first
     fireEvent.change(filterInput, { target: { value: "loom" } });
     expect(screen.getByTestId("launcher-repo-loom")).toBeInTheDocument();
     expect(screen.queryByTestId("launcher-repo-hexokit")).toBeNull();
 
-    // First Esc clears filter
+    // Clicking Clear clears the filter and keeps focus in filterInput
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(filterInput).toHaveValue("");
+    expect(document.activeElement).toBe(filterInput);
+
+    // First Esc on non-empty filter clears it and keeps focus in filterInput
+    fireEvent.change(filterInput, { target: { value: "loom" } });
     act(() => {
       fireEvent.keyDown(filterInput, { key: "Escape" });
     });
     expect(filterInput).toHaveValue("");
+    expect(document.activeElement).toBe(filterInput);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-    // Second Esc blurs back to dialog
+    // Esc on empty filter dismisses immediately (no intermediate blur step)
     act(() => {
       fireEvent.keyDown(filterInput, { key: "Escape" });
     });
-    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Shift+1 jumps to hexokit
+    // Re-open: Shift+Enter jumps to selected open repo (hexokit)
     act(() => {
-      fireEvent.keyDown(window, { key: "1", shiftKey: true });
+      controller.openBloomed();
+    });
+    await flushPromises();
+    const reopenedFilter = screen.getByLabelText("Filter workspaces and hop repos");
+    expect(document.activeElement).toBe(reopenedFilter);
+    act(() => {
+      fireEvent.keyDown(reopenedFilter, { key: "Enter", shiftKey: true });
     });
     expect(onJumpWorkspace).toHaveBeenCalledWith("hexokit");
   });
@@ -641,18 +639,28 @@ describe("WorkspaceLauncherOverlay v2", () => {
     expect(onNewGroup).toHaveBeenCalledTimes(1);
   });
 
-  it("matches shifted Digit1..9 e.code (Shift+1 -> key='!', code='Digit1') to jump without requiring e.key==='1'", async () => {
+  it("returns focus to filter input when closing an inline drawer via Esc and does not launch on bare/shifted Digit keys", async () => {
     const { controller, onJumpWorkspace, onCreateWorkspace } = renderLauncher();
 
     act(() => {
-      controller.openBloomed();
+      controller.openBloomed({ openDrawer: "scan" });
     });
     await flushPromises();
 
+    const filterInput = screen.getByLabelText("Filter workspaces and hop repos");
+    expect(document.activeElement).not.toBe(filterInput);
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(screen.queryByTestId("launcher-scan-drawer")).toBeNull();
+    expect(document.activeElement).toBe(filterInput);
+
     act(() => {
       fireEvent.keyDown(window, { code: "Digit1", key: "!", shiftKey: true });
+      fireEvent.keyDown(window, { code: "Digit2", key: "2" });
     });
-    expect(onJumpWorkspace).toHaveBeenCalledWith("hexokit");
+    expect(onJumpWorkspace).not.toHaveBeenCalled();
     expect(onCreateWorkspace).not.toHaveBeenCalled();
   });
 

@@ -776,6 +776,45 @@ describe("Sidebar — per-server group toggle under StrictMode (mss7)", () => {
     ).toHaveAttribute("aria-expanded", "false");
     expect(localStorage.getItem("hexokit-panel-sessions-alpha")).toBe("false");
   });
+
+  it("keeps the older workspace tree expanded when navigating to a tab in another workspace", () => {
+    const { rerender } = renderSidebar({ currentServer: "primary", strict: true });
+
+    // primary is open by default and latched open in storage.
+    expect(
+      screen.getByRole("button", { name: /Collapse primary groups/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("true");
+
+    // Expand alpha, then navigate to a tab in alpha (currentServer changes).
+    fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
+    rerenderSidebar(rerender, { currentServer: "alpha", strict: true });
+
+    // primary MUST remain expanded instead of auto-collapsing.
+    expect(
+      screen.getByRole("button", { name: /Collapse primary groups/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: /Collapse alpha groups/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+
+    // Clicking primary's header still collapses it on the first click under StrictMode.
+    fireEvent.click(screen.getByRole("button", { name: /Collapse primary groups/ }));
+    expect(
+      screen.getByRole("button", { name: /Expand primary groups/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("false");
+  });
+
+  it("never overwrites an explicit collapsed workspace key in all scope", () => {
+    localStorage.setItem("hexokit-panel-sessions-primary", "false");
+    renderSidebar({ currentServer: "primary", strict: true });
+
+    expect(
+      screen.getByRole("button", { name: /Expand primary groups/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("false");
+  });
 });
 
 describe("Sidebar — per-session collapse persistence (kddk)", () => {

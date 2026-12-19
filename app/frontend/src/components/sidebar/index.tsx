@@ -432,6 +432,28 @@ export function Sidebar({
     [serverSectionsOpen, defaultOpenServer],
   );
 
+  // Latch an untouched default-open workspace as explicitly open when
+  // workspace headers are visible so navigating to a tab in another workspace
+  // does not auto-collapse the older workspace tree (StrictMode-safe: check
+  // and persist outside the pure state updater; never overwrite an explicit
+  // "false" or write during single-workspace `current` scope).
+  useEffect(() => {
+    if (!showWorkspaceHeaders || !defaultOpenServer) return;
+    if (serverSectionsOpen[defaultOpenServer] !== undefined) return;
+    try {
+      const stored = localStorage.getItem(`hexokit-panel-sessions-${defaultOpenServer}`);
+      if (stored === "false" || stored === "true") return;
+      localStorage.setItem(`hexokit-panel-sessions-${defaultOpenServer}`, "true");
+    } catch {
+      // localStorage unavailable
+    }
+    setServerSectionsOpen((prev) =>
+      prev[defaultOpenServer] !== undefined
+        ? prev
+        : { ...prev, [defaultOpenServer]: true },
+    );
+  }, [showWorkspaceHeaders, defaultOpenServer, serverSectionsOpen]);
+
   // Lazy-attach: ask the provider to subscribe the state socket to any
   // visible server whose group is open (including a single-filtered workspace,
   // whose groups are force-open with its header hidden).

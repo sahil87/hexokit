@@ -269,22 +269,28 @@ test.describe("workspace & hop launcher v2", () => {
   });
 
   /**
-   * Proves: bloomed `WorkspaceLauncherOverlay` focuses the dialog so bare `1–9`
-   * immediately launches items, `/` focuses the filter input, `Tab` toggles
-   * strictly `Shell ↔ Agent`, open rows omit `→ hexokit-2`, and Smart Filter
-   * git URLs trigger C1 terminal-first clone (`POST /api/hop/clone-workspace`).
+   * Proves: bloomed `WorkspaceLauncherOverlay` auto-focuses the Smart Filter
+   * input immediately (retiring bare `1–9` quick-launch), trims redundant row
+   * pills, exposes only `Shell ↔ Agent` in the `Tab` boot toggle, clears or
+   * dismisses cleanly on `Escape` (single `Esc` on empty filter dismisses
+   * immediately), and detects typed git URLs for C1 terminal-first clone
+   * (`POST /api/hop/clone-workspace`).
    *
    * Steps:
    * 1. Spoof macOS shell; mock backend (`ready`); navigate to `/hexokit/1`.
    * 2. Hold `Meta+KeyN` to bloom `WorkspaceLauncherOverlay`.
-   * 3. Verify `hexokit` omits `→ hexokit-2`, header toggle shows only `Shell` and
-   *    `Agent` (`Tab` toggles `shell` → `agent`), and bare `2` launches `fab-kit`
-   *    in `agent` mode without typing into the filter input.
-   * 4. Re-open via palette (`Workspace: New Launcher`), press `/` to focus the
-   *    filter input, paste `git@github.com:acme/rocket.git`, and press `Enter` →
+   * 3. Verify the Smart Filter input is auto-focused immediately, `hexokit`
+   *    omits `→ hexokit-2` and numbered keycaps, header toggle shows only
+   *    `Shell` and `Agent` (`Tab` toggles `shell` → `agent`), typing `2` enters
+   *    the filter input instead of launching row 2, first `Esc` clears text
+   *    while keeping focus, and `ArrowDown` + `Enter` launches `fab-kit`.
+   * 4. Re-open via palette (`Workspace: New Launcher`), verify the filter input
+   *    is already focused without pressing `/`, verify single `Esc` on empty
+   *    filter dismisses immediately, then re-open, type
+   *    `git@github.com:acme/rocket.git`, and press `Enter` →
    *    `POST /api/hop/clone-workspace` fires with `url` and `group: "sahil87"`.
    */
-  test("pure 1-9 quick launch, Shell/Agent toggle, row diet, / filter, and Smart Filter C1 URL clone", async ({ page }) => {
+  test("auto-focused filter input, retired 1-9, Shell/Agent toggle, single-Esc dismiss, and Smart Filter C1 URL clone", async ({ page }) => {
     await spoofMacShell(page);
     const { createdServers, cloneWorkspaceBodies } = await mockBackend(page, "ready");
     await page.goto(`/${SERVER}/1`);
@@ -298,6 +304,8 @@ test.describe("workspace & hop launcher v2", () => {
     await page.keyboard.up("Meta");
 
     const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
+    const filterInput = dialog.getByLabel("Filter workspaces and hop repos");
+    await expect(filterInput).toBeFocused();
     await expect(dialog.getByTestId("launcher-repo-hexokit")).toContainText("1 open");
     await expect(dialog.getByTestId("launcher-repo-hexokit")).not.toContainText("→ hexokit-2");
 
@@ -309,26 +317,44 @@ test.describe("workspace & hop launcher v2", () => {
     await page.keyboard.press("Tab");
     await expect(overlay).toHaveAttribute("data-boot-mode", "agent");
 
-    // Bare key "2" immediately launches fab-kit
-    await page.keyboard.press("Digit2");
+    // Typing "2" goes directly into the focused filter input instead of launching item 2
+    await page.keyboard.type("2");
+    await expect(filterInput).toHaveValue("2");
+    expect(createdServers).toHaveLength(0);
+
+    // First Esc clears filter and keeps focus in input
+    await page.keyboard.press("Escape");
+    await expect(filterInput).toHaveValue("");
+    await expect(filterInput).toBeFocused();
+
+    // ArrowDown + Enter launches fab-kit
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
     await expect.poll(() => createdServers.length).toBe(1);
     expect(createdServers[0]).toEqual({
       name: "fab-kit",
       cwd: "/home/u/code/sahil87/fab-kit",
     });
 
-    // Re-open via palette (Meta+KeyK under Mac shell spoof) and test / filter + Smart Filter git URL -> C1 clone-workspace
+    // Re-open via palette (Meta+KeyK under Mac shell spoof): filter auto-focused, single Esc dismisses
     await page.keyboard.press("Meta+KeyK");
     const paletteInput = page.getByPlaceholder("Type a command");
     await expect(paletteInput).toBeVisible({ timeout: 3_000 });
     await paletteInput.fill("Workspace: New Launcher");
     await page.getByText("Workspace: New Launcher").first().click();
     await expect(dialog).toBeVisible();
-
-    await page.keyboard.press("Slash");
-    const filterInput = dialog.getByLabel("Filter workspaces and hop repos");
     await expect(filterInput).toBeFocused();
-    await filterInput.fill("git@github.com:acme/rocket.git");
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+
+    // Re-open and type git URL directly without pressing / -> C1 clone-workspace
+    await page.keyboard.press("Meta+KeyK");
+    await expect(paletteInput).toBeVisible({ timeout: 3_000 });
+    await paletteInput.fill("Workspace: New Launcher");
+    await page.getByText("Workspace: New Launcher").first().click();
+    await expect(filterInput).toBeFocused();
+    await page.keyboard.type("git@github.com:acme/rocket.git");
     await expect(dialog.getByTestId("launcher-smart-url-action")).toBeVisible();
     await page.keyboard.press("Enter");
 

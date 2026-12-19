@@ -118,4 +118,55 @@ test.describe("Multi-server sidebar", () => {
     // segment (the session is derived from the SSE snapshot).
     await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER_B}/\\d+(?:$|[/?#])`));
   });
+
+  /**
+   * Proves: navigating to a tab in another workspace in the multi-server left
+   * tree keeps the previously open workspace tree expanded (both immediately
+   * and after reload) instead of auto-collapsing it.
+   *
+   * Steps:
+   * 1. Navigate to `/${TMUX_SERVER_A}` with `all` scope and no pre-seeded
+   *    per-server collapse keys; assert server A's tree is expanded and its
+   *    session (`${TEST_SESSION_A}`) is visible.
+   * 2. Expand server B's tree and click its window row (`msb-b-win`) to
+   *    navigate into `/${TMUX_SERVER_B}/<N>`.
+   * 3. Assert server A's group toggle remains `aria-expanded="true"` and
+   *    `${TEST_SESSION_A}` stays visible.
+   * 4. Reload the page and assert both server A and server B remain expanded.
+   */
+  test("navigating to a tab in another workspace keeps the older workspace tree open", async ({
+    page,
+  }) => {
+    test.setTimeout(30_000);
+    await gotoServerReady(page, TMUX_SERVER_A);
+
+    const groupAToggle = page.locator(
+      `[data-server='${TMUX_SERVER_A}'] button[aria-expanded]`,
+    );
+    await expect(groupAToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByLabel(`Navigate to ${TEST_SESSION_A}`).first()).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Expand server B and click into its tab.
+    const groupBExpand = page.locator(
+      `[data-server='${TMUX_SERVER_B}'] button[aria-label*='Expand']`,
+    );
+    await groupBExpand.click();
+    const tabB = page.locator("aside[aria-label='Sidebar']").getByText("msb-b-win").first();
+    await expect(tabB).toBeVisible({ timeout: 10_000 });
+    await tabB.click();
+    await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER_B}/\\d+(?:$|[/?#])`));
+
+    // Server A's tree MUST stay expanded after switching to server B.
+    await expect(groupAToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByLabel(`Navigate to ${TEST_SESSION_A}`).first()).toBeVisible();
+
+    // Reloading preserves both open workspace trees.
+    await page.reload();
+    await expect(groupAToggle).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect(
+      page.locator(`[data-server='${TMUX_SERVER_B}'] button[aria-expanded]`),
+    ).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+  });
 });

@@ -383,11 +383,18 @@ export function WorkspaceLauncherOverlay({
 
   useOccludes("modal", phase === "holding" || phase === "bloomed");
 
-  // Pure 1-9 quick-launch: focus dialog container on bloom, never auto-focus filter input.
+  // Search-first: focus the Smart Filter input on bloom (and when it first
+  // mounts after initial hopData resolves), falling back to dialogRef when hop
+  // is missing. Skip stealing focus while an inline header drawer is open.
   useEffect(() => {
     if (phase !== "bloomed") return;
+    if (activeDrawer !== null) return;
+    if (hopData.status !== "missing" && filterInputRef.current) {
+      filterInputRef.current.focus();
+      return;
+    }
     dialogRef.current?.focus();
-  }, [phase]);
+  }, [phase, activeDrawer, hopData.status]);
 
   const queryKind = useMemo(() => detectLauncherQueryKind(filter), [filter]);
   const trimmedFilter = filter.trim();
@@ -813,15 +820,9 @@ export function WorkspaceLauncherOverlay({
         }
         if (activeDrawer !== null) {
           setActiveDrawer(null);
-          dialogRef.current?.focus();
-          return;
-        }
-        if (filterInputRef.current && targetEl === filterInputRef.current) {
-          if (filter) {
-            setFilter("");
-            setSelectedIdx(0);
+          if (hopData.status !== "missing" && filterInputRef.current) {
+            filterInputRef.current.focus();
           } else {
-            filterInputRef.current.blur();
             dialogRef.current?.focus();
           }
           return;
@@ -958,30 +959,6 @@ export function WorkspaceLauncherOverlay({
           executeItem(selected, e.shiftKey);
         }
         return;
-      }
-
-      if (
-        !inTextInput &&
-        activeDrawer === null &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey
-      ) {
-        const codeMatch = /^Digit([1-9])$/.exec(e.code);
-        const digit = codeMatch
-          ? codeMatch[1]
-          : e.key >= "1" && e.key <= "9"
-            ? e.key
-            : null;
-        if (digit) {
-          const idx = Number(digit) - 1;
-          const chosen = displayItems[idx];
-          if (chosen) {
-            e.preventDefault();
-            e.stopPropagation();
-            executeItem(chosen, e.shiftKey);
-          }
-        }
       }
     }
 
@@ -1427,9 +1404,9 @@ export function WorkspaceLauncherOverlay({
             {/* Smart Filter Bar */}
             {hopData.status !== "missing" && (
               <div className="flex items-center gap-2 border-b border-border bg-bg-primary px-3 py-2">
-                <kbd className="rounded border border-border bg-bg-inset px-1 text-[10px] text-text-secondary">
-                  /
-                </kbd>
+                <span aria-hidden="true" className="text-xs text-text-secondary">
+                  ›
+                </span>
                 <input
                   ref={filterInputRef}
                   type="text"
@@ -1448,7 +1425,7 @@ export function WorkspaceLauncherOverlay({
                     onClick={() => {
                       setFilter("");
                       setSelectedIdx(0);
-                      dialogRef.current?.focus();
+                      filterInputRef.current?.focus();
                     }}
                     className="rounded border border-border bg-bg-card px-1.5 py-0.5 text-[10px] text-text-secondary hover:text-text-primary"
                   >
@@ -1792,12 +1769,6 @@ export function WorkspaceLauncherOverlay({
                 ) : (
                   displayItems.map((item, idx) => {
                     const isSelected = idx === boundedIdx;
-                    const quickKey =
-                      idx < 9 ? (
-                        <kbd className="rounded border border-border bg-bg-inset px-1 text-[10px] text-text-secondary">
-                          {idx + 1}
-                        </kbd>
-                      ) : null;
 
                     if (item.kind === "container") {
                       const c = item.container;
@@ -1835,15 +1806,13 @@ export function WorkspaceLauncherOverlay({
                               {subtitle}
                             </span>
                           </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            {disabled ? (
+                          {disabled && (
+                            <span className="flex shrink-0 items-center gap-1.5">
                               <span className="text-[10px] text-text-secondary">
                                 {item.disabledReason}
                               </span>
-                            ) : (
-                              quickKey
-                            )}
-                          </span>
+                            </span>
+                          )}
                         </button>
                       );
                     }
@@ -1980,7 +1949,6 @@ export function WorkspaceLauncherOverlay({
                                 ×
                               </button>
                             )}
-                            {quickKey}
                           </span>
                         </div>
 
@@ -2035,8 +2003,8 @@ export function WorkspaceLauncherOverlay({
             {/* Footer */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bg-inset px-3 py-1.5 text-[10px] text-text-secondary">
               <span>
-                <kbd>1–9</kbd> quick · <kbd>/</kbd> filter · <kbd>↑↓</kbd> pick ·{" "}
-                <kbd>←→</kbd> groups · <kbd>Enter</kbd> create · <kbd>⇧Enter</kbd> jump
+                <kbd>↑↓</kbd> pick · <kbd>←→</kbd> groups · <kbd>Enter</kbd> create ·{" "}
+                <kbd>⇧Enter</kbd> jump
               </span>
               <span>
                 <kbd>Tab</kbd> boot mode · <kbd>Esc</kbd> dismiss
