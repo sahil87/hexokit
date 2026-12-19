@@ -1,6 +1,6 @@
 import { splitWindow } from "@/api/client";
 import { useToast } from "@/components/toast";
-import { useFocusedTerminal } from "@/contexts/focused-terminal-context";
+import { useFocusedTerminalDispatch } from "@/contexts/focused-terminal-context";
 import { useIsMobile } from "./use-is-mobile";
 import { useOptimisticAction } from "./use-optimistic-action";
 
@@ -18,13 +18,13 @@ import { useOptimisticAction } from "./use-optimistic-action";
  * focus that never writes focus memory.
  */
 export function useSplitPane() {
-  const { focused } = useFocusedTerminal();
+  const { getFocused } = useFocusedTerminalDispatch();
   const isMobile = useIsMobile();
   const { addToast } = useToast();
   const { execute, isPending } = useOptimisticAction<[string, string, boolean, string | undefined]>({
     action: (server, windowId, horizontal, cwd) => splitWindow(server, windowId, horizontal, cwd),
     onOptimistic: () => {
-      if (!isMobile) focused?.focus?.();
+      if (!isMobile) getFocused()?.focus?.();
     },
     onError: (err) => addToast(err.message || "Failed to split pane"),
   });

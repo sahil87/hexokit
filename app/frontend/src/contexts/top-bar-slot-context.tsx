@@ -132,39 +132,26 @@ export type TopBarSlot = {
   layoutTemplatesDisabled?: boolean;
 } | null;
 
-type TopBarSlotContextValue = {
-  slot: TopBarSlot;
+type TopBarSlotDispatchValue = {
   setSlot: (slot: TopBarSlot) => void;
-  /**
-   * A separate boolean channel (independent of `slot`) set by `NotFoundPage`
-   * when it renders. Kept apart from the page-data slot so the not-found page
-   * — which owns no TopBar data — signals the fallback with a bare boolean
-   * rather than publishing the full slot shape (260707-4vq2 rework).
-   */
-  notFound: boolean;
+  getSlot: () => TopBarSlot;
   setNotFound: (notFound: boolean) => void;
-  /**
-   * The popout chrome mode (spec surface-layout.md § Verbs → Pop out): set by
-   * `AppShell` while the terminal route renders the `?pop=` popout posture —
-   * the root layout drops the persistent TopBar, the quake terminal, and the
-   * command palette for a chrome-less one-tile window. A bare boolean like
-   * `notFound`: the payload-dependent validity/ever-seen decision lives in
-   * AppShell, and the chrome must not flip back when the popout's window dies
-   * (the ended "Window closed" state is chrome-less too).
-   */
-  popout: boolean;
   setPopout: (popout: boolean) => void;
-  /**
-   * The popout window's title (tab name + number, session, server — set by
-   * `AppShell` beside `popout`). The desktop shell hides its native titlebar,
-   * so the shell titlebar strip is the visible title bar: in a popout it
-   * shows this instead of the host name. Null outside the posture.
-   */
-  popoutTitle: string | null;
   setPopoutTitle: (title: string | null) => void;
 };
 
-const TopBarSlotContext = createContext<TopBarSlotContextValue | null>(null);
+export type TopBarSlotChromeMeta = {
+  connected: boolean | undefined;
+  sidebarOpen: boolean;
+  focusedPaneServer: string | undefined;
+};
+
+const TopBarSlotDispatchContext = createContext<TopBarSlotDispatchValue | null>(null);
+const TopBarSlotStateContext = createContext<TopBarSlot | undefined>(undefined);
+const TopBarSlotChromeMetaContext = createContext<TopBarSlotChromeMeta | null>(null);
+const TopBarNotFoundContext = createContext<boolean | null>(null);
+const TopBarPopoutContext = createContext<boolean | null>(null);
+const TopBarPopoutTitleContext = createContext<string | null | undefined>(undefined);
 
 /**
  * Provider for `TopBarSlotContext`. Mount in `RootWrapper` above all routes so
@@ -177,54 +164,80 @@ export function TopBarSlotProvider({ children }: { children: React.ReactNode }) 
   const [popout, setPopoutState] = useState(false);
   const [popoutTitle, setPopoutTitleState] = useState<string | null>(null);
 
-  // Keep the dispatchers referentially stable so registering pages can pass
-  // them straight into a `useEffect` dep list without retriggering every
-  // render. Mirrors `FocusedTerminalProvider`/`chrome-context`.
-  const setSlotRef = useRef<((slot: TopBarSlot) => void) | null>(null);
-  if (!setSlotRef.current) {
-    setSlotRef.current = (next: TopBarSlot) => setSlotState(next);
-  }
-  const setNotFoundRef = useRef<((notFound: boolean) => void) | null>(null);
-  if (!setNotFoundRef.current) {
-    setNotFoundRef.current = (next: boolean) => setNotFoundState(next);
-  }
-  const setPopoutRef = useRef<((popout: boolean) => void) | null>(null);
-  if (!setPopoutRef.current) {
-    setPopoutRef.current = (next: boolean) => setPopoutState(next);
-  }
-  const setPopoutTitleRef = useRef<((title: string | null) => void) | null>(null);
-  if (!setPopoutTitleRef.current) {
-    setPopoutTitleRef.current = (next: string | null) => setPopoutTitleState(next);
-  }
+  const slotRef = useRef<TopBarSlot>(slot);
+  slotRef.current = slot;
 
-  const value = useMemo<TopBarSlotContextValue>(
+  // Keep dispatchers referentially stable and isolated from state contexts so
+  // registering pages never re-render when they publish a new slot value.
+  const dispatchValue = useMemo<TopBarSlotDispatchValue>(
     () => ({
-      slot,
-      setSlot: setSlotRef.current!,
-      notFound,
-      setNotFound: setNotFoundRef.current!,
-      popout,
-      setPopout: setPopoutRef.current!,
-      popoutTitle,
-      setPopoutTitle: setPopoutTitleRef.current!,
+      setSlot: (next: TopBarSlot) => {
+        slotRef.current = next;
+        setSlotState(next);
+      },
+      getSlot: () => slotRef.current,
+      setNotFound: (next: boolean) => setNotFoundState(next),
+      setPopout: (next: boolean) => setPopoutState(next),
+      setPopoutTitle: (next: string | null) => setPopoutTitleState(next),
     }),
-    [slot, notFound, popout, popoutTitle],
+    [],
+  );
+
+  // Coarse chrome metadata derived from `slot`: identity changes only when one
+  // of these three scalars actually flips, keeping AppLayoutContent idle across
+  // tab switches that leave connection state and sidebar visibility unchanged.
+  const connected = slot?.connected ?? slot?.terminalToolbar?.connected;
+  const sidebarOpen = slot?.sidebarOpen ?? false;
+  const focusedPaneServer = slot?.focusedPane?.server;
+  const chromeMeta = useMemo<TopBarSlotChromeMeta>(
+    () => ({ connected, sidebarOpen, focusedPaneServer }),
+    [connected, sidebarOpen, focusedPaneServer],
   );
 
   return (
-    <TopBarSlotContext.Provider value={value}>
-      {children}
-    </TopBarSlotContext.Provider>
+    <TopBarSlotDispatchContext.Provider value={dispatchValue}>
+      <TopBarSlotChromeMetaContext.Provider value={chromeMeta}>
+        <TopBarNotFoundContext.Provider value={notFound}>
+          <TopBarPopoutContext.Provider value={popout}>
+            <TopBarPopoutTitleContext.Provider value={popoutTitle}>
+              <TopBarSlotStateContext.Provider value={slot}>
+                {children}
+              </TopBarSlotStateContext.Provider>
+            </TopBarPopoutTitleContext.Provider>
+          </TopBarPopoutContext.Provider>
+        </TopBarNotFoundContext.Provider>
+      </TopBarSlotChromeMetaContext.Provider>
+    </TopBarSlotDispatchContext.Provider>
   );
 }
 
 /** Read the currently-registered TopBar slot. Throws outside a provider. */
 export function useTopBarSlot(): TopBarSlot {
-  const ctx = useContext(TopBarSlotContext);
-  if (!ctx) {
+  const slot = useContext(TopBarSlotStateContext);
+  if (slot === undefined) {
     throw new Error("useTopBarSlot must be used within TopBarSlotProvider");
   }
-  return ctx.slot;
+  return slot;
+}
+
+/** Read coarse chrome scalars from the TopBar slot without subscribing to full
+ *  per-tab slot updates. Throws outside a provider. */
+export function useTopBarSlotChromeMeta(): TopBarSlotChromeMeta {
+  const meta = useContext(TopBarSlotChromeMetaContext);
+  if (!meta) {
+    throw new Error("useTopBarSlotChromeMeta must be used within TopBarSlotProvider");
+  }
+  return meta;
+}
+
+/** Imperative getter for the current TopBar slot (stable identity; never
+ *  subscribes the caller to slot re-renders). Throws outside a provider. */
+export function useGetTopBarSlot(): () => TopBarSlot {
+  const ctx = useContext(TopBarSlotDispatchContext);
+  if (!ctx) {
+    throw new Error("useGetTopBarSlot must be used within TopBarSlotProvider");
+  }
+  return ctx.getSlot;
 }
 
 /**
@@ -237,11 +250,11 @@ export function useTopBarSlot(): TopBarSlot {
  * a real board route (260707-4vq2 rework). Throws outside a provider.
  */
 export function useTopBarNotFound(): boolean {
-  const ctx = useContext(TopBarSlotContext);
-  if (!ctx) {
+  const notFound = useContext(TopBarNotFoundContext);
+  if (notFound === null) {
     throw new Error("useTopBarNotFound must be used within TopBarSlotProvider");
   }
-  return ctx.notFound;
+  return notFound;
 }
 
 /**
@@ -251,7 +264,7 @@ export function useTopBarNotFound(): boolean {
  * page (see `useTopBarNotFound`). Throws outside a provider.
  */
 export function useSignalTopBarNotFound(): void {
-  const ctx = useContext(TopBarSlotContext);
+  const ctx = useContext(TopBarSlotDispatchContext);
   if (!ctx) {
     throw new Error("useSignalTopBarNotFound must be used within TopBarSlotProvider");
   }
@@ -266,26 +279,26 @@ export function useSignalTopBarNotFound(): void {
  *  posture — the root layout drops the persistent TopBar, the quake terminal,
  *  and the command palette while set. Throws outside a provider. */
 export function useTopBarPopout(): boolean {
-  const ctx = useContext(TopBarSlotContext);
-  if (!ctx) {
+  const popout = useContext(TopBarPopoutContext);
+  if (popout === null) {
     throw new Error("useTopBarPopout must be used within TopBarSlotProvider");
   }
-  return ctx.popout;
+  return popout;
 }
 
 /** Publish the popout chrome mode (AppShell, on the terminal route) — the
  *  `useSignalTopBarNotFound` pattern: set on every posture flip, cleared on
  *  unmount. */
 export function useRegisterTopBarPopout(popout: boolean): void {
-  const ctx = useContext(TopBarSlotContext);
+  const ctx = useContext(TopBarSlotDispatchContext);
   if (!ctx) {
     throw new Error("useRegisterTopBarPopout must be used within TopBarSlotProvider");
   }
   const { setPopout } = ctx;
   useEffect(() => {
     setPopout(popout);
-    return () => setPopout(false);
   }, [setPopout, popout]);
+  useEffect(() => () => setPopout(false), [setPopout]);
 }
 
 /**
@@ -300,37 +313,37 @@ export function useRegisterTopBarPopout(popout: boolean): void {
  * page's stale props.
  */
 export function useRegisterTopBarSlot(slot: NonNullable<TopBarSlot>): void {
-  const ctx = useContext(TopBarSlotContext);
+  const ctx = useContext(TopBarSlotDispatchContext);
   if (!ctx) {
     throw new Error("useRegisterTopBarSlot must be used within TopBarSlotProvider");
   }
   const { setSlot } = ctx;
   useEffect(() => {
     setSlot(slot);
-    return () => setSlot(null);
   }, [setSlot, slot]);
+  useEffect(() => () => setSlot(null), [setSlot]);
 }
 
 /** Read the popout window's title (null outside the popout posture) — the
  *  shell titlebar strip's label in a popout. Throws outside a provider. */
 export function useTopBarPopoutTitle(): string | null {
-  const ctx = useContext(TopBarSlotContext);
-  if (!ctx) {
+  const popoutTitle = useContext(TopBarPopoutTitleContext);
+  if (popoutTitle === undefined) {
     throw new Error("useTopBarPopoutTitle must be used within TopBarSlotProvider");
   }
-  return ctx.popoutTitle;
+  return popoutTitle;
 }
 
 /** Publish the popout window's title (AppShell, beside
  *  `useRegisterTopBarPopout`): set on every change, cleared on unmount. */
 export function useRegisterTopBarPopoutTitle(title: string | undefined): void {
-  const ctx = useContext(TopBarSlotContext);
+  const ctx = useContext(TopBarSlotDispatchContext);
   if (!ctx) {
     throw new Error("useRegisterTopBarPopoutTitle must be used within TopBarSlotProvider");
   }
   const { setPopoutTitle } = ctx;
   useEffect(() => {
     setPopoutTitle(title ?? null);
-    return () => setPopoutTitle(null);
   }, [setPopoutTitle, title]);
+  useEffect(() => () => setPopoutTitle(null), [setPopoutTitle]);
 }

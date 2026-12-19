@@ -52,7 +52,13 @@ type FocusedTerminalContextValue = {
   setFocused: (t: FocusedTerminal) => void;
 };
 
+type FocusedTerminalDispatch = {
+  setFocused: (t: FocusedTerminal) => void;
+  getFocused: () => FocusedTerminal;
+};
+
 const FocusedTerminalContext = createContext<FocusedTerminalContextValue | null>(null);
+const FocusedTerminalDispatchContext = createContext<FocusedTerminalDispatch | null>(null);
 
 /**
  * Provider for `FocusedTerminalContext`. Mount in `RootWrapper` above all
@@ -61,31 +67,37 @@ const FocusedTerminalContext = createContext<FocusedTerminalContextValue | null>
  */
 export function FocusedTerminalProvider({ children }: { children: React.ReactNode }) {
   const [focused, setFocusedState] = useState<FocusedTerminal>(null);
+  const focusedRef = useRef<FocusedTerminal>(focused);
+  focusedRef.current = focused;
 
-  // Keep the dispatcher referentially stable so callers can pass it directly
-  // into `useEffect` deps without retriggering on every render. Mirrors the
-  // dispatch-stability pattern used by `chrome-context.tsx`.
-  const dispatchersRef = useRef<{
-    setFocused: (t: FocusedTerminal) => void;
-  } | null>(null);
-  if (!dispatchersRef.current) {
-    dispatchersRef.current = {
-      setFocused: (t: FocusedTerminal) => setFocusedState(t),
-    };
-  }
+  // Keep the dispatcher referentially stable and on its own context so
+  // registrants (`TerminalClient`, `BoardPane`) and imperative readers
+  // (`useSplitPane`) never re-render when the focused terminal changes.
+  const dispatchValue = useMemo<FocusedTerminalDispatch>(
+    () => ({
+      setFocused: (t: FocusedTerminal) => {
+        focusedRef.current = t;
+        setFocusedState(t);
+      },
+      getFocused: () => focusedRef.current,
+    }),
+    [],
+  );
 
   const value = useMemo<FocusedTerminalContextValue>(
     () => ({
       focused,
-      setFocused: dispatchersRef.current!.setFocused,
+      setFocused: dispatchValue.setFocused,
     }),
-    [focused],
+    [focused, dispatchValue],
   );
 
   return (
-    <FocusedTerminalContext.Provider value={value}>
-      {children}
-    </FocusedTerminalContext.Provider>
+    <FocusedTerminalDispatchContext.Provider value={dispatchValue}>
+      <FocusedTerminalContext.Provider value={value}>
+        {children}
+      </FocusedTerminalContext.Provider>
+    </FocusedTerminalDispatchContext.Provider>
   );
 }
 
@@ -94,6 +106,16 @@ export function useFocusedTerminal(): FocusedTerminalContextValue {
   const ctx = useContext(FocusedTerminalContext);
   if (!ctx) {
     throw new Error("useFocusedTerminal must be used within FocusedTerminalProvider");
+  }
+  return ctx;
+}
+
+/** Stable focused-terminal dispatcher without subscribing to state changes.
+ *  Throws when used outside a provider. */
+export function useFocusedTerminalDispatch(): FocusedTerminalDispatch {
+  const ctx = useContext(FocusedTerminalDispatchContext);
+  if (!ctx) {
+    throw new Error("useFocusedTerminalDispatch must be used within FocusedTerminalProvider");
   }
   return ctx;
 }

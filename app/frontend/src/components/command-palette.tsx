@@ -124,6 +124,7 @@ export function CommandPalette({ actions, askOperator, resolveQueryAction, onOpe
   }, [confirming, picking, pickedKeys, subListing]);
 
   const rankedActions = useMemo(() => {
+    if (!open) return [];
     const ranked = rankActions(actions, query, mru);
     // Promote the built-ins within board-switch slots, preserving pinned search rank.
     const isBoardSwitch = (action: PaletteAction) => action.id.startsWith("board-switch-");
@@ -136,7 +137,7 @@ export function CommandPalette({ actions, askOperator, resolveQueryAction, onOpe
     const switches = [...builtIns, ...matches.filter((action) => !builtIns.includes(action))];
     let nextSwitch = 0;
     return ranked.map((action) => isBoardSwitch(action) ? switches[nextSwitch++] : action);
-  }, [actions, query, mru]);
+  }, [open, actions, query, mru]);
 
   const baseFiltered = confirming
     ? [

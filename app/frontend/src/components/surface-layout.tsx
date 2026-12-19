@@ -3,6 +3,7 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
 import { TerminalFitTile, type WindowGeometry } from "@/components/pinned-window-fit";
+import type { CrossSessionSwitchDispatch } from "@/components/terminal-client";
 import { FindBar } from "@/components/find-bar";
 import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
@@ -784,6 +785,9 @@ interface SurfaceLayoutProps {
    *  it. Optional with a default-theme fallback so provider-less harnesses
    *  (unit tests) still render. */
   themePalette?: ThemePalette;
+  /** Optional click-time cross-session stream-switch dispatcher forwarded to
+   *  the primary non-isolated tty tile. */
+  switchDispatchRef?: React.MutableRefObject<CrossSessionSwitchDispatch | null>;
 }
 
 /** Tty progress colors (260819-1vxq, design study state 03): green = running,
@@ -1128,6 +1132,19 @@ function TileCopyLinkButton({
   );
 }
 
+function layoutSizesEqual(a: LayoutSizes, b: LayoutSizes): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const arrA = a[i];
+    const arrB = b[i];
+    if (arrA.length !== arrB.length) return false;
+    for (let j = 0; j < arrA.length; j++) {
+      if (arrA[j] !== arrB[j]) return false;
+    }
+  }
+  return true;
+}
+
 export function SurfaceLayout({
   layout,
   server,
@@ -1143,6 +1160,7 @@ export function SurfaceLayout({
   mobileActiveSlot,
   wsRef,
   focusRef,
+  switchDispatchRef,
   scrollLocked,
   onSessionNotFound,
   codeReachable,
@@ -2101,13 +2119,15 @@ export function SurfaceLayout({
     sizes: resolveSizes(layout, readStoredSizes(server, windowId, layout) ?? templateSizes(layout)),
   }));
   useEffect(() => {
-    setSizesState({
-      sig: layoutSig,
-      sizes: resolveSizes(
-        layout,
-        readStoredSizes(server, windowId, layout) ?? templateSizes(layout),
-      ),
-    });
+    const nextSizes = resolveSizes(
+      layout,
+      readStoredSizes(server, windowId, layout) ?? templateSizes(layout),
+    );
+    setSizesState((prev) =>
+      prev.sig === layoutSig && layoutSizesEqual(prev.sizes, nextSizes)
+        ? prev
+        : { sig: layoutSig, sizes: nextSizes },
+    );
     // Keyed on the structure signature, not the layout identity — a
     // same-structure SSE tick must not disturb a live drag.
   }, [server, windowId, layoutSig]);
@@ -2965,6 +2985,7 @@ export function SurfaceLayout({
             wsRef={primaryTty ? wsRef : ttyWsRefFor(leafId)}
             onSessionNotFound={primaryTty ? onSessionNotFound : undefined}
             focusRef={primaryTty ? focusRef : undefined}
+            switchDispatchRef={primaryTty && !foreign && !popoutTile ? switchDispatchRef : undefined}
             searchAddonRef={primaryTty ? searchAddonRef : undefined}
             scrollLocked={scrollLocked}
             registerFocus={registersFocus}

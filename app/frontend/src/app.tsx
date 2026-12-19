@@ -5,7 +5,7 @@ import { AnnouncementsProvider, useAnnouncements } from "@/contexts/announcement
 import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "@/components/announcement-preview";
 import { NoticeStrip } from "@/components/notice-strip";
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, useCallback, useSyncExternalStore } from "react";
-import { useNavigate, useMatches, useSearch, useLocation, useRouter, Outlet } from "@tanstack/react-router";
+import { useNavigate, useRouterState, useSearch, useLocation, useRouter, Outlet } from "@tanstack/react-router";
 import {
   availableViews,
   hasWebUrl,
@@ -77,7 +77,8 @@ import { buildFitWindowActions, requestWindowFit } from "@/components/pinned-win
 import { ChromeProvider, useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { ZenProvider, useZenState, useZenDispatch, zenApplies } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
-import { TopBarSlotProvider, useTopBarSlot, useTopBarPopout, useTopBarPopoutTitle, useRegisterTopBarSlot, useRegisterTopBarPopout, useRegisterTopBarPopoutTitle } from "@/contexts/top-bar-slot-context";
+import { TopBarSlotProvider, useTopBarSlot, useTopBarSlotChromeMeta, useGetTopBarSlot, useTopBarPopout, useTopBarPopoutTitle, useRegisterTopBarSlot, useRegisterTopBarPopout, useRegisterTopBarPopoutTitle } from "@/contexts/top-bar-slot-context";
+import type { CrossSessionSwitchDispatch } from "@/components/terminal-client";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { computeKillRedirect } from "@/lib/navigation";
 import {
@@ -735,7 +736,8 @@ function AppLayoutContent() {
   // body through the merged palette list) — no layout-owned overlay state, no
   // `shortcuts-overlay:open` event seam.
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const topBarSlot = useTopBarSlot();
+  const topBarSlotMeta = useTopBarSlotChromeMeta();
+  const getTopBarSlot = useGetTopBarSlot();
   const [leftSlot, setLeftSlot] = useState<HTMLDivElement | null>(null);
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const isMobileLayout = useIsMobile();
@@ -750,9 +752,12 @@ function AppLayoutContent() {
   } = useSessionContext();
   const fallbackConnected =
     layoutServers.length > 0 && layoutServers.every((s) => layoutConnectedByServer.get(s.name));
-  const stripConnected =
-    topBarSlot?.connected ?? topBarSlot?.terminalToolbar?.connected ?? fallbackConnected;
-  const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
+  const stripConnected = topBarSlotMeta.connected ?? fallbackConnected;
+  const globalActions = useGlobalPaletteActions(
+    paletteOpen,
+    getTopBarSlot,
+    topBarSlotMeta.focusedPaneServer,
+  );
   const navigate = useNavigate();
   const router = useRouter();
   useEffect(() => {
@@ -762,29 +767,52 @@ function AppLayoutContent() {
   }, [router]);
 
   const { zenActive } = useZenState();
-  const matches = useMatches();
   const activeBoardName = useActiveBoardName();
-  let layoutServerParam: string | undefined;
-  let zenWindowParam: string | undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string };
-    if (layoutServerParam === undefined && typeof p.server === "string") layoutServerParam = p.server;
-    if (zenWindowParam === undefined && typeof p.window === "string") zenWindowParam = p.window;
-  }
-  useEffect(() => {
-    if (activeBoardName !== null) {
-      recordNonRoleBoardRoute({ to: "/board/$name", params: { name: activeBoardName } });
-    } else if (layoutServerParam !== undefined && zenWindowParam !== undefined) {
-      recordNonRoleBoardRoute({
-        to: "/$server/$window",
-        params: { server: layoutServerParam, window: zenWindowParam },
-      });
-    } else if (layoutServerParam !== undefined) {
-      recordNonRoleBoardRoute({ to: "/$server", params: { server: layoutServerParam } });
-    } else {
-      recordNonRoleBoardRoute({ to: "/" });
+  const layoutServerParam = useRouterState({
+    select: (s) => {
+      for (let i = s.matches.length - 1; i >= 0; i--) {
+        const srv = (s.matches[i]?.params as { server?: string } | undefined)?.server;
+        if (typeof srv === "string") return srv;
+      }
+      return undefined;
+    },
+  });
+  const hasZenWindowParam = useRouterState({
+    select: (s) => {
+      for (let i = s.matches.length - 1; i >= 0; i--) {
+        const win = (s.matches[i]?.params as { window?: string } | undefined)?.window;
+        if (typeof win === "string") return true;
+      }
+      return false;
+    },
+  });
+  const readCurrentWindowFromRouter = useCallback((): string | undefined => {
+    const ms = router.state.matches;
+    for (let i = ms.length - 1; i >= 0; i--) {
+      const win = (ms[i]?.params as { window?: string } | undefined)?.window;
+      if (typeof win === "string") return win;
     }
-  }, [activeBoardName, layoutServerParam, zenWindowParam]);
+    return undefined;
+  }, [router]);
+  useEffect(() => {
+    const recordCurrent = () => {
+      const currentWin = readCurrentWindowFromRouter();
+      if (activeBoardName !== null) {
+        recordNonRoleBoardRoute({ to: "/board/$name", params: { name: activeBoardName } });
+      } else if (layoutServerParam !== undefined && currentWin !== undefined) {
+        recordNonRoleBoardRoute({
+          to: "/$server/$window",
+          params: { server: layoutServerParam, window: currentWin },
+        });
+      } else if (layoutServerParam !== undefined) {
+        recordNonRoleBoardRoute({ to: "/$server", params: { server: layoutServerParam } });
+      } else {
+        recordNonRoleBoardRoute({ to: "/" });
+      }
+    };
+    recordCurrent();
+    return router.subscribe("onResolved", recordCurrent);
+  }, [activeBoardName, layoutServerParam, router, readCurrentWindowFromRouter]);
 
   const workspaceLauncherRef = useRef<WorkspaceLauncherController | null>(null);
   const workspaceLauncherPhaseRef = useRef<WorkspaceLauncherPhase>("idle");
@@ -806,12 +834,13 @@ function AppLayoutContent() {
     return rec;
   }, [layoutSessionsByServer]);
   const layoutActiveServer = layoutServerParam ?? "";
-  const layoutCurrentPath = useMemo(() => {
+  const resolveLayoutCurrentPath = useCallback((): string | undefined => {
     if (!layoutActiveServer) return undefined;
     const sessList = layoutSessionsByServer.get(layoutActiveServer) ?? [];
-    if (zenWindowParam) {
+    const currentWin = readCurrentWindowFromRouter();
+    if (currentWin) {
       for (const s of sessList) {
-        const w = s.windows.find((win) => win.windowId === zenWindowParam);
+        const w = s.windows.find((win) => win.windowId === currentWin);
         if (w) return w.gitRoot ?? w.worktreePath;
       }
     }
@@ -820,16 +849,18 @@ function AppLayoutContent() {
       if (w) return w.gitRoot ?? w.worktreePath;
     }
     return undefined;
-  }, [layoutActiveServer, layoutSessionsByServer, zenWindowParam]);
+  }, [layoutActiveServer, layoutSessionsByServer, readCurrentWindowFromRouter]);
+  const layoutCurrentPath = useMemo(() => resolveLayoutCurrentPath(), [resolveLayoutCurrentPath]);
 
   const handleLauncherNewGroup = useCallback(() => {
     if (!layoutActiveServer || layoutActiveServer === DAEMON_SERVER) return;
     const sessList = layoutSessionsByServer.get(layoutActiveServer) ?? [];
-    const name = deriveSheetName("group", layoutCurrentPath ?? "", sessList.map((s) => s.name));
-    if (!createGroupLayout(layoutActiveServer, name, layoutCurrentPath)) {
+    const currentPath = resolveLayoutCurrentPath();
+    const name = deriveSheetName("group", currentPath ?? "", sessList.map((s) => s.name));
+    if (!createGroupLayout(layoutActiveServer, name, currentPath)) {
       openLayoutNewSheet({ level: "group", server: layoutActiveServer });
     }
-  }, [layoutActiveServer, layoutSessionsByServer, layoutCurrentPath, createGroupLayout, openLayoutNewSheet]);
+  }, [layoutActiveServer, layoutSessionsByServer, resolveLayoutCurrentPath, createGroupLayout, openLayoutNewSheet]);
 
   const handleLauncherCreateWorkspace = useCallback(
     (name: string, path: string | undefined, bootMode: WorkspaceBootMode) => {
@@ -870,10 +901,10 @@ function AppLayoutContent() {
   // out; the popout's keyboard exit is closing the window).
   const popoutChromeless = useTopBarPopout();
   const popoutTitle = useTopBarPopoutTitle();
-  const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
+  const hideTopBar = (zenActive && hasZenWindowParam) || popoutChromeless;
   const showDesktopStrip = !isMobileLayout && !hideTopBar;
   const showQuickHostSwitcher =
-    !hideTopBar && (isMobileLayout || !(topBarSlot?.sidebarOpen ?? false));
+    !hideTopBar && (isMobileLayout || !topBarSlotMeta.sidebarOpen);
 
   const layoutHoldHandlers = useMemo<KeybindingHoldHandlers>(
     () => ({
@@ -1050,7 +1081,7 @@ function AppLayoutContent() {
         controllerRef={workspaceLauncherRef}
         activeServer={layoutActiveServer}
         currentPath={layoutCurrentPath}
-        sidebarOpen={topBarSlot?.sidebarOpen ?? false}
+        sidebarOpen={topBarSlotMeta.sidebarOpen}
         hasActiveWorkspace={Boolean(layoutActiveServer && layoutActiveServer !== DAEMON_SERVER)}
         servers={layoutServerNames}
         sessionsByServer={layoutSessionsRecord}
@@ -1104,15 +1135,33 @@ function AppLayoutContent() {
   );
 }
 
+const EMPTY_PALETTE_ACTIONS: PaletteAction[] = [];
+
+/** Reactive palette-actions bridge mounted ONLY while the command palette is
+ *  open, so route action registrations (`useRegisterPaletteActions`) cause zero
+ *  re-renders across tab switches while the palette is closed. */
+function LivePaletteActionsBridge({
+  onSync,
+}: {
+  onSync: (actions: PaletteAction[]) => void;
+}) {
+  const allActions = usePaletteActions();
+  useEffect(() => {
+    onSync(allActions);
+  }, [allActions, onSync]);
+  return null;
+}
+
 /** The layout palette mount — an inner component because the merged
  *  `allActions` list (`[...routeActions, ...globalActions]`) is computed by
  *  `PaletteActionsProvider` and read back via `usePaletteActions()`. */
 function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
-  const allActions = usePaletteActions();
+  const { getAllActions } = usePaletteActionsApi();
   const navigate = useNavigate();
   const tabLinkCtx = useTabLinkContext();
   const optionalInstance = useOptionalInstanceName();
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [liveActions, setLiveActions] = useState<PaletteAction[] | null>(null);
   const [remoteHosts, setRemoteHosts] = useState<PasteJumpHost[]>([]);
   const [selfHints, setSelfHints] = useState<{
     hostname?: string;
@@ -1124,10 +1173,12 @@ function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) 
   const handleOpenChange = useCallback(
     (open: boolean) => {
       setIsPaletteOpen(open);
+      setLiveActions(open ? getAllActions() : null);
       onOpenChange(open);
     },
-    [onOpenChange],
+    [getAllActions, onOpenChange],
   );
+  const allActions = isPaletteOpen ? (liveActions ?? getAllActions()) : EMPTY_PALETTE_ACTIONS;
 
   useEffect(() => {
     if (!isPaletteOpen) return;
@@ -1255,6 +1306,7 @@ function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) 
 
   return (
     <Suspense fallback={null}>
+      {isPaletteOpen && <LivePaletteActionsBridge onSync={setLiveActions} />}
       <CommandPalette
         actions={allActions}
         askOperator={askOperator}
@@ -1568,13 +1620,24 @@ function SwitchWaitTime({ startedAt }: { startedAt: number }) {
 function AppShell() {
   const ctx = useSessionContext();
   const { isOpen: settingsOpen, openSettings, closeSettings } = useSettingsDialog();
-  const matches = useMatches();
-  const lastMatch = matches[matches.length - 1];
-  const params = (lastMatch?.params ?? {}) as { server?: string; window?: string };
+  const routeServerParam = useRouterState({
+    select: (s) => {
+      const last = s.matches[s.matches.length - 1];
+      const srv = (last?.params as { server?: string } | undefined)?.server;
+      return typeof srv === "string" ? srv : undefined;
+    },
+  });
+  const routeWindowParam = useRouterState({
+    select: (s) => {
+      const last = s.matches[s.matches.length - 1];
+      const win = (last?.params as { window?: string } | undefined)?.window;
+      return typeof win === "string" ? win : undefined;
+    },
+  });
   // AppShell only mounts under `/$server/...`, so `currentServer` is non-null
   // here in practice. Fall back to URL params during the brief window between
   // navigation and the provider's next render with `currentServer` set.
-  const server = ctx.currentServer ?? params.server ?? "";
+  const server = ctx.currentServer ?? routeServerParam ?? "";
   const rawSessions = ctx.sessionsByServer.get(server) ?? NO_SESSIONS;
   const sessionsSelectMeta = ctx.sessionsSelectMetaByServer?.get(server);
   const isConnected = ctx.isConnectedByServer.get(server) ?? false;
@@ -1590,7 +1653,7 @@ function AppShell() {
   // per-window restore effect on every toggle.
   const composeStripEnabledRef = useRef(composeStripEnabled);
   composeStripEnabledRef.current = composeStripEnabled;
-  const { setCurrentSession, setCurrentWindow, setSidebarOpen, dismissSidebar, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
+  const { setSidebarOpen, dismissSidebar, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
   const navigate = useNavigate();
   const { addToast } = useToast();
   const tabLinkCtx = useTabLinkContext();
@@ -1605,7 +1668,7 @@ function AppShell() {
   // The URL's second segment is the tmux window ID (@N), a stable identifier.
   // The route no longer carries a session segment — the owning session is
   // derived from the SSE snapshot below (see `currentSession`).
-  const windowParam = params.window;
+  const windowParam = routeWindowParam;
   const { killed } = useOptimisticContext();
   const windowEntry = useWindowStore((s) =>
     windowParam ? s.entries.get(entryKey(server, windowParam)) : undefined,
@@ -1656,17 +1719,24 @@ function AppShell() {
   // throwing. The router module registration (`validateTerminalSearch` in
   // lib/router-url.ts) types `.view`/`.panel`/`.layout`, so no casts are
   // needed.
-  const search = useSearch({ strict: false });
+  // Select each search param as a primitive so normal tab switches (where all
+  // search params stay `undefined`) never invalidate AppShell on a fresh `{}`
+  // search object identity.
+  const searchPop = useSearch({ strict: false, select: (s) => s.pop });
+  const searchTab = useSearch({ strict: false, select: (s) => s.tab });
+  const searchLayout = useSearch({ strict: false, select: (s) => s.layout });
+  const searchView = useSearch({ strict: false, select: (s) => s.view });
+  const searchPanel = useSearch({ strict: false, select: (s) => s.panel });
   // Popout posture (spec surface-layout.md § Verbs → Pop out): `?pop=` names
   // the leaf a popout window renders chrome-less. This first half is
   // grammar-only (parsePopLeaf); window existence resolves against the
   // payload below, after windowsById.
   const popLeaf = useMemo(
     () =>
-      windowParam != null && search.pop !== undefined
-        ? parsePopLeaf(search.pop, windowParam)
+      windowParam != null && searchPop !== undefined
+        ? parsePopLeaf(searchPop, windowParam)
         : null,
-    [windowParam, search.pop],
+    [windowParam, searchPop],
   );
   // The host-level code-server signal (260811-k3vp; portless since
   // 260811-a2bo) — `reachable` gates only the surface CONTENT (passed to
@@ -1763,7 +1833,7 @@ function AppShell() {
   // Cron push links and desktop bookmarks carry the mobile route's tab param.
   // Wait for the window's role before handing that segment to the drawer.
   const handedOffTab = useRef<string | null>(null);
-  const incomingTab = search.tab;
+  const incomingTab = searchTab;
   useEffect(() => {
     if (isMobile || !operatorRoute || !server || !windowParam || !incomingTab || incomingTab === "terminal") {
       handedOffTab.current = null;
@@ -1782,7 +1852,7 @@ function AppShell() {
     });
   }, [incomingTab, isMobile, navigate, operatorRoute, server, windowParam]);
 
-  const quakeTab = operatorPage ? (search.tab ?? "terminal") : "terminal";
+  const quakeTab = operatorPage ? (searchTab ?? "terminal") : "terminal";
   const cronTabActive = quakeTab === "cron";
   const tasksTabActive = quakeTab === "tasks";
   const activityTabActive = quakeTab === "activity";
@@ -1954,7 +2024,7 @@ function AppShell() {
     if (!windowParam || !effectiveWindow) return;
     const key = `${server}:${windowParam}`;
     if (translationDoneRef.current.has(key)) return;
-    const carried = search.layout ?? translateLegacyParams(search.view, search.panel);
+    const carried = searchLayout ?? translateLegacyParams(searchView, searchPanel);
     // Nothing to translate and no params to drop: the bare-route steady state.
     // Skipping WITHOUT marking the key done keeps a later arrival that DOES
     // carry params (a deep link visited after a plain one) translatable, and
@@ -2014,7 +2084,7 @@ function AppShell() {
     if (!effectiveWindow.codeRoot && codeFolder && codeFolder.trim() !== "") {
       setWindowOptions(server, windowParam, { "@rk_win_code_root": codeFolder }).catch(() => {});
     }
-  }, [server, windowParam, effectiveWindow, search.layout, search.view, search.panel, search.pop, navigate]);
+  }, [server, windowParam, effectiveWindow, searchLayout, searchView, searchPanel, searchPop, navigate]);
 
   // Per-server last-window memory: record the viewed window against its server
   // on EVERY arrival path (sidebar click, palette, deep link, board hop, tmux
@@ -3241,11 +3311,6 @@ function AppShell() {
     currentWindowId: string;
   }>({ order: [], estimateTtySwitch: () => false, currentWindowId: "" });
 
-  useEffect(() => {
-    setCurrentSession(currentSession);
-    setCurrentWindow(currentWindow);
-  }, [currentSession, currentWindow, setCurrentSession, setCurrentWindow]);
-
   // Remember the owning group once the route resolves, so the kill redirect
   // has a fallback even after the window disappears from the snapshot.
   const lastSeenWindowRef = useRef<{
@@ -3323,8 +3388,8 @@ function AppShell() {
   windowParamRef.current = windowParam;
   // A same-window selection can reset the operator segment independently
   // of the tmux selection.
-  const searchTabRef = useRef(search.tab);
-  searchTabRef.current = search.tab;
+  const searchTabRef = useRef(searchTab);
+  searchTabRef.current = searchTab;
   const serverRef = useRef(server);
   serverRef.current = server;
 
@@ -3333,6 +3398,18 @@ function AppShell() {
   // ending the overlay re-runs the URL writeback in the same commit.
   const [switchOverlay, setSwitchOverlay] = useState<SwitchOverlay | null>(null);
   const overlayRef = useRef<SwitchOverlay | null>(null);
+  const primarySwitchDispatchRef = useRef<CrossSessionSwitchDispatch | null>(null);
+  const eagerSwitchContextRef = useRef<{
+    sessionNameByWindowId: ReadonlyMap<string, string>;
+    windowsById: ReadonlyMap<string, WindowInfo>;
+    gui: ReturnType<typeof useGui>;
+    popoutPosture: boolean;
+  }>({
+    sessionNameByWindowId: new Map(),
+    windowsById: new Map(),
+    gui: null,
+    popoutPosture: false,
+  });
   // A click reserves the sequence before Chromium runs its transition callback.
   const overlaySeqRef = useRef(0);
   const switchPaintRef = useRef<SwitchPaint | null>(null);
@@ -3349,6 +3426,11 @@ function AppShell() {
   const deadlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Paint can keep waiting after the URL overlay has confirmed the tab.
   const switchWaitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bounded fallback timer for data-first cross-session switches on stream-mux:
+  // on localhost, tmux's first paint commits in ~4–8 ms and triggers navigate()
+  // immediately; on WAN or slow links, this 20 ms cap ensures the route still
+  // updates promptly so the URL, heading, and grace mask never stall.
+  const deferredNavigateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The raw snapshot array's identity is the "a new snapshot arrived" token; it
   // changes only when a sessions snapshot is received for this server.
   const snapshotTokenRef = useRef<unknown>(rawSessions);
@@ -3374,6 +3456,10 @@ function AppShell() {
     if (deadlineTimerRef.current !== null) {
       clearTimeout(deadlineTimerRef.current);
       deadlineTimerRef.current = null;
+    }
+    if (deferredNavigateTimerRef.current !== null) {
+      clearTimeout(deferredNavigateTimerRef.current);
+      deferredNavigateTimerRef.current = null;
     }
     clearSwitchWaitingTimer();
   }, [clearSwitchWaitingTimer]);
@@ -3477,6 +3563,10 @@ function AppShell() {
         graceMask?: boolean;
         estimatedEligibility?: boolean;
         gate?: ReturnType<typeof beginWindowSwitchGate>;
+        /** Skip the synchronous `setSwitchOverlay` React state update when a
+         *  route `navigate()` is already committing a new `windowParam` in the
+         *  same click turn, avoiding a redundant pre-route AppShell render. */
+        deferStateCommit?: boolean;
       },
     ) => {
       clearSwitchTimers();
@@ -3516,17 +3606,20 @@ function AppShell() {
       if (rendered?.server === target.server && rendered.windowId === target.windowId) {
         feedback?.setRenderedEligibility(rendered);
       }
-      commitOverlay(
-        startOverlay(
-          target.server,
-          target.windowId,
-          seq,
-          activeWindowRef.current?.windowId,
-          snapshotTokenRef.current,
-          opts.previousWindowId,
-          { hadPendingPredecessor, supersededWindowIds },
-        ),
+      const nextOverlay = startOverlay(
+        target.server,
+        target.windowId,
+        seq,
+        activeWindowRef.current?.windowId,
+        snapshotTokenRef.current,
+        opts.previousWindowId,
+        { hadPendingPredecessor, supersededWindowIds },
       );
+      if (opts.deferStateCommit) {
+        overlayRef.current = nextOverlay;
+      } else {
+        commitOverlay(nextOverlay);
+      }
       deadlineTimerRef.current = setTimeout(() => {
         deadlineTimerRef.current = null;
         const cur = overlayRef.current;
@@ -3587,7 +3680,7 @@ function AppShell() {
         selectEpoch: sessionsSelectMeta?.selectEpoch,
       }),
     );
-  }, [rawSessions, sessionsSelectMeta, activeWindow, switchOverlay, server, applyOverlayTransition]);
+  }, [rawSessions, sessionsSelectMeta, activeWindow, switchOverlay, windowParam, server, applyOverlayTransition]);
 
   useEffect(() => {
     if (!isSwitchTraceEnabled() || !windowParam) return;
@@ -3652,12 +3745,11 @@ function AppShell() {
 
   const { history } = useRouter();
   const navigationKey = useLocation({ select: (location) => location.state.__TSR_key });
-  const routeLocation = useLocation({
-    select: (location) => ({ pathname: location.pathname, hash: location.hash }),
+  const routeHash = useLocation({ select: (location) => location.hash });
+  const routePathname = useLocation({ select: (location) => location.pathname });
+  const committedPathname = useRouterState({
+    select: (s) => s.matches[s.matches.length - 1]?.pathname,
   });
-  const routeHash = routeLocation.hash;
-  const routePathname = routeLocation.pathname;
-  const committedPathname = lastMatch?.pathname;
   const consumedArrivalHashRef = useRef<string | null>(null);
   useEffect(() => {
     if (!windowParam || !effectiveWindow || popoutPosture) return;
@@ -3896,27 +3988,69 @@ function AppShell() {
       const { order, estimateTtySwitch, currentWindowId } = switchTransitionRef.current;
       const gated = estimateTtySwitch(windowId);
       const runSwitch = (gate?: ReturnType<typeof beginWindowSwitchGate>) => {
-        navigate({
-          to: "/$server/$window",
-          params: { server, window: windowId },
-          // Window switch (sidebar/palette click): clear the `?view=` param so
-          // the target window resolves its OWN view (localStorage + default
-          // hint), not the outgoing window's. Same-window lens switches go
-          // through `switchView`, which sets the param explicitly.
-          search: {},
-          // PUSH (no `replace`): a user-initiated window switch IS a
-          // navigation, so it creates a history entry the top-bar ◀ ▶ arrows
-          // can retrace (260715-m4xy). No dedup — w1→w5→w1 pushes three
-          // entries and Back retraces every hop. The two tmux/preference-driven
-          // navigates that MUST stay `replace` are the SSE URL-writeback effect
-          // (tmux corrections aren't user intent) and `switchView` (per-viewer
-          // lens toggles) — do not add `replace` back here.
-        });
+        const commitRoute = () => {
+          if (deferredNavigateTimerRef.current !== null) {
+            clearTimeout(deferredNavigateTimerRef.current);
+            deferredNavigateTimerRef.current = null;
+          }
+          if (seq !== overlaySeqRef.current) return;
+          navigate({
+            to: "/$server/$window",
+            params: { server, window: windowId },
+            // Window switch (sidebar/palette click): clear the `?view=` param so
+            // the target window resolves its OWN view (localStorage + default
+            // hint), not the outgoing window's. Same-window lens switches go
+            // through `switchView`, which sets the param explicitly.
+            search: {},
+            // PUSH (no `replace`): a user-initiated window switch IS a
+            // navigation, so it creates a history entry the top-bar ◀ ▶ arrows
+            // can retrace (260715-m4xy). No dedup — w1→w5→w1 pushes three
+            // entries and Back retraces every hop. The two tmux/preference-driven
+            // navigates that MUST stay `replace` are the SSE URL-writeback effect
+            // (tmux corrections aren't user intent) and `switchView` (per-viewer
+            // lens toggles) — do not add `replace` back here.
+          });
+        };
+
+        let eagerDispatched = false;
+        let routeCommittedByEager = false;
+        const finishEagerRoute = () => {
+          if (routeCommittedByEager) return;
+          routeCommittedByEager = true;
+          commitRoute();
+        };
+        const eagerCtx = eagerSwitchContextRef.current;
+        if (!eagerCtx.popoutPosture) {
+          const targetSession = eagerCtx.sessionNameByWindowId.get(windowId);
+          const targetWin = eagerCtx.windowsById.get(windowId);
+          if (
+            targetSession &&
+            targetWin &&
+            leaves(effectiveLayout(targetWin, eagerCtx.gui)).includes("tty")
+          ) {
+            eagerDispatched =
+              primarySwitchDispatchRef.current?.({
+                server,
+                windowId,
+                sessionName: targetSession,
+                onFirstPaintComplete: !gate ? finishEagerRoute : undefined,
+              }) ?? false;
+          }
+        }
         const posted = selectWindow(server, windowId);
         beginSwitch({ server, windowId }, {
           posted, startedAt, previousWindowId, seq, gate,
           graceMask: !gate, estimatedEligibility: gated,
+          deferStateCommit: !gate && windowId !== previousWindowId,
         });
+        if (eagerDispatched && !gate && windowId !== previousWindowId) {
+          // Let the ~2–8 ms local tmux `OP_SWITCH` + xterm write complete
+          // without being blocked behind React's route commit; cap the wait at
+          // 20 ms so WAN/slow links still commit the route promptly.
+          deferredNavigateTimerRef.current = setTimeout(finishEagerRoute, 20);
+        } else {
+          commitRoute();
+        }
         if (isMobile) dismissSidebar();
       };
 
@@ -4287,6 +4421,12 @@ function AppShell() {
     order: flatWindows.map((fw) => fw.window.windowId),
     estimateTtySwitch,
     currentWindowId: windowParam ?? "",
+  };
+  eagerSwitchContextRef.current = {
+    sessionNameByWindowId,
+    windowsById,
+    gui,
+    popoutPosture,
   };
 
   // Freshest-value refs for the instant-create path. `sessions`/`currentWindow`
@@ -7165,8 +7305,14 @@ function AppShell() {
     // would silently drop those handlers (R10). The merge is local
     // (`paletteActions` from THIS render + the globals-only channel), so the
     // handlers below never lag the registration slot by a commit.
-    const merged = [...paletteActions, ...paletteGlobals];
-    const fromPalette = (id: string) => merged.find((a) => a.id === id)?.onSelect;
+    const actionById = new Map<string, PaletteAction["onSelect"]>();
+    for (const a of paletteActions) {
+      if (!actionById.has(a.id)) actionById.set(a.id, a.onSelect);
+    }
+    for (const a of paletteGlobals) {
+      if (!actionById.has(a.id)) actionById.set(a.id, a.onSelect);
+    }
+    const fromPalette = (id: string) => actionById.get(id);
     // ttyOnly gate (260812-wfic R8): a binding flagged `ttyOnly` in the
     // registry yields NO handler unless the tty tile owns focus — handler
     // presence is the dispatcher contract, so the chord then falls through
@@ -7826,6 +7972,10 @@ function AppShell() {
     navigate,
     addToast,
   ]);
+  const handleToggleStatusBar = useCallback(
+    () => setStatusBarExpanded(!statusBarExpanded),
+    [setStatusBarExpanded, statusBarExpanded],
+  );
   const survivingWorkspaces = useMemo(
     () => servers.filter((s) => !isInfraServer(s.name)),
     [servers],
@@ -7854,7 +8004,7 @@ function AppShell() {
     <Sidebar
       showSectionRail={!showStatusBar}
       statusBarExpanded={statusBarExpanded}
-      onToggleStatusBar={() => setStatusBarExpanded(!statusBarExpanded)}
+      onToggleStatusBar={handleToggleStatusBar}
       currentServer={serverView === "not-found" ? null : server || null}
       currentSession={sessionName ?? null}
       currentWindowId={windowParam ?? null}
@@ -8112,7 +8262,7 @@ function AppShell() {
               // The history route commits before alignment starts its overlay.
               // Arm the same-session clear on that commit so the first redraw
               // replaces the previous tab's buffer.
-              clearOnWindowChange={clearOnHistoryRide || overlayTargets(switchOverlay, server, windowParam)}
+              clearOnWindowChange={clearOnHistoryRide || overlayTargets(overlayRef.current ?? switchOverlay, server, windowParam)}
               // The payload's window record: the code tile reads the shared
               // code root (`codeRootFor`), the web tile the active web tab.
               window={effectiveWindow}
@@ -8136,6 +8286,7 @@ function AppShell() {
               mobileActiveSlot={leaves(renderLayout).indexOf(mobileActiveTile)}
               wsRef={wsRef}
               focusRef={focusTerminalRef}
+              switchDispatchRef={primarySwitchDispatchRef}
               scrollLocked={scrollLocked}
               onSessionNotFound={
                 // The popout never navigates: a dead stream leaves the ended

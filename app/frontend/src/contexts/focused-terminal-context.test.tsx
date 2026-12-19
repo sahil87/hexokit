@@ -1,7 +1,11 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, act } from "@testing-library/react";
 import { useEffect, useRef } from "react";
-import { FocusedTerminalProvider, useFocusedTerminal } from "./focused-terminal-context";
+import {
+  FocusedTerminalProvider,
+  useFocusedTerminal,
+  useFocusedTerminalDispatch,
+} from "./focused-terminal-context";
 
 function FocusedView() {
   const { focused } = useFocusedTerminal();
@@ -78,5 +82,57 @@ describe("FocusedTerminalContext", () => {
       );
     });
     expect(screen.getByTestId("focused").textContent).toBe("null");
+  });
+
+  it("useFocusedTerminalDispatch exposes stable setFocused/getFocused without subscribing callers to state changes", () => {
+    let readerRenders = 0;
+    const latestGet: { current: (() => ReturnType<typeof useFocusedTerminal>["focused"]) | null } = {
+      current: null,
+    };
+
+    function ImperativeReader() {
+      readerRenders += 1;
+      const { getFocused } = useFocusedTerminalDispatch();
+      latestGet.current = getFocused;
+      return null;
+    }
+
+    function DispatchProducer({ windowId }: { windowId: string }) {
+      const wsRef = useRef<WebSocket | null>(null);
+      const containerRef = useRef<HTMLElement | null>(null);
+      const { setFocused } = useFocusedTerminalDispatch();
+      useEffect(() => {
+        setFocused({ wsRef, containerRef, server: "rk", session: "dev", windowId });
+      }, [setFocused, windowId]);
+      return null;
+    }
+
+    const { rerender } = render(
+      <FocusedTerminalProvider>
+        <DispatchProducer windowId="@1" />
+        <ImperativeReader />
+        <FocusedView />
+      </FocusedTerminalProvider>,
+    );
+
+    expect(readerRenders).toBe(1);
+    expect(latestGet.current?.()?.windowId).toBe("@1");
+    expect(screen.getByTestId("focused").textContent).toBe("rk/dev/@1");
+
+    act(() => {
+      rerender(
+        <FocusedTerminalProvider>
+          <DispatchProducer windowId="@2" />
+          <ImperativeReader />
+          <FocusedView />
+        </FocusedTerminalProvider>,
+      );
+    });
+
+    // Provider re-rendered its children only via our explicit rerender call,
+    // never from a second cascading context render after setFocused("@2").
+    expect(readerRenders).toBe(2);
+    expect(latestGet.current?.()?.windowId).toBe("@2");
+    expect(screen.getByTestId("focused").textContent).toBe("rk/dev/@2");
   });
 });

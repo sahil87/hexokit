@@ -645,3 +645,66 @@ test("validateComparison detects every invalid comparison condition and CLI --st
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("renderMarkdownReport renders side-by-side click-to-buffer vs animation-frame table with G2 verdict note when write_complete_ms is present", () => {
+  const before = buildSchemaV1({
+    browser: {
+      switch_cross_session_ms: {
+        p50: 66.5,
+        p95: 77.4,
+        p99: 78.3,
+        mask_rate: 0,
+        n: 20,
+        write_complete_ms: { p50: 54.2, p95: 63.7, p99: 69.2, n: 20 },
+        raf_wait_ms: { p50: 12.6, p95: 16.6, p99: 17.4, n: 20 },
+      },
+    },
+    meta: {
+      git_sha: "1111111111111111111111111111111111111111",
+      git_dirty: false,
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux", "stream-mux-paced"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      observed_relay: "mux",
+      observed_encoding: "zstd",
+      host: { os: "linux", arch: "x64", cpus: 8 },
+      wan: { enabled: false, rtt_ms: 0, mbit: 0 },
+    },
+  });
+
+  const after = buildSchemaV1({
+    browser: {
+      switch_cross_session_ms: {
+        p50: 27.3,
+        p95: 35.2,
+        p99: 36.1,
+        mask_rate: 0,
+        n: 20,
+        write_complete_ms: { p50: 6.2, p95: 8.2, p99: 8.4, n: 20 },
+        raf_wait_ms: { p50: 21.1, p95: 27.0, p99: 27.7, n: 20 },
+      },
+    },
+    meta: {
+      git_sha: "2222222222222222222222222222222222222222",
+      git_dirty: false,
+      tmux_version: "tmux 3.8a-hk7",
+      tmux_features: ["stream-mux", "stream-mux-paced"],
+      relay_mode: "mux",
+      enc_mode: "zstd",
+      observed_relay: "mux",
+      observed_encoding: "zstd",
+      host: { os: "linux", arch: "x64", cpus: 8 },
+      wan: { enabled: false, rtt_ms: 0, mbit: 0 },
+    },
+  });
+
+  const single = renderMarkdownReport(after);
+  assert.match(single, /#### Switch Latency Measures \(Click-to-Buffer vs Animation-Frame\)/);
+  assert.match(single, /\| Cross-session \(G2\) \| 6\.2 \/ 8\.2 \/ 8\.4 \| 27\.3 \/ 35\.2 \/ 36\.1 \| 21\.1 \/ 27\.0 \|/);
+  assert.match(single, /Original G2 verdict uses the animation-frame click-to-target-glyph metric/);
+
+  const diff = renderMarkdownReport(after, before);
+  assert.match(diff, /\| Cross-session \(G2\) \(Before\) \| 54\.2 \/ 63\.7 \/ 69\.2 \| 66\.5 \/ 77\.4 \/ 78\.3 \| 12\.6 \/ 16\.6 \|/);
+  assert.match(diff, /\| Cross-session \(G2\) \(After\) \| 6\.2 \/ 8\.2 \/ 8\.4 \| 27\.3 \/ 35\.2 \/ 36\.1 \| 21\.1 \/ 27\.0 \|/);
+});

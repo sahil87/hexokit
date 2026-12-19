@@ -71,7 +71,39 @@ import { nextWorkspaceNameForRepo, requestWorkspaceLauncher } from "@/lib/worksp
  * `shortcuts-overlay` chord resolves this entry's body through the merged
  * list, so chord and palette can never drift.
  */
-export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot): PaletteAction[] {
+function extractGlobalPaletteRouteKey(matches: ReadonlyArray<{ params?: unknown }>): string {
+  let serverParam = "";
+  let hasWindow = false;
+  let boardParam = "";
+  let hasBoard = false;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string; name?: string };
+    if (!serverParam && typeof p.server === "string") serverParam = p.server;
+    if (!hasWindow && typeof p.window === "string") hasWindow = true;
+    if (!hasBoard && typeof p.name === "string") {
+      boardParam = p.name;
+      hasBoard = true;
+    }
+  }
+  return `${hasBoard ? "1" : "0"}\0${hasWindow ? "1" : "0"}\0${serverParam}\0${boardParam}`;
+}
+
+function extractWindowParamFromMatches(
+  matches: ReadonlyArray<{ params?: unknown }> | undefined,
+): string | undefined {
+  if (!matches) return undefined;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const p = (matches[i]?.params ?? {}) as { window?: string };
+    if (typeof p.window === "string") return p.window;
+  }
+  return undefined;
+}
+
+export function useGlobalPaletteActions(
+  paletteOpen = false,
+  slot?: TopBarSlot | (() => TopBarSlot),
+  focusedPaneServer?: string,
+): PaletteAction[] {
   const {
     openHelp, preview, dismissPreview, older, newer, notice, noticeExpanded, toggleNoticeDetails, dismissNotice,
     noticeSettingsHref, followNoticeLink,
@@ -92,7 +124,9 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     ),
     [notice, noticeExpanded, toggleNoticeDetails, dismissNotice, noticeSettingsHref, followNoticeLink],
   );
-  const matches = useMatches();
+  const rawRouteKey = useMatches({
+    select: (matches) => extractGlobalPaletteRouteKey(matches),
+  });
   const router = useRouter();
   const navigate = useNavigate();
   const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont, setSidebarOpen } = useChromeDispatch();
@@ -127,23 +161,22 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // their presence determines the mode). Kept separate because the nav arms
   // differ: no not-found override, and the host route (no params) resolves to
   // the `"server"` arm (history pair + `Go: Host` only).
-  let serverParam: string | undefined;
-  let windowParam: string | undefined;
-  let boardParam: string | undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as {
-      server?: string;
-      window?: string;
-      name?: string;
-    };
-    if (serverParam === undefined && typeof p.server === "string") serverParam = p.server;
-    if (windowParam === undefined && typeof p.window === "string") windowParam = p.window;
-    if (boardParam === undefined && typeof p.name === "string") boardParam = p.name;
-  }
+  const routeKey = Array.isArray(rawRouteKey)
+    ? extractGlobalPaletteRouteKey(rawRouteKey)
+    : rawRouteKey;
+  const [hasBoardStr, hasWindowStr, serverStr, boardStr] = routeKey.split("\0");
+  const serverParam = serverStr || undefined;
+  const hasWindowParam = hasWindowStr === "1";
+  const boardParam = hasBoardStr === "1" ? boardStr : undefined;
+  const mockedWindowParam = Array.isArray(rawRouteKey)
+    ? extractWindowParamFromMatches(rawRouteKey)
+    : undefined;
+  const getCurrentWindowParam = () =>
+    mockedWindowParam ?? extractWindowParamFromMatches(router?.state?.matches);
   const navMode: NavMode =
-    boardParam !== undefined ? "board" : windowParam !== undefined ? "terminal" : "server";
+    boardParam !== undefined ? "board" : hasWindowParam ? "terminal" : "server";
   const navServer = navMode === "terminal" ? (serverParam ?? "") : "";
-  const agentLinkEntry = useAgentLinkNotice(serverParam, windowParam, slot);
+  const agentLinkEntry = useAgentLinkNotice(serverParam, getCurrentWindowParam, slot);
 
   // Navigation actions (260714-uco1) — palette parity (Constitution V) for the
   // top-bar history arrows + hierarchy dropdown, from the pure
@@ -530,7 +563,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       quakeCtx.server && !quakeCtx.target
         ? buildOperatorStartAction(
             quakeCtx.server,
-            windowParam !== undefined && serverParam === quakeCtx.server ? windowParam : undefined,
+            () =>
+              hasWindowParam && serverParam === quakeCtx.server
+                ? getCurrentWindowParam()
+                : undefined,
             (result) =>
               void navigate({
                 to: "/$server/$window",
@@ -539,7 +575,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
             (message) => addToast(message, "error"),
           )
         : null,
-    [quakeCtx.server, quakeCtx.target, serverParam, windowParam, navigate, addToast],
+    [quakeCtx.server, quakeCtx.target, serverParam, hasWindowParam, navigate, addToast, router, mockedWindowParam],
   );
 
   // Check now — the Activity header button's palette twin, listed whenever a
@@ -845,6 +881,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // actually render: the rendered page can host the sidebar and 2+ workspaces
   // are visible (`showWorkspaceHeaders` is true).
   const { servers: workspaceServers } = useSessionContext();
+  const resolvedFocusedServer =
+    focusedPaneServer ?? (typeof slot === "function" ? undefined : slot?.focusedPane?.server);
   const {
     isAll: isAllWorkspaces,
     showWorkspaceHeaders,
@@ -853,7 +891,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   } = useWorkspaceFilter({
     servers: workspaceServers,
     currentServer: routeServer,
-    focusedServer: slot?.focusedPane?.server,
+    focusedServer: resolvedFocusedServer,
   });
   const sidebarCanMount = useSidebarHostAvailable();
   const isMobile = useIsMobile();
@@ -882,7 +920,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
         id: `overview-server-${name}`,
         label: `Workspace: Overview ${name}`,
         onSelect: () => {
-          if (name !== serverParam || windowParam !== undefined) {
+          if (name !== serverParam || hasWindowParam) {
             navigate({ to: "/$server", params: { server: name } });
           }
           // The drawer covers the page on mobile; the overview is the point.
@@ -904,7 +942,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
           ]
         : []),
     ]);
-  }, [workspaceServers, showWorkspaceHeaders, sidebarCanMount, isMobile, serverParam, windowParam, navigate, setSidebarOpen]);
+  }, [workspaceServers, showWorkspaceHeaders, sidebarCanMount, isMobile, serverParam, hasWindowParam, navigate, setSidebarOpen]);
 
   // `Workspace: Create` is global, not route-scoped: the Host page and the
   // board have no AppShell to register it, and `+ New ▾`'s `Workspaces & repos…`

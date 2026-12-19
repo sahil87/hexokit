@@ -1433,10 +1433,21 @@ export function Sidebar({
       : null;
   const pendingScrollKeyRef = useRef<string | null>(null);
   const lastSelectionKeyRef = useRef<string | null>(null);
+  // A row clicked directly inside the sidebar is already visible on screen;
+  // skipping the redundant synchronous `scrollIntoView` avoids a forced layout
+  // reflow during tab switches while preserving autoscroll for keyboard
+  // navigation, palette picks, deep links, and external tmux switches.
+  const clickedScrollSkipKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (selectionKey !== lastSelectionKeyRef.current) {
       lastSelectionKeyRef.current = selectionKey;
-      pendingScrollKeyRef.current = selectionKey; // null selection disarms
+      if (selectionKey !== null && clickedScrollSkipKeyRef.current === selectionKey) {
+        clickedScrollSkipKeyRef.current = null;
+        pendingScrollKeyRef.current = null;
+      } else {
+        clickedScrollSkipKeyRef.current = null;
+        pendingScrollKeyRef.current = selectionKey; // null selection disarms
+      }
     }
     if (pendingScrollKeyRef.current === null) return;
     // Same scoped selector as the mobile drawer effect: the selected window
@@ -1819,6 +1830,14 @@ export function Sidebar({
   // state IS in some deps — that state is not touched by SSE ticks, so the
   // several-times-per-second churn never invalidates them; a real drag does,
   // which is correct and rare.) Follows the existing `toggleSession` pattern.
+  const handleClickedSelectWindow = useCallback(
+    (srv: string, sess: string, winId: string) => {
+      clickedScrollSkipKeyRef.current = `${srv}:${winId}`;
+      onSelectWindow(srv, sess, winId);
+    },
+    [onSelectWindow],
+  );
+
   const handleSessionRowKill = useCallback((server: string, name: string, count: number, ctrl: boolean) => {
     if (ctrl) {
       executeKillSession(server, name);
@@ -2137,7 +2156,7 @@ export function Sidebar({
                 selectedWindows={selectedWindows}
                 onWindowRowClick={handleWindowRowClick}
                 onToggleSession={toggleSession}
-                onSelectWindow={onSelectWindow}
+                onSelectWindow={handleClickedSelectWindow}
                 onWaitingBadgeClick={onWaitingBadgeClick}
                 onCreateWindow={onCreateWindow}
                 onCreateSession={onCreateSession}

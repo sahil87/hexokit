@@ -479,15 +479,9 @@ const EMPTY_SLICE: ServerSlice = {
   sessionsReceived: false,
 };
 
-/** Read `currentServer` from the matched route. Returns the server param when
- *  the deepest match has one (AppShell routes), otherwise `null` (board, index).
- *  Exported for the other route-param consumers (the quake terminal, the
- *  layout palette's Ask-operator gate) so the walk exists exactly once. */
-export function useCurrentServerFromRoute(): string | null {
-  const matches = useMatches();
-  // Walk matches from deepest first looking for a `server` param. This is
-  // resilient to the route-tree shape — `/$server/$window` puts
-  // `server` on the layout match while child matches inherit it.
+function extractServerFromMatches(
+  matches: ReadonlyArray<{ params?: unknown }>,
+): string | null {
   for (let i = matches.length - 1; i >= 0; i--) {
     const params = (matches[i]?.params ?? {}) as Record<string, string | undefined>;
     if (typeof params.server === "string" && params.server.length > 0) {
@@ -495,6 +489,19 @@ export function useCurrentServerFromRoute(): string | null {
     }
   }
   return null;
+}
+
+/** Read `currentServer` from the matched route. Returns the server param when
+ *  the deepest match has one (AppShell routes), otherwise `null` (board, index).
+ *  Exported for the other route-param consumers (the quake terminal, the
+ *  layout palette's Ask-operator gate) so the walk exists exactly once.
+ *  Uses a primitive selector so same-server tab switches do not re-render
+ *  `SessionProvider` or other server-scoped subscribers. */
+export function useCurrentServerFromRoute(): string | null {
+  const result = useMatches({
+    select: (matches) => extractServerFromMatches(matches),
+  });
+  return Array.isArray(result) ? extractServerFromMatches(result) : result;
 }
 
 export function SessionProvider({ children }: SessionProviderProps) {
