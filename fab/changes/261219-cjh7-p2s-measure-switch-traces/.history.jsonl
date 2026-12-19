@@ -1,0 +1,20 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-19T10:00:45Z"}
+{"args":"Execute only section 1 (p2s-measure) of /home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md. Instrument terminal switch stages and record reproducible benchmark metadata and individual trials. Include the supplied plan verbatim at fab/plans/sahil/perf/26-12-19-phase2-stabilization.md in the PR.","cmd":"fab-new","event":"command","ts":"2026-12-19T10:00:45Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T10:03:53Z"}
+{"action":"exit","duration_s":205,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T10:04:10Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T10:08:36Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T10:09:06Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"f7adbd75","rung":"pane","stage":"apply","ts":"2026-12-19T10:11:40Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-19T10:11:59Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-19T10:12:50Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-19T10:18:09Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-19T10:19:11Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-19T10:22:27Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-19T10:23:23Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-19T10:26:03Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-19T10:26:03Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-19T10:37:41Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-19T10:42:47Z"}
+{"action":"end","cli":"pi","duration_s":1874,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"f7adbd75","rung":"pane","stage":"apply","state":"done","ts":"2026-12-19T10:42:54Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2047,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T10:43:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T10:43:13Z"}

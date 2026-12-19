@@ -29,6 +29,9 @@ usage: just bench-terminal [flags]
   --enc <zstd|none>          Pass RK_TERMINAL_ENC=<val> to backend (default: zstd)
   --tmux-bin <path>          Use custom tmux binary (prepends dirname to PATH and
                              sets RK_TEST_STOCK_TMUX=1)
+  --tmux-rev <sha>           Optional tmux git revision recorded in JSON metadata
+  --trace-switch             Enable opt-in switch stage tracing during `switch`
+                             workloads (default: off)
   --label <name>             Human label recorded in JSON metadata
   -h, --help                 Show this help text
 EOF
@@ -43,6 +46,8 @@ only_raw="switch,echo,flood,board,go"
 relay="auto"
 enc="zstd"
 tmux_bin=""
+tmux_rev="${TMUX_REVISION:-}"
+trace_switch=0
 label=""
 
 need_arg() {
@@ -95,6 +100,14 @@ while [[ $# -gt 0 ]]; do
       need_arg "$1" "$#"
       tmux_bin="$2"
       shift
+      ;;
+    --tmux-rev)
+      need_arg "$1" "$#"
+      tmux_rev="$2"
+      shift
+      ;;
+    --trace-switch)
+      trace_switch=1
       ;;
     --label)
       need_arg "$1" "$#"
@@ -271,9 +284,16 @@ trap 'exit 129' HUP
 
 collect_metadata() {
   local root="$1" pass_label="$2" meta_out="$3"
-  local sha tmux_ver feats_raw meta_tmux_dir
-  sha="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
+  local sha dirty_out git_dirty tmux_ver resolved_tmux feats_raw meta_tmux_dir
+  sha="$(git -C "$root" rev-parse HEAD 2>/dev/null || echo "unknown")"
+  dirty_out="$(git -C "$root" status --porcelain 2>/dev/null || true)"
+  if [[ -n "$dirty_out" ]]; then
+    git_dirty="true"
+  else
+    git_dirty="false"
+  fi
   tmux_ver="$(tmux -V 2>/dev/null || echo "unknown")"
+  resolved_tmux="$(command -v tmux 2>/dev/null || true)"
 
   # Probe #{hexokit_features} on a completely isolated ephemeral socket dir.
   meta_tmux_dir="$(mktemp -d "${TMPDIR:-/tmp}/rk-bench-meta.XXXXXXXX")"
@@ -286,33 +306,63 @@ collect_metadata() {
 
   META_LABEL="$pass_label" \
   META_SHA="$sha" \
+  META_DIRTY="$git_dirty" \
+  META_TMUX_BIN="$resolved_tmux" \
+  META_TMUX_REV="$tmux_rev" \
   META_TMUX_VER="$tmux_ver" \
   META_TMUX_FEATS="$feats_raw" \
   META_RELAY="$relay" \
+  META_ENC="$enc" \
+  META_TRACE_SWITCH="$trace_switch" \
   META_WAN_ENABLED="$wan_enabled" \
+  META_WAN_REQ_ENABLED="$([[ -n "$wan" ]] && echo true || echo false)" \
+  META_WAN_REQ_RTT="$([[ -n "$wan" ]] && echo 100 || echo 0)" \
+  META_WAN_REQ_MBIT="$([[ -n "$wan" ]] && echo 20 || echo 0)" \
   META_WAN_RTT="$wan_rtt" \
   META_WAN_MBIT="$wan_mbit" \
   META_WAN_NOTE="$wan_note" \
   node -e '
+    const crypto = require("node:crypto");
     const fs = require("node:fs");
     const os = require("node:os");
     const feats = (process.env.META_TMUX_FEATS || "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+    let tmuxBin = "";
+    let tmuxSha256 = "";
+    if (process.env.META_TMUX_BIN) {
+      try {
+        tmuxBin = fs.realpathSync(process.env.META_TMUX_BIN);
+        tmuxSha256 = crypto.createHash("sha256").update(fs.readFileSync(tmuxBin)).digest("hex");
+      } catch {
+        tmuxBin = process.env.META_TMUX_BIN;
+      }
+    }
     const wan = {
       enabled: process.env.META_WAN_ENABLED === "true",
       rtt_ms: Number(process.env.META_WAN_RTT || 0),
       mbit: Number(process.env.META_WAN_MBIT || 0),
+      requested: {
+        enabled: process.env.META_WAN_REQ_ENABLED === "true",
+        rtt_ms: Number(process.env.META_WAN_REQ_RTT || 0),
+        mbit: Number(process.env.META_WAN_REQ_MBIT || 0),
+      },
       ...(process.env.META_WAN_NOTE ? { note: process.env.META_WAN_NOTE } : {}),
     };
     const doc = {
       timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       label: process.env.META_LABEL || "",
       git_sha: process.env.META_SHA || "unknown",
+      git_dirty: process.env.META_DIRTY === "true",
+      ...(tmuxBin ? { tmux_bin: tmuxBin } : {}),
+      ...(tmuxSha256 ? { tmux_sha256: tmuxSha256 } : {}),
+      ...(process.env.META_TMUX_REV ? { tmux_revision: process.env.META_TMUX_REV } : {}),
       tmux_version: process.env.META_TMUX_VER || "unknown",
       tmux_features: feats,
       relay_mode: process.env.META_RELAY || "auto",
+      enc_mode: process.env.META_ENC || "zstd",
+      trace_switch: process.env.META_TRACE_SWITCH === "1",
       host: { os: os.platform(), arch: os.arch(), cpus: os.cpus().length },
       wan,
     };
@@ -328,6 +378,7 @@ run_pass() {
   local go_file="$pass_dir/go.txt"
   local browser_file="$pass_dir/browser.json"
   local meta_file="$pass_dir/meta.json"
+  local wan_state_file="$pass_dir/wan-state.json"
 
   collect_metadata "$root" "$pass_label" "$meta_file"
 
@@ -360,6 +411,9 @@ run_pass() {
       "BENCH_BROWSER_OUT_JSON=$browser_file"
       "BENCH_ONLY=$browser_only_csv"
       "BENCH_RELAY=$relay"
+      "BENCH_ENC=$enc"
+      "BENCH_TRACE_SWITCH=$trace_switch"
+      "BENCH_WAN_STATE_FILE=$wan_state_file"
       "BENCH_WAN_ENABLED=$wan_enabled"
       "BENCH_WAN_RTT=$wan_rtt"
       "BENCH_WAN_MBIT=$wan_mbit"
@@ -376,6 +430,7 @@ run_pass() {
   local -a report_args=(--meta "$meta_file" --save "$out_json")
   [[ "$has_browser" -eq 1 && -f "$browser_file" ]] && report_args+=(--browser "$browser_file")
   [[ "$has_go" -eq 1 && -f "$go_file" ]] && report_args+=(--go "$go_file")
+  [[ -f "$wan_state_file" ]] && report_args+=(--wan-state "$wan_state_file")
   [[ -n "$compare_file" ]] && report_args+=(--compare "$compare_file")
 
   if [[ -n "$compare_file" || -z "$before" || "$pass_label" != before* ]]; then

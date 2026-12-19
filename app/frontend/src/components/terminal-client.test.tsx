@@ -2761,3 +2761,94 @@ describe("TerminalClient — shell host-cycling chord", () => {
     expect(handler(altPageDown())).toBe(true);
   });
 });
+
+describe("TerminalClient switch stage tracing", () => {
+  beforeEach(stubConnectionEnv);
+
+  afterEach(async () => {
+    cleanup();
+    const trace = await import("@/lib/switch-trace");
+    trace.disableSwitchTrace();
+    trace.clearSwitchTrace();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("passes 1 argument (no callback closure) to terminal.write when tracing is disabled", async () => {
+    const trace = await import("@/lib/switch-trace");
+    trace.disableSwitchTrace();
+    trace.clearSwitchTrace();
+
+    renderTerminalClient(false);
+    await act(async () => {});
+    await act(async () => {});
+    expect(MockStream.instances.length).toBeGreaterThan(0);
+    const stream = MockStream.instances.at(-1)!;
+    const term = terminalSpies();
+    term.write.mockClear();
+
+    act(() => {
+      stream.emitOpened(false);
+      stream.emitData("hi");
+    });
+
+    expect(term.write).toHaveBeenCalledTimes(1);
+    expect(term.write.mock.calls[0]).toHaveLength(1);
+    expect(trace.getSwitchTraceSnapshot().events).toHaveLength(0);
+  });
+
+  it("records payload-free first_matching_data, xterm_write_start, xterm_write_complete, and first_raf_observed with host/borrowed role when enabled", async () => {
+    const trace = await import("@/lib/switch-trace");
+    trace.clearSwitchTrace();
+    trace.enableSwitchTrace();
+    trace.beginSwitchTraceNav({
+      navId: 33,
+      server: "default",
+      fromWindowId: "@0",
+      targetWindowId: "@1",
+      monoMs: 100,
+    });
+
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <TerminalClient
+            sessionName="test-session"
+            windowId="@8"
+            server="default"
+            wsRef={createWsRef()}
+            isolate={true}
+          />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+
+    await act(async () => {});
+    await act(async () => {});
+    expect(MockStream.instances.length).toBeGreaterThan(0);
+    const stream = MockStream.instances.at(-1)!;
+    const term = terminalSpies();
+    term.write.mockImplementation((_data: unknown, cb?: () => void) => {
+      cb?.();
+    });
+
+    act(() => {
+      stream.emitOpened(true);
+      stream.emitData("SECRET_TERMINAL_OUTPUT");
+    });
+    act(() => {
+      runRafCallbacks();
+    });
+
+    const snap = trace.getSwitchTraceSnapshot();
+    const firstData = snap.events.find((e) => e.stage === "first_matching_data");
+    const writeComplete = snap.events.find((e) => e.stage === "xterm_write_complete");
+    const firstRaf = snap.events.find((e) => e.stage === "first_raf_observed");
+    expect(firstData?.role).toBe("borrowed");
+    expect(firstData?.bytes).toBe("SECRET_TERMINAL_OUTPUT".length);
+    expect(writeComplete?.role).toBe("borrowed");
+    expect(firstRaf?.role).toBe("borrowed");
+    expect(JSON.stringify(snap)).not.toContain("SECRET_TERMINAL_OUTPUT");
+  });
+});

@@ -1407,3 +1407,104 @@ describe("RelayMux zstd negotiation and decoding", () => {
     mux.close();
   });
 });
+
+describe("RelayMux opt-in switch tracing", () => {
+  let locationStub: { protocol: string; host: string; search?: string };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockWebSocket.instances = [];
+    locationStub = { protocol: "http:", host: "localhost:3000", search: "" };
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    vi.stubGlobal("window", { location: locationStub });
+  });
+
+  afterEach(async () => {
+    const mod = await import("./switch-trace");
+    mod.disableSwitchTrace();
+    mod.clearSwitchTrace();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("omits ?trace=switch and records zero trace events when switch tracing is disabled", async () => {
+    const trace = await import("./switch-trace");
+    trace.disableSwitchTrace();
+    trace.clearSwitchTrace();
+
+    const mux = new RelayMux();
+    const s = mux.openStream({ server: "default", windowId: "@1", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+    expect(ws.url).toBe("ws://localhost:3000/ws/terminals?enc=zstd");
+
+    ws.emitControl({ op: "opened", id: 1, mux: true });
+    s.switchWindow({ windowId: "@2", cols: 80, rows: 24 });
+    s.close();
+
+    expect(trace.getSwitchTraceSnapshot().events).toHaveLength(0);
+    mux.close();
+  });
+
+  it("forwards ?trace=switch, records stream stages with host/borrowed roles, and aligns backend traces", async () => {
+    const trace = await import("./switch-trace");
+    trace.clearSwitchTrace();
+    trace.enableSwitchTrace();
+    trace.beginSwitchTraceNav({
+      navId: 9,
+      server: "default",
+      fromWindowId: "@1",
+      targetWindowId: "@2",
+      monoMs: 100,
+    });
+
+    const mux = new RelayMux();
+    const host = mux.openStream({ server: "default", windowId: "@2", cols: 80, rows: 24 });
+    const borrowed = mux.openStream({
+      server: "default",
+      windowId: "@8",
+      cols: 60,
+      rows: 24,
+      isolate: true,
+    });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+    expect(ws.url).toBe("ws://localhost:3000/ws/terminals?enc=zstd&trace=switch");
+
+    const syncPromise = trace.syncBackendClock();
+    const syncFrames = controlsOfOp(ws, "trace_sync");
+    expect(syncFrames).toHaveLength(1);
+    const seq = Number(syncFrames[0].seq);
+    const clientMonoMs = Number(syncFrames[0].clientMonoMs);
+    ws.emitControl({ op: "trace_sync_ack", seq, clientMonoMs, serverMonoMs: clientMonoMs + 500 });
+    const aligned = await syncPromise;
+    expect(aligned).not.toBeNull();
+
+    ws.emitControl({ op: "opened", id: 1, mux: true });
+    ws.emitControl({ op: "opened", id: 2, mux: true });
+    ws.emitControl({
+      op: "trace",
+      stage: "first_data",
+      id: 2,
+      windowId: "@8",
+      isolate: true,
+      mux: true,
+      bytes: 128,
+      serverMonoMs: clientMonoMs + 510,
+    });
+    host.switchWindow({ windowId: "@3", cols: 80, rows: 24 });
+    ws.emitControl({ op: "closed", id: 2, code: 1000, reason: "closed" });
+    host.close();
+
+    const snap = trace.getSwitchTraceSnapshot();
+    expect(snap.events.some((e) => e.stage === "stream_open_send" && e.role === "host")).toBe(true);
+    expect(snap.events.some((e) => e.stage === "stream_open_send" && e.role === "borrowed")).toBe(true);
+    expect(snap.events.some((e) => e.stage === "stream_opened_recv" && e.role === "borrowed")).toBe(true);
+    expect(snap.events.some((e) => e.stage === "backend_stream_first_data" && e.role === "borrowed" && e.bytes === 128)).toBe(true);
+    expect(snap.events.some((e) => e.stage === "stream_switch_send" && e.windowId === "@3")).toBe(true);
+    expect(snap.events.some((e) => e.stage === "stream_close_send" && e.role === "host")).toBe(true);
+    expect(snap.events.some((e) => e.stage === "stream_closed_recv" && e.role === "borrowed")).toBe(true);
+    mux.close();
+  });
+});
