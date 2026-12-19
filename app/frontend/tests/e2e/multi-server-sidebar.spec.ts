@@ -121,8 +121,9 @@ test.describe("Multi-server sidebar", () => {
 
   /**
    * Proves: navigating to a tab in another workspace in the multi-server left
-   * tree keeps the previously open workspace tree expanded (both immediately
-   * and after reload) instead of auto-collapsing it.
+   * tree keeps the previously open workspace tree expanded instead of
+   * auto-collapsing it, without implicitly writing the untouched workspace's
+   * saved fold key in `localStorage`.
    *
    * Steps:
    * 1. Navigate to `/${TMUX_SERVER_A}` with `all` scope and no pre-seeded
@@ -130,9 +131,11 @@ test.describe("Multi-server sidebar", () => {
    *    session (`${TEST_SESSION_A}`) is visible.
    * 2. Expand server B's tree and click its window row (`msb-b-win`) to
    *    navigate into `/${TMUX_SERVER_B}/<N>`.
-   * 3. Assert server A's group toggle remains `aria-expanded="true"` and
-   *    `${TEST_SESSION_A}` stays visible.
-   * 4. Reload the page and assert both server A and server B remain expanded.
+   * 3. Assert server A's group toggle remains `aria-expanded="true"`,
+   *    `${TEST_SESSION_A}` stays visible, and server A's saved fold key was
+   *    not written implicitly.
+   * 4. Click server A's window row (`msb-a-win`) and assert server B stays
+   *    expanded too.
    */
   test("navigating to a tab in another workspace keeps the older workspace tree open", async ({
     page,
@@ -158,15 +161,22 @@ test.describe("Multi-server sidebar", () => {
     await tabB.click();
     await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER_B}/\\d+(?:$|[/?#])`));
 
-    // Server A's tree MUST stay expanded after switching to server B.
+    // Server A's tree MUST stay expanded after switching to server B, without
+    // implicitly mutating its saved localStorage fold key.
     await expect(groupAToggle).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByLabel(`Navigate to ${TEST_SESSION_A}`).first()).toBeVisible();
+    expect(
+      await page.evaluate((k) => localStorage.getItem(k), `hexokit-panel-sessions-${TMUX_SERVER_A}`),
+    ).toBeNull();
 
-    // Reloading preserves both open workspace trees.
-    await page.reload();
-    await expect(groupAToggle).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    // Navigating back to server A keeps both workspace trees open.
+    const tabA = page.locator("aside[aria-label='Sidebar']").getByText("msb-a-win").first();
+    await expect(tabA).toBeVisible({ timeout: 10_000 });
+    await tabA.click();
+    await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER_A}/\\d+(?:$|[/?#])`));
+    await expect(groupAToggle).toHaveAttribute("aria-expanded", "true");
     await expect(
       page.locator(`[data-server='${TMUX_SERVER_B}'] button[aria-expanded]`),
-    ).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    ).toHaveAttribute("aria-expanded", "true");
   });
 });

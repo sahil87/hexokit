@@ -432,18 +432,18 @@ export function Sidebar({
     [serverSectionsOpen, defaultOpenServer],
   );
 
-  // Latch an untouched default-open workspace as explicitly open when
+  // Latch an untouched default-open workspace as open in React state when
   // workspace headers are visible so navigating to a tab in another workspace
-  // does not auto-collapse the older workspace tree (StrictMode-safe: check
-  // and persist outside the pure state updater; never overwrite an explicit
-  // "false" or write during single-workspace `current` scope).
+  // does not auto-collapse the older workspace tree. Never writes localStorage
+  // (explicit chevron toggles own persisted fold keys, preserving the
+  // workspace-header-overview contract that navigation never mutates saved
+  // fold keys) and never overrides an explicit stored "false".
   useEffect(() => {
     if (!showWorkspaceHeaders || !defaultOpenServer) return;
     if (serverSectionsOpen[defaultOpenServer] !== undefined) return;
     try {
       const stored = localStorage.getItem(`hexokit-panel-sessions-${defaultOpenServer}`);
       if (stored === "false" || stored === "true") return;
-      localStorage.setItem(`hexokit-panel-sessions-${defaultOpenServer}`, "true");
     } catch {
       // localStorage unavailable
     }

@@ -777,14 +777,14 @@ describe("Sidebar — per-server group toggle under StrictMode (mss7)", () => {
     expect(localStorage.getItem("hexokit-panel-sessions-alpha")).toBe("false");
   });
 
-  it("keeps the older workspace tree expanded when navigating to a tab in another workspace", () => {
+  it("keeps the older workspace tree expanded when navigating to a tab in another workspace without writing localStorage", () => {
     const { rerender } = renderSidebar({ currentServer: "primary", strict: true });
 
-    // primary is open by default and latched open in storage.
+    // primary is open by default and latched in React state without mutating localStorage.
     expect(
       screen.getByRole("button", { name: /Collapse primary groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
-    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("true");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBeNull();
 
     // Expand alpha, then navigate to a tab in alpha (currentServer changes).
     fireEvent.click(screen.getByRole("button", { name: /Expand alpha groups/ }));
@@ -797,6 +797,7 @@ describe("Sidebar — per-server group toggle under StrictMode (mss7)", () => {
     expect(
       screen.getByRole("button", { name: /Collapse alpha groups/ }),
     ).toHaveAttribute("aria-expanded", "true");
+    expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBeNull();
 
     // Clicking primary's header still collapses it on the first click under StrictMode.
     fireEvent.click(screen.getByRole("button", { name: /Collapse primary groups/ }));

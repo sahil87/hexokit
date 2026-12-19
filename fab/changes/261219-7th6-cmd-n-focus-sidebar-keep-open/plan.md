@@ -35,11 +35,11 @@ Pressing `Escape` inside `WorkspaceLauncherOverlay` (with no active drawer and n
 ### Sidebar: Workspace Tree Keep-Open on Cross-Workspace Navigation
 
 #### R4: Latch Untouched Default-Open Workspace on Multi-Workspace Display
-When `Sidebar` renders multiple workspace headers (`showWorkspaceHeaders === true`) and `defaultOpenServer` (`currentServer ?? storedServer`) has no explicit stored preference (`serverSectionsOpen[defaultOpenServer] === undefined` and `localStorage["hexokit-panel-sessions-" + defaultOpenServer]` is `null`), `Sidebar` MUST latch that workspace as open in both `serverSectionsOpen` and `localStorage` (`"true"`). Navigating to a tab in another workspace MUST NOT auto-collapse the previously open workspace tree. Explicit `"false"` preferences MUST NEVER be overwritten, single-workspace `current`-only scope (`showWorkspaceHeaders === false`) MUST NOT write per-server keys, and React 19 StrictMode double-invocation MUST remain safe so a single click on the workspace header still collapses it.
+When `Sidebar` renders multiple workspace headers (`showWorkspaceHeaders === true`) and `defaultOpenServer` (`currentServer ?? storedServer`) has no explicit stored preference (`serverSectionsOpen[defaultOpenServer] === undefined` and `localStorage["hexokit-panel-sessions-" + defaultOpenServer]` is `null`), `Sidebar` MUST latch that workspace as open in `serverSectionsOpen` (React state only, without writing `localStorage`, preserving the contract that explicit chevron toggles own saved fold keys and workspace-header navigation never mutates `localStorage`). Navigating to a tab in another workspace MUST NOT auto-collapse the previously open workspace tree. Explicit `"false"` preferences MUST NEVER be overridden, single-workspace `current`-only scope (`showWorkspaceHeaders === false`) MUST do nothing, and React 19 StrictMode double-invocation MUST remain safe so a single click on the workspace header still collapses it.
 
 - **GIVEN** the sidebar is in `All` (or multi-select) workspace scope (`showWorkspaceHeaders === true`) on workspace `A` with no stored `hexokit-panel-sessions-A` key
 - **WHEN** the user expands workspace `B` and clicks a tab inside workspace `B` (changing `currentServer` to `B`)
-- **THEN** workspace `A`'s tree remains expanded (`aria-expanded="true"`) both immediately and after reload
+- **THEN** workspace `A`'s tree remains expanded (`aria-expanded="true"`) without implicitly writing `hexokit-panel-sessions-A`
 - **AND** clicking workspace `A`'s collapse header collapses it on the first click and persists `"false"`
 
 ### Design Decisions
@@ -51,9 +51,9 @@ When `Sidebar` renders multiple workspace headers (`showWorkspaceHeaders === tru
 *Introduced by*: 261219-7th6-cmd-n-focus-sidebar-keep-open
 
 #### Latch untouched `defaultOpenServer` open in multi-workspace sidebar trees
-**Decision**: When `showWorkspaceHeaders === true` and `defaultOpenServer` has no stored preference (`serverSectionsOpen[s] === undefined` and `localStorage` is `null`), latch it as `"true"` in `localStorage` and `true` in `serverSectionsOpen` via a StrictMode-safe `useEffect`.
-**Why**: Relying on the transient `server === defaultOpenServer` fallback caused the previously active workspace tree to auto-collapse the instant the user clicked a tab in another workspace; latching only when `showWorkspaceHeaders` is true and the key is unset keeps open trees stable across navigation and reloads without clobbering explicit `"false"` folds or polluting keys during single-workspace `current` scope.
-**Rejected**: Defaulting all workspaces to open (overwhelms multi-workspace sidebars); latching in React state only without persisting (re-collapses the previous workspace on page reload).
+**Decision**: When `showWorkspaceHeaders === true` and `defaultOpenServer` has no stored preference (`serverSectionsOpen[s] === undefined` and `localStorage` is `null`), latch it as `true` in `serverSectionsOpen` (React state only, without writing `localStorage`) via a StrictMode-safe `useEffect`.
+**Why**: Relying on the transient `server === defaultOpenServer` fallback caused the previously active workspace tree to auto-collapse the instant the user clicked a tab in another workspace; latching in React state keeps open trees stable across navigation while keeping `localStorage["hexokit-panel-sessions-{server}"]` owned solely by explicit chevron toggles (preserving `workspace-header-overview.spec.ts`'s contract that navigation never writes saved fold keys).
+**Rejected**: Defaulting all workspaces to open (overwhelms multi-workspace sidebars); persisting `"true"` to `localStorage` on navigation (mutates saved fold keys on workspace-header name clicks).
 *Introduced by*: 261219-7th6-cmd-n-focus-sidebar-keep-open
 
 ### Deprecated Requirements
