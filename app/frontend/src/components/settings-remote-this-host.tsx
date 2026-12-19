@@ -7,6 +7,7 @@ import {
   type HostListEntry,
 } from "@/api/client";
 import { controlClass } from "@/components/control";
+import { INPUT_COARSE, INPUT_FOCUS } from "@/components/controls";
 import { SETTINGS_TOGGLE_BASE, settingsButtonClass } from "@/components/settings-controls";
 import { BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
 import type { SettingsRegistry } from "@/components/settings-registry-seam";
@@ -20,7 +21,7 @@ import {
   useTextSettingDraft,
 } from "@/components/text-setting-core";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
-import type { ShellServer } from "@/lib/shell";
+import { expectShellTailscaleRename, isShell, type ShellServer } from "@/lib/shell";
 import { hostReach } from "@/lib/shell-strip";
 import type { TailscaleSignal } from "@/lib/tailscale-signal";
 
@@ -37,6 +38,7 @@ export interface SettingsRemoteThisHostProps {
   status: TailscaleSignal;
   registry: RemoteRegistrySlice;
   onStatusUpdate: (next: TailscaleSignal) => void;
+  onRequestRenameSelf?: () => void;
   showPeers: boolean;
   remotePeers: HostListEntry[];
   peersLoading: boolean;
@@ -106,6 +108,20 @@ function TailscaleProgressStrip({ status }: { status: TailscaleSignal }) {
       {status.state === "ready" && (status.account || status.tailnet) && (
         <p className="text-[10px] text-text-secondary break-words">
           {[status.account, status.tailnet].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {status.canonicalUrl !== "" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <code data-testid="remote-canonical-url" className="min-w-0 break-all text-xs text-text-primary">
+            {status.canonicalUrl}
+          </code>
+          <CopyValueButton value={status.canonicalUrl} label="Copy canonical URL" />
+        </div>
+      )}
+      {status.hostnameSuffixed && status.assignedHostname && (
+        <p data-testid="tailscale-strip-suffixed" className="text-[10px] text-signal-yellow">
+          Node name collided: assigned <code className="text-text-primary">{status.assignedHostname}</code> (change
+          under Advanced Tailscale → Tailnet node name).
         </p>
       )}
     </div>
@@ -228,47 +244,159 @@ function TailscaleHostnameRow({
 }) {
   const regHostname = registry.settingValue("tailscale.hostname");
   const value = typeof regHostname === "string" ? regHostname : "";
-  const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(
-    value,
-    async (trimmed) => {
-      const next = await postTailscaleRename(trimmed === "" ? null : trimmed);
-      onStatusUpdate(next);
-      registry.syncEntryValue?.("tailscale.hostname", trimmed === "" ? null : trimmed);
-    },
-  );
-
   const fallbackPlaceholder = hostName ? `hk-${hostName}` : "hk-host";
+  const activeNodeName = status.assignedHostname || status.desiredHostname || fallbackPlaceholder;
+  const currentEffective = (value || status.desiredHostname || activeNodeName).trim();
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(currentEffective);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const inShell = isShell();
+  const draftTrim = draft.trim();
+  const missingHkPrefix = draftTrim !== "" && !draftTrim.toLowerCase().startsWith("hk-");
+  const canSubmit =
+    value !== ""
+      ? draftTrim !== value.trim()
+      : draftTrim !== "" && draftTrim !== currentEffective;
+
+  const openChange = () => {
+    setDraft(currentEffective);
+    setError("");
+    setEditing(true);
+  };
+
+  const handleRename = async () => {
+    if (!canSubmit || submitting) return;
+    const nextValue = draftTrim === "" ? null : draftTrim;
+    const targetNode = draftTrim.toLowerCase();
+    const matchesCurrent =
+      targetNode === status.assignedHostname.trim().toLowerCase() ||
+      targetNode === status.desiredHostname.trim().toLowerCase();
+    setSubmitting(true);
+    setError("");
+    try {
+      if (inShell && status.tailnet && targetNode !== "" && !matchesCurrent) {
+        await expectShellTailscaleRename(`https://${targetNode}.${status.tailnet}`);
+      }
+      const next = await postTailscaleRename(nextValue);
+      onStatusUpdate(next);
+      registry.syncEntryValue?.("tailscale.hostname", nextValue);
+      setEditing(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : "Failed to rename tailnet node");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <PreferenceRow
-      label="Hostname"
-      sublabel="Tailnet node name; empty uses the default"
+      label="Tailnet node name"
+      sublabel="Changes the *.ts.net URL (not the display name)"
       meta="tailscale.hostname"
       scope="host"
-      htmlFor="settings-tailscale-hostname"
+      htmlFor={editing ? "settings-tailscale-hostname" : undefined}
     >
-      <input
-        id="settings-tailscale-hostname"
-        type="text"
-        value={draft}
-        onChange={onChange}
-        onBlur={handleCommit}
-        onKeyDown={onKeyDown}
-        placeholder={status.desiredHostname || fallbackPlaceholder}
-        spellCheck={false}
-        autoComplete="off"
-        className={textSettingInputClass}
-      />
-      <TextSettingError error={error} />
-      {status.fqdn && (
-        <p className="mt-1 text-[10px] text-text-secondary break-all">
-          FQDN: <code className="text-text-primary">{status.fqdn}</code>
-        </p>
-      )}
-      {status.hostnameSuffixed && status.assignedHostname && (
-        <p data-testid="tailscale-hostname-suffixed" className="mt-1 text-[10px] text-signal-yellow">
-          Tailscale assigned <code className="text-text-primary">{status.assignedHostname}</code> because{" "}
-          <code>{status.desiredHostname}</code> was already taken on the tailnet.
-        </p>
+      {!editing ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <code data-testid="tailscale-active-node-name" className="text-xs text-text-primary">
+              {activeNodeName}
+            </code>
+            <button type="button" className={chipClass} onClick={openChange}>
+              Change…
+            </button>
+          </div>
+          {status.fqdn && (
+            <p className="mt-1 text-[10px] text-text-secondary break-all">
+              FQDN: <code className="text-text-primary">{status.fqdn}</code>
+            </p>
+          )}
+          {status.hostnameSuffixed && status.assignedHostname && (
+            <p data-testid="tailscale-hostname-suffixed" className="mt-1 text-[10px] text-signal-yellow">
+              Tailscale assigned <code className="text-text-primary">{status.assignedHostname}</code> because{" "}
+              <code>{status.desiredHostname}</code> was already taken on the tailnet.
+            </p>
+          )}
+        </>
+      ) : (
+        <div
+          data-testid="tailscale-rename-panel"
+          className="rounded border border-border bg-bg-card p-2.5 space-y-2"
+        >
+          <input
+            id="settings-tailscale-hostname"
+            type="text"
+            value={draft}
+            disabled={submitting}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                if (!submitting) {
+                  setEditing(false);
+                  setError("");
+                }
+              }
+            }}
+            placeholder={status.desiredHostname || fallbackPlaceholder}
+            spellCheck={false}
+            autoComplete="off"
+            className={`w-full max-w-[420px] bg-bg-inset text-text-primary px-2 py-1 border border-border rounded text-xs ${INPUT_COARSE} ${INPUT_FOCUS} placeholder:text-text-secondary`}
+          />
+          {missingHkPrefix ? (
+            <p data-testid="tailscale-prefix-warning" className="text-[10px] text-signal-yellow">
+              <code>{draftTrim}</code> has no <code>hk-</code> prefix — if system <code>tailscaled</code> already uses{" "}
+              <code>{draftTrim}</code> on the tailnet, Tailscale will suffix it to <code>{draftTrim}-1</code>.
+            </p>
+          ) : (
+            draftTrim !== "" &&
+            status.tailnet && (
+              <p className="text-[10px] text-text-secondary break-all">
+                New URL will be{" "}
+                <code className="text-text-primary">{`https://${draftTrim.toLowerCase()}.${status.tailnet}`}</code>
+              </p>
+            )
+          )}
+          <p className="text-[10px] text-text-secondary">
+            Changes this host&apos;s HTTPS URL and briefly reconnects active sessions.
+            {inShell ? " Desktop Shell will auto-migrate to the new URL." : ""}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!canSubmit || submitting}
+              onClick={() => void handleRename()}
+              className={controlClass({
+                variant: "wide",
+                disabled: !canSubmit || submitting,
+                className: "px-2.5 text-xs border-accent-green/60 text-accent-green",
+              })}
+            >
+              {submitting ? "Renaming & waiting for cert…" : "Rename & reconnect"}
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setEditing(false);
+                setError("");
+              }}
+              className={controlClass({
+                variant: "confirm",
+                className: "px-2.5 text-xs",
+              })}
+            >
+              Cancel
+            </button>
+          </div>
+          <TextSettingError error={error} />
+        </div>
       )}
     </PreferenceRow>
   );
@@ -327,11 +455,13 @@ function TailscaleAccessRow({
 }
 
 function TailscaleAdvancedDisclosure({
+  hostName,
   enabled,
   status,
   registry,
   onStatusUpdate,
 }: {
+  hostName: string;
   enabled: boolean;
   status: TailscaleSignal;
   registry: RemoteRegistrySlice;
@@ -349,6 +479,8 @@ function TailscaleAdvancedDisclosure({
     (trimmed) => registry.commitSetting("tailscale.control_url", trimmed === "" ? null : trimmed),
   );
   const canSignOut = enabled || status.account !== "" || status.fqdn !== "";
+  const fallbackNode = hostName ? `hk-${hostName}` : "hk-host";
+  const activeNodeName = status.assignedHostname || status.desiredHostname || fallbackNode;
 
   return (
     <>
@@ -359,11 +491,22 @@ function TailscaleAdvancedDisclosure({
           onClick={() => setOpen((v) => !v)}
           className="text-xs text-text-secondary hover:text-text-primary transition-colors"
         >
-          {open ? "▾ Advanced" : "▸ Advanced"}
+          <span>{open ? "▾ Advanced Tailscale" : "▸ Advanced Tailscale"}</span>
+          {!open && (
+            <span className="ml-2 text-[10px] text-text-secondary">
+              (node: {activeNodeName})
+            </span>
+          )}
         </button>
       </ScopeRow>
       {open && (
         <>
+          <TailscaleHostnameRow
+            hostName={hostName}
+            status={status}
+            registry={registry}
+            onStatusUpdate={onStatusUpdate}
+          />
           <PreferenceRow
             label="Control server URL"
             sublabel="Optional Headscale or self-hosted control plane URL"
@@ -455,6 +598,7 @@ function RemotePeersSubsection({
   onRemovePeer: (name: string) => Promise<void>;
   onSharePeer: (server: ShellServer) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
@@ -468,84 +612,102 @@ function RemotePeersSubsection({
   };
 
   return (
-    <ScopeRow scope="host" data-testid="remote-host-peers" className="py-2.5 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-text-primary">Peers on {hostName}</span>
-        <button
-          type="button"
-          className={chipClass}
-          aria-expanded={pickerOpen}
-          onClick={() => {
-            setPickerOpen((v) => !v);
-            setActionError("");
-          }}
-        >
-          + Share from this computer
-        </button>
-      </div>
-      {pickerOpen && (
-        <div className="rounded border border-border bg-bg-card p-2 space-y-1.5">
-          {shareCandidates.length === 0 ? (
-            <p className="text-[10px] text-text-secondary">No additional shareable hosts from this computer.</p>
+    <ScopeRow scope="host" data-testid="remote-host-peers" className="py-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="text-xs text-text-secondary hover:text-text-primary transition-colors"
+      >
+        <span>{open ? `▾ Peer hosts on ${hostName}` : `▸ Peer hosts on ${hostName}`}</span>
+        <span className="ml-2 text-[10px] text-text-secondary">({peers.length})</span>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] text-text-secondary">
+              Server-to-server MCP peers stored on {hostName}
+            </span>
+            <button
+              type="button"
+              className={chipClass}
+              aria-expanded={pickerOpen}
+              onClick={() => {
+                setPickerOpen((v) => !v);
+                setActionError("");
+              }}
+            >
+              + Share from this computer
+            </button>
+          </div>
+          {pickerOpen && (
+            <div className="rounded border border-border bg-bg-card p-2 space-y-1.5">
+              {shareCandidates.length === 0 ? (
+                <p className="text-[10px] text-text-secondary">No additional shareable hosts from this computer.</p>
+              ) : (
+                shareCandidates.map((candidate) => (
+                  <div key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-text-primary">{candidate.name}</span>{" "}
+                      <code className="text-[10px] text-text-secondary break-all">
+                        {hostReach(candidate.url).kind === "local" && candidate.canonicalUrl
+                          ? candidate.canonicalUrl
+                          : candidate.url}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyKey === `share:${candidate.id}`}
+                      className={chipClass}
+                      onClick={() =>
+                        runAction(`share:${candidate.id}`, async () => {
+                          await onSharePeer(candidate);
+                          setPickerOpen(false);
+                        })
+                      }
+                    >
+                      {busyKey === `share:${candidate.id}` ? "Sharing…" : "Share"}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+          {error && <TextSettingError error={error} />}
+          {actionError && <TextSettingError error={actionError} />}
+          {loading && peers.length === 0 ? (
+            <p className="text-[10px] text-text-secondary">Loading peers…</p>
+          ) : peers.length === 0 ? (
+            <p className="text-[10px] text-text-secondary">No peer hosts configured on {hostName}.</p>
           ) : (
-            shareCandidates.map((candidate) => (
-              <div key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <span className="text-text-primary">{candidate.name}</span>{" "}
-                  <code className="text-[10px] text-text-secondary break-all">
-                    {hostReach(candidate.url).kind === "local" && candidate.canonicalUrl
-                      ? candidate.canonicalUrl
-                      : candidate.url}
-                  </code>
-                </div>
-                <button
-                  type="button"
-                  disabled={busyKey === `share:${candidate.id}`}
-                  className={chipClass}
-                  onClick={() =>
-                    runAction(`share:${candidate.id}`, async () => {
-                      await onSharePeer(candidate);
-                      setPickerOpen(false);
-                    })
-                  }
+            <ul className="space-y-1">
+              {peers.map((peer) => (
+                <li
+                  key={peer.name}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 px-2.5 py-1.5 text-xs"
                 >
-                  {busyKey === `share:${candidate.id}` ? "Sharing…" : "Share"}
-                </button>
-              </div>
-            ))
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-text-primary">{peer.name}</span>
+                      <span className="rounded border border-border px-1 py-px text-[9px] uppercase text-text-secondary">
+                        {peer.transport}
+                      </span>
+                    </div>
+                    <code className="block text-[10px] text-text-secondary break-all">{peer.url}</code>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyKey === `rm:${peer.name}`}
+                    className={chipClass}
+                    onClick={() => runAction(`rm:${peer.name}`, () => onRemovePeer(peer.name))}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-      )}
-      {error && <TextSettingError error={error} />}
-      {actionError && <TextSettingError error={actionError} />}
-      {loading && peers.length === 0 ? (
-        <p className="text-[10px] text-text-secondary">Loading peers…</p>
-      ) : peers.length === 0 ? (
-        <p className="text-[10px] text-text-secondary">No peer hosts configured on {hostName}.</p>
-      ) : (
-        <ul className="space-y-1">
-          {peers.map((peer) => (
-            <li key={peer.name} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 px-2.5 py-1.5 text-xs">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-text-primary">{peer.name}</span>
-                  <span className="rounded border border-border px-1 py-px text-[9px] uppercase text-text-secondary">
-                    {peer.transport}
-                  </span>
-                </div>
-                <code className="block text-[10px] text-text-secondary break-all">{peer.url}</code>
-              </div>
-              <button
-                type="button"
-                disabled={busyKey === `rm:${peer.name}`}
-                className={chipClass}
-                onClick={() => runAction(`rm:${peer.name}`, () => onRemovePeer(peer.name))}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
     </ScopeRow>
   );
@@ -557,6 +719,7 @@ export function SettingsRemoteThisHost({
   status,
   registry,
   onStatusUpdate,
+  onRequestRenameSelf,
   showPeers,
   remotePeers,
   peersLoading,
@@ -567,13 +730,27 @@ export function SettingsRemoteThisHost({
 }: SettingsRemoteThisHostProps) {
   const regEnabled = registry.settingValue("tailscale.enabled");
   const enabled = typeof regEnabled === "boolean" ? regEnabled : status.enabled;
-  const showStrip = enabled || status.state !== "off";
+  const showTailscaleControls = enabled || status.state !== "off";
   const sshHostValue = registry.settingValue("ssh_host");
   const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
   const headingHint = rawHostname && rawHostname !== hostName ? rawHostname : "";
+  const offHintNode =
+    status.desiredHostname ||
+    (hostName ? `hk-${hostName.toLowerCase().replace(/\s+/g, "-")}` : "hk-host");
 
   return (
-    <SettingsTopic label={`This host (${hostName})`} hint={headingHint} anchor={SETTINGS_PLACES.hostsThisHost}>
+    <SettingsTopic
+      label={`This host (${hostName})`}
+      hint={headingHint}
+      anchor={SETTINGS_PLACES.hostsThisHost}
+      headerAction={
+        onRequestRenameSelf ? (
+          <button type="button" onClick={onRequestRenameSelf} className={chipClass}>
+            Rename
+          </button>
+        ) : undefined
+      }
+    >
       <PreferenceRow
         label="Built-in Tailscale"
         sublabel="Run an embedded Tailscale node inside HexoKit"
@@ -602,45 +779,33 @@ export function SettingsRemoteThisHost({
           </div>
         </ScopeRow>
       )}
-      <TailscaleHostnameRow
-        hostName={hostName}
-        status={status}
-        registry={registry}
-        onStatusUpdate={onStatusUpdate}
-      />
-      {showStrip && (
+      {!showTailscaleControls && (
         <ScopeRow scope="host" className="py-1">
-          <TailscaleProgressStrip status={status} />
+          <div
+            data-testid="tailscale-off-hint"
+            className="my-2 rounded border border-border bg-bg-card px-3 py-2 text-[11px] text-text-secondary"
+          >
+            Built-in Tailscale is off. Turn it on for an automatic HTTPS URL (
+            <code className="text-text-primary">{offHintNode}.ts.net</code>) and one-command host linking.
+          </div>
         </ScopeRow>
       )}
-      <TailscaleStateActionCard status={status} onStatusUpdate={onStatusUpdate} />
-      {status.canonicalUrl !== "" && (
+      {showTailscaleControls && (
         <>
-          <PreferenceRow label="Canonical URL" sublabel="Verified HTTPS address for this host" scope="host">
-            <div className="flex items-start gap-2">
-              <code data-testid="remote-canonical-url" className="min-w-0 break-all text-xs text-text-primary pt-1">
-                {status.canonicalUrl}
-              </code>
-              <CopyValueButton value={status.canonicalUrl} label="Copy canonical URL" />
-            </div>
-          </PreferenceRow>
-          <PreferenceRow label="MCP endpoint" sublabel="Canonical HTTPS endpoint for remote MCP clients" scope="host">
-            <div className="flex items-start gap-2">
-              <code data-testid="remote-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
-                {`${status.canonicalUrl}/mcp`}
-              </code>
-              <CopyValueButton value={`${status.canonicalUrl}/mcp`} label="Copy remote MCP endpoint" />
-            </div>
-          </PreferenceRow>
+          <ScopeRow scope="host" className="py-1">
+            <TailscaleProgressStrip status={status} />
+          </ScopeRow>
+          <TailscaleStateActionCard status={status} onStatusUpdate={onStatusUpdate} />
+          <TailscaleAccessRow status={status} registry={registry} />
+          <TailscaleAdvancedDisclosure
+            hostName={hostName}
+            enabled={enabled}
+            status={status}
+            registry={registry}
+            onStatusUpdate={onStatusUpdate}
+          />
         </>
       )}
-      <TailscaleAccessRow status={status} registry={registry} />
-      <TailscaleAdvancedDisclosure
-        enabled={enabled}
-        status={status}
-        registry={registry}
-        onStatusUpdate={onStatusUpdate}
-      />
       {showPeers && (
         <RemotePeersSubsection
           hostName={hostName}

@@ -392,7 +392,9 @@ func (m *Manager) ApplyConfig(ctx context.Context, cfg Config) {
 	cur := m.status
 	cur.AllowTailnetMembers = cfg.AllowTailnetMembers
 	cur.DesiredHostname = desired
-	if cur.AssignedHostname != "" {
+	if hostnameChanged {
+		cur.HostnameSuffixed = false
+	} else if cur.AssignedHostname != "" {
 		cur.HostnameSuffixed = cur.AssignedHostname != desired
 	}
 	committed, cb, changed := m.commitStatusLocked(cur)
@@ -548,8 +550,11 @@ func (m *Manager) Rename(ctx context.Context, hostname string) (Status, error) {
 	m.cfg.Hostname = hostname
 	desired := effectiveHostname(hostname, m.defaultHostname)
 	cur := m.status
+	hostnameChanged := desired != cur.DesiredHostname
 	cur.DesiredHostname = desired
-	if cur.AssignedHostname != "" {
+	if hostnameChanged {
+		cur.HostnameSuffixed = false
+	} else if cur.AssignedHostname != "" {
 		cur.HostnameSuffixed = cur.AssignedHostname != desired
 	}
 	committed, cb, changed := m.commitStatusLocked(cur)

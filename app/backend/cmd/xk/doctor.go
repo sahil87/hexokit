@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1508,6 +1509,24 @@ func renderDoctorReport(cmd *cobra.Command, report doctorReport, asJSON bool) er
 // never depend on the host's gig.
 var eventsStatusFn = gigfacts.EventsStatus
 
+// installedEventCLIsFn returns sorted names of installed events-capable CLIs
+// reported by `gig clis --json --full`; a seam so tests never depend on the
+// host's gig.
+var installedEventCLIsFn = func(ctx context.Context) ([]string, error) {
+	facts, err := gigfacts.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, cli := range facts.CLIs {
+		if cli.Installed && (len(cli.Events.Moments) > 0 || cli.Events.Path != "") {
+			out = append(out, cli.Name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // agentHooksCheck reports whether the hexokit lifecycle hooks are installed via
 // gig, current, and runnable. It is pure over an injected status reader in the
 // tmuxGuardShimCheck style; the legacy scan reads files under home only.
@@ -1567,6 +1586,8 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	}
 	var installed []string
 	var warnings []string
+	installedSet := make(map[string]bool)
+	warnedMissing := make(map[string]bool)
 	for _, row := range rows {
 		if row.Tool != gigfacts.ToolName && row.Tool != "" && row.Tool != "*" {
 			continue
@@ -1579,6 +1600,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 			return check
 		}
 		if !row.Present {
+			warnedMissing[row.CLI] = true
 			warnings = append(warnings, fmt.Sprintf("WARNING: %s installed without hooks — run `xk agent setup`", row.CLI))
 			continue
 		}
@@ -1593,6 +1615,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 			return check
 		}
 		installed = append(installed, row.CLI)
+		installedSet[row.CLI] = true
 	}
 
 	// The legacy reader adds what gig cannot see: entries an older xk installed
@@ -1622,10 +1645,37 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 		return check
 	}
 
+	var uncovered []string
+	{
+		cliCtx, cliCancel := context.WithTimeout(context.Background(), gigHookDoctorTimeout)
+		eventCLIs, cliErr := installedEventCLIsFn(cliCtx)
+		cliCancel()
+		if cliErr == nil {
+			seen := make(map[string]bool)
+			for _, cli := range eventCLIs {
+				if cli == "" || seen[cli] || installedSet[cli] || warnedMissing[cli] {
+					continue
+				}
+				seen[cli] = true
+				uncovered = append(uncovered, cli)
+			}
+			sort.Strings(uncovered)
+		}
+	}
+
 	var note string
-	if len(installed) > 0 {
+	switch {
+	case len(uncovered) > 0 && len(installed) == 0:
+		check.Warn = true
+		note = fmt.Sprintf("not installed; %d installed CLI(s) without hooks (%s) — run `xk agent setup`",
+			len(uncovered), strings.Join(uncovered, ", "))
+	case len(uncovered) > 0 && len(installed) > 0:
+		check.Warn = true
+		note = fmt.Sprintf("installed via gig: %s; %d installed CLI(s) without hooks (%s) — run `xk agent setup`",
+			strings.Join(installed, ", "), len(uncovered), strings.Join(uncovered, ", "))
+	case len(installed) > 0:
 		note = fmt.Sprintf("installed via gig: %s; writes %s + legacy name", strings.Join(installed, ", "), tmux.AgentStateOption)
-	} else {
+	default:
 		note = "not installed (optional — install with `xk agent setup`)"
 	}
 	if len(warnings) > 0 {

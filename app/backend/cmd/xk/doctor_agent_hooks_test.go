@@ -355,3 +355,108 @@ func TestAgentHooksCheckStructuralErrorAdvice(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHooksCheckUncoveredInstalledCLIs(t *testing.T) {
+	withInstalledCLIs := func(t *testing.T, clis []string, err error) {
+		t.Helper()
+		orig := installedEventCLIsFn
+		installedEventCLIsFn = func(context.Context) ([]string, error) {
+			return clis, err
+		}
+		t.Cleanup(func() { installedEventCLIsFn = orig })
+	}
+
+	t.Run("0 hooks installed with installed CLIs emits WARN naming CLIs", func(t *testing.T) {
+		withInstalledCLIs(t, []string{"pi", "claude"}, nil)
+		got := hooksRow(t, t.TempDir(), nil, nil)
+		if !got.OK || !got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=true", got)
+		}
+		for _, want := range []string{"not installed", "2 installed CLI(s) without hooks (claude, pi)", "xk agent setup"} {
+			if !strings.Contains(got.Note, want) {
+				t.Errorf("Note %q missing %q", got.Note, want)
+			}
+		}
+	})
+
+	t.Run("partial hooks installed with newly installed uncovered CLI emits WARN", func(t *testing.T) {
+		withInstalledCLIs(t, []string{"claude", "pi"}, nil)
+		got := hooksRow(t, t.TempDir(), []gigfacts.EventsStatusRow{currentRow("claude")}, nil)
+		if !got.OK || !got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=true", got)
+		}
+		for _, want := range []string{"installed via gig: claude", "1 installed CLI(s) without hooks (pi)", "xk agent setup"} {
+			if !strings.Contains(got.Note, want) {
+				t.Errorf("Note %q missing %q", got.Note, want)
+			}
+		}
+	})
+
+	t.Run("0 hooks and 0 installed CLIs stays OK without Warn", func(t *testing.T) {
+		withInstalledCLIs(t, nil, nil)
+		got := hooksRow(t, t.TempDir(), nil, nil)
+		if !got.OK || got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=false", got)
+		}
+		if !strings.Contains(got.Note, "not installed (optional") {
+			t.Errorf("Note = %q, want optional note", got.Note)
+		}
+	})
+
+	t.Run("all installed CLIs covered stays OK without Warn", func(t *testing.T) {
+		withInstalledCLIs(t, []string{"claude", "pi"}, nil)
+		got := hooksRow(t, t.TempDir(), []gigfacts.EventsStatusRow{currentRow("claude"), currentRow("pi")}, nil)
+		if !got.OK || got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=false", got)
+		}
+		if !strings.Contains(got.Note, "installed via gig: claude, pi") {
+			t.Errorf("Note = %q, want installed via gig note", got.Note)
+		}
+	})
+
+	t.Run("installedEventCLIsFn error degrades gracefully to OK", func(t *testing.T) {
+		withInstalledCLIs(t, nil, errors.New("gig unavailable"))
+		got := hooksRow(t, t.TempDir(), nil, nil)
+		if !got.OK || got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=false", got)
+		}
+		if !strings.Contains(got.Note, "not installed (optional") {
+			t.Errorf("Note = %q, want graceful fallback note", got.Note)
+		}
+	})
+
+	t.Run("recorded Present:false CLI is not double-counted in uncovered", func(t *testing.T) {
+		withInstalledCLIs(t, []string{"gemini"}, nil)
+		row := gigfacts.EventsStatusRow{CLI: "gemini", Tool: "hexokit", Path: "/home/u/.gemini/settings.json", Present: false}
+		got := hooksRow(t, t.TempDir(), []gigfacts.EventsStatusRow{row}, nil)
+		if !got.OK || got.Warn {
+			t.Fatalf("got = %+v, want OK=true Warn=false", got)
+		}
+		if !strings.Contains(got.Note, "WARNING: gemini installed without hooks") {
+			t.Errorf("Note = %q, want existing warning", got.Note)
+		}
+	})
+
+	t.Run("gigfacts Events decoding identifies installed events-capable CLIs", func(t *testing.T) {
+		testutil.GigOnPath(t, testutil.GigStub{})
+		facts, err := gigfacts.Read(context.Background())
+		if err != nil {
+			t.Fatalf("gigfacts.Read: %v", err)
+		}
+		var names []string
+		for _, cli := range facts.CLIs {
+			if cli.Installed && (len(cli.Events.Moments) > 0 || cli.Events.Path != "") {
+				names = append(names, cli.Name)
+			}
+		}
+		if len(names) == 0 {
+			t.Fatal("expected installed events-capable CLIs from fixture, got 0")
+		}
+		// Fixture marks gemini Installed:false, so gemini must not be included.
+		for _, n := range names {
+			if n == "gemini" {
+				t.Errorf("uninstalled gemini should not be in installed events-capable list: %v", names)
+			}
+		}
+	})
+}

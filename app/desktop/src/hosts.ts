@@ -42,6 +42,14 @@ export interface HostEntry {
    * optional field — schema stays version 1.
    */
   canonicalUrl?: string;
+  /**
+   * True when the user supplied a manual local alias during add that differs
+   * from the probed host identity (or when added offline with a manual name).
+   * Prevents OS-hostname-derived auto-refresh from overwriting the alias
+   * unless `instance_name` is explicitly set. Additive optional field —
+   * schema stays version 1.
+   */
+  nameOverride?: boolean;
 }
 
 export interface HostList {
@@ -67,8 +75,17 @@ export type AddResult =
 export interface AddHostOptions {
   canonicalUrl?: string;
   accentColor?: string;
+  nameOverride?: boolean;
   setActive?: boolean;
   yamlPath?: string;
+}
+
+export interface RefreshHostNameOptions {
+  forceInstanceName?: boolean;
+}
+
+export interface SetHostNameOptions {
+  clearNameOverride?: boolean;
 }
 
 export interface SyncHostsResult {
@@ -188,6 +205,9 @@ function parseHostEntry(value: unknown): HostEntry | null {
     value.canonicalUrl !== ""
   ) {
     entry.canonicalUrl = value.canonicalUrl;
+  }
+  if ("nameOverride" in value && value.nameOverride === true) {
+    entry.nameOverride = true;
   }
   return entry;
 }
@@ -508,6 +528,7 @@ export function syncHostsWithYaml(dir: string, yamlPath: string): SyncHostsResul
         ...(nextLastPath !== undefined ? { lastPath: nextLastPath } : {}),
         ...(entry.accentColor !== undefined ? { accentColor: entry.accentColor } : {}),
         ...(nextCanonical !== undefined ? { canonicalUrl: nextCanonical } : {}),
+        ...(entry.nameOverride ? { nameOverride: true } : {}),
       };
       nextHosts.push(updated);
       changed = true;
@@ -573,6 +594,7 @@ export function addHost(
     ...(opts?.accentColor && isHostAccentHex(opts.accentColor)
       ? { accentColor: opts.accentColor }
       : {}),
+    ...(opts?.nameOverride === true ? { nameOverride: true } : {}),
   };
 
   if (opts?.yamlPath && isDirectRemoteEntry(host)) {
@@ -662,13 +684,21 @@ export function setHostLastPath(dir: string, id: string, lastPath: string): Host
  * remote, updates the matching `hosts.yaml` entry's `name` (sanitized & unique)
  * before saving `hosts.json`.
  */
-export function setHostName(dir: string, id: string, name: string, yamlPath?: string): HostList {
+export function setHostName(
+  dir: string,
+  id: string,
+  name: string,
+  yamlPath?: string,
+  opts?: SetHostNameOptions,
+): HostList {
   const list = loadHosts(dir);
   const trimmed = name.trim();
   const entry = list.hosts.find((h) => h.id === id);
-  if (!entry || trimmed === "" || entry.name === trimmed) return list;
+  if (!entry || trimmed === "") return list;
+  const shouldClearOverride = Boolean(opts?.clearNameOverride && entry.nameOverride);
+  if (entry.name === trimmed && !shouldClearOverride) return list;
 
-  if (yamlPath && isDirectRemoteEntry(entry)) {
+  if (yamlPath && isDirectRemoteEntry(entry) && entry.name !== trimmed) {
     mutateHostsYaml(yamlPath, (file) => {
       const idx = findMatchingYamlIndex(file.hosts, entry);
       if (idx < 0) return false;
@@ -684,15 +714,24 @@ export function setHostName(dir: string, id: string, name: string, yamlPath?: st
 
   const next: HostList = {
     ...list,
-    hosts: list.hosts.map((h) => (h.id === id ? { ...h, name: trimmed } : h)),
+    hosts: list.hosts.map((h) => {
+      if (h.id !== id) return h;
+      if (opts?.clearNameOverride) {
+        const { nameOverride: _dropped, ...rest } = h;
+        return { ...rest, name: trimmed };
+      }
+      return { ...h, name: trimmed };
+    }),
   };
   saveHosts(dir, next);
   return next;
 }
 
 /**
- * Refresh a host's cached display name from `/api/health` when it changed and
- * does not collide with any other entry. For direct-remote entries with
+ * Refresh a host's cached display name from `/api/health` or live SPA
+ * identity report when it changed and does not collide with any other entry.
+ * Respects `entry.nameOverride` unless `opts.forceInstanceName` is true
+ * (explicit `instance_name` on the host). For direct-remote entries with
  * `yamlPath`, normalizes to the `hosts.yaml` slug and updates `hosts.yaml`
  * first so subsequent syncs never oscillate. On collision, preserves the
  * existing stored name untouched.
@@ -702,10 +741,14 @@ export function refreshCachedHostName(
   id: string,
   reportedName: string,
   yamlPath?: string,
+  opts?: RefreshHostNameOptions,
 ): RefreshHostNameResult {
   const list = loadHosts(dir);
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry) return { list, name: "", changed: false };
+  if (entry.nameOverride && !opts?.forceInstanceName) {
+    return { list, name: entry.name, changed: false };
+  }
 
   const trimmed = reportedName.trim();
   if (trimmed === "") return { list, name: entry.name, changed: false };
@@ -737,17 +780,26 @@ export function refreshCachedHostName(
     }
   }
 
-  if (entry.name === targetName) {
+  const nameChanged = entry.name !== targetName;
+  const shouldClearOverride = Boolean(opts?.forceInstanceName && entry.nameOverride);
+  if (!nameChanged && !shouldClearOverride) {
     return { list, name: entry.name, changed: false };
   }
 
   const next = withPreservedListFlags(
     list,
     list.activeId,
-    list.hosts.map((h) => (h.id === id ? { ...h, name: targetName } : h)),
+    list.hosts.map((h) => {
+      if (h.id !== id) return h;
+      if (opts?.forceInstanceName) {
+        const { nameOverride: _dropped, ...rest } = h;
+        return { ...rest, name: targetName };
+      }
+      return { ...h, name: targetName };
+    }),
   );
   saveHosts(dir, next);
-  return { list: next, name: targetName, changed: true };
+  return { list: next, name: targetName, changed: nameChanged };
 }
 
 /**

@@ -1,0 +1,57 @@
+id: pfxg
+name: 261219-pfxg-settings-hosts-cleanup-sync
+created: 2026-12-19T15:41:26Z
+created_by: sahil87
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 10
+    acceptance_count: 21
+    acceptance_completed: 21
+confidence:
+    certain: 7
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 90.0
+        reversibility: 90.0
+        competence: 92.1
+        disambiguation: 90.0
+stage_metrics:
+    intake: {started_at: "2026-12-19T15:41:26Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-19T15:43:37Z", first_started_at: "2026-12-19T15:41:26Z", active_s: 96}
+    apply: {started_at: "2026-12-19T16:24:32Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:27:23Z", first_started_at: "2026-12-19T15:43:37Z", active_s: 1689}
+    review: {started_at: "2026-12-19T16:27:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T16:30:15Z", first_started_at: "2026-12-19T16:08:55Z", active_s: 1109}
+    hydrate: {started_at: "2026-12-19T16:30:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:33:08Z", first_started_at: "2026-12-19T16:30:15Z", active_s: 173}
+    ship: {started_at: "2026-12-19T16:33:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T16:38:19Z", first_started_at: "2026-12-19T16:33:08Z", active_s: 311}
+prs:
+    - https://github.com/shllai/hexokit/pull/1495
+base_branch: main
+true_impact:
+    added: 3938
+    deleted: 250
+    net: 3688
+    excluding:
+        added: 2105
+        deleted: 231
+        net: 1874
+    tests:
+        added: 712
+        deleted: 19
+        net: 693
+    computed_at: "2026-12-19T16:38:20Z"
+    computed_at_stage: ship
+summary: Decluttered Settings -> Hosts, fixed Tailnet rename suffixing/handoff, synced remote host names to Desktop Shell, and added xk doctor uncovered-CLI hooks warning
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-19T16:38:20Z

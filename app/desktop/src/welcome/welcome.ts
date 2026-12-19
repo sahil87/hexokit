@@ -43,7 +43,7 @@ function shortHostLabel(hostname: string): string {
 
 interface WelcomeBridge {
   testHost(url: string): Promise<unknown>;
-  addHost(name: string, url: string, canonicalUrl?: string): Promise<unknown>;
+  addHost(name: string, url: string, canonicalUrl?: string, nameOverride?: boolean): Promise<unknown>;
   cancel(): Promise<unknown>;
 }
 
@@ -199,8 +199,12 @@ function getWelcomeBridge(): WelcomeBridge | null {
   }
   return {
     testHost: (url: string): Promise<unknown> => Promise.resolve(testHost(url)),
-    addHost: (name: string, url: string, canonicalUrl?: string): Promise<unknown> =>
-      Promise.resolve(addHost(name, url, canonicalUrl)),
+    addHost: (
+      name: string,
+      url: string,
+      canonicalUrl?: string,
+      nameOverride?: boolean,
+    ): Promise<unknown> => Promise.resolve(addHost(name, url, canonicalUrl, nameOverride)),
     cancel: (): Promise<unknown> => Promise.resolve(cancel()),
   };
 }
@@ -1012,10 +1016,14 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
       "canonicalUrl" in ping && typeof ping.canonicalUrl === "string"
         ? ping.canonicalUrl
         : undefined;
+    const manualName = els.nameInput.value.trim();
+    const derivedName = pingInstanceName || shortHostLabel(ping.hostname);
+    const nameOverride = manualName !== "" && manualName !== derivedName;
     const added = await bridge.addHost(
-      els.nameInput.value.trim() || pingInstanceName || shortHostLabel(ping.hostname),
+      manualName || derivedName,
       ping.origin,
       pingCanonicalUrl,
+      nameOverride,
     );
     if (!isAckOk(added)) {
       showError(errorOf(added));

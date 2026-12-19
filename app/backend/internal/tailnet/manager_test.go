@@ -1102,3 +1102,116 @@ func TestManagerDialContextAndCanDial(t *testing.T) {
 		}
 	})
 }
+
+func TestManagerRenameAndApplyConfigClearPrematureHostnameSuffixed(t *testing.T) {
+	t.Run("Rename over tsnet clears HostnameSuffixed before eval and sets it only on suffixed control-plane snapshot", func(t *testing.T) {
+		var fb *fakeBackend
+		var mu sync.Mutex
+		var history []Status
+
+		mux := http.NewServeMux()
+		var mgr *Manager
+		var immediate Status
+		var renameErr error
+		mux.HandleFunc("/rename-suffixed", func(w http.ResponseWriter, r *http.Request) {
+			immediate, renameErr = mgr.Rename(r.Context(), "hk-build-02")
+			w.WriteHeader(http.StatusOK)
+		})
+
+		mgr = NewManager(ManagerOptions{
+			StateDir:   filepath.Join(t.TempDir(), "tsnet"),
+			OSHostname: "aws-02",
+			Router:     mux,
+			Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				fb = newFakeBackend(opts)
+				fb.whoisResp = &CallerIdentity{UserID: 100, LoginName: "alice@example.com"}
+				fb.snap = BackendSnapshot{
+					BackendState: "Running",
+					FQDN:         "hk-aws-02.tail1234.ts.net.",
+					Tailnet:      "tail1234.ts.net",
+					CertDomains:  []string{"hk-aws-02.tail1234.ts.net"},
+					SelfUserID:   100,
+					Account:      "alice@example.com",
+				}
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = mgr.Close(context.Background()) }()
+
+		mgr.OnStatusChange(func(st Status) {
+			mu.Lock()
+			history = append(history, st)
+			mu.Unlock()
+		})
+
+		mgr.Start(context.Background(), Config{Enabled: true})
+		waitForState(t, mgr, StateReady)
+
+		client := &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					fb.mu.Lock()
+					ln := fb.listeners[len(fb.listeners)-1]
+					fb.mu.Unlock()
+					c1, c2 := net.Pipe()
+					ln.conns <- c2
+					return c1, nil
+				},
+			},
+		}
+		resp, err := client.Post("http://tsnet.local/rename-suffixed", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /rename-suffixed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if renameErr != nil {
+			t.Fatalf("Rename err = %v", renameErr)
+		}
+		if immediate.DesiredHostname != "hk-build-02" {
+			t.Errorf("immediate DesiredHostname = %q, want hk-build-02", immediate.DesiredHostname)
+		}
+		if immediate.HostnameSuffixed {
+			t.Errorf("immediate HostnameSuffixed = true, want false before control-plane evaluation")
+		}
+
+		// Wait for deferred evaluation to reach Ready with hk-build-02.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && mgr.Status().FQDN != "hk-build-02.tail1234.ts.net" {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := mgr.Status(); got.FQDN != "hk-build-02.tail1234.ts.net" || got.HostnameSuffixed {
+			t.Fatalf("post-rename non-suffixed status = %+v", got)
+		}
+
+		// Simulate Tailscale control plane assigning a suffixed hostname.
+		fb.setSnap(BackendSnapshot{
+			BackendState: "Running",
+			FQDN:         "hk-build-02-1.tail1234.ts.net.",
+			Tailnet:      "tail1234.ts.net",
+			CertDomains:  []string{"hk-build-02-1.tail1234.ts.net"},
+			SelfUserID:   100,
+			Account:      "alice@example.com",
+		})
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && !mgr.Status().HostnameSuffixed {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := mgr.Status(); !got.HostnameSuffixed || got.AssignedHostname != "hk-build-02-1" {
+			t.Fatalf("suffixed snapshot status = %+v, want HostnameSuffixed=true AssignedHostname=hk-build-02-1", got)
+		}
+
+		// Applying a new rename must clear HostnameSuffixed immediately (before eval).
+		mu.Lock()
+		history = nil
+		mu.Unlock()
+		mgr.ApplyConfig(context.Background(), Config{Enabled: true, Hostname: "hk-build-03"})
+		mu.Lock()
+		first := history[0]
+		mu.Unlock()
+		if first.DesiredHostname != "hk-build-03" || first.HostnameSuffixed {
+			t.Errorf("first ApplyConfig transition = %+v, want DesiredHostname=hk-build-03 HostnameSuffixed=false", first)
+		}
+	})
+}

@@ -1094,3 +1094,67 @@ test("refreshCachedHostName updates hosts.json and hosts.yaml when changed and s
   assert.equal(localRenamed.name, "Mac Studio");
   assert.equal(loadHosts(dir).hosts[2].name, "Mac Studio");
 });
+
+test("nameOverride persists tolerantly in hosts.json, guards OS-hostname refresh, and yields to forceInstanceName", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+
+  // Auto-derived host (no nameOverride) updates from ip-10-12-4-88 -> aws-02.
+  const autoHost = addHost(dir, "ip-10-12-4-88", "https://hk-aws-02.tail1234.ts.net", {
+    yamlPath,
+  });
+  // Manually aliased host (nameOverride: true) stays pinned across OS hostname updates.
+  const customHost = addHost(dir, "my-box", "https://hk-aws-03.tail1234.ts.net", {
+    nameOverride: true,
+    yamlPath,
+  });
+  assert.equal(autoHost.ok && customHost.ok, true);
+  if (!autoHost.ok || !customHost.ok) return;
+
+  assert.equal(loadHosts(dir).hosts[0].nameOverride, undefined);
+  assert.equal(loadHosts(dir).hosts[1].nameOverride, true);
+
+  const autoRefreshed = refreshCachedHostName(dir, autoHost.host.id, "aws-02", yamlPath);
+  assert.equal(autoRefreshed.changed, true);
+  assert.equal(autoRefreshed.name, "aws-02");
+  assert.equal(loadHosts(dir).hosts[0].name, "aws-02");
+
+  // OS hostname update without forceInstanceName does not overwrite manual alias.
+  const customSkipped = refreshCachedHostName(dir, customHost.host.id, "aws-03", yamlPath);
+  assert.equal(customSkipped.changed, false);
+  assert.equal(customSkipped.name, "my-box");
+  assert.equal(loadHosts(dir).hosts[1].name, "my-box");
+
+  // Explicit instance_name (forceInstanceName: true) overrides manual alias and clears nameOverride.
+  const customForced = refreshCachedHostName(dir, customHost.host.id, "Build 03", yamlPath, {
+    forceInstanceName: true,
+  });
+  assert.equal(customForced.changed, true);
+  assert.equal(customForced.name, "build-03");
+  assert.equal(loadHosts(dir).hosts[1].name, "build-03");
+  assert.equal(loadHosts(dir).hosts[1].nameOverride, undefined);
+
+  // Tolerant parse drops wrong-typed or false nameOverride without failing file.
+  writeFileSync(
+    join(dir, "hosts.json"),
+    JSON.stringify({
+      version: 1,
+      activeId: autoHost.host.id,
+      hosts: [
+        { id: "h1", name: "one", url: "https://one.tail1234.ts.net", nameOverride: "yes" },
+        { id: "h2", name: "two", url: "https://two.tail1234.ts.net", nameOverride: false },
+        { id: "h3", name: "three", url: "https://three.tail1234.ts.net", nameOverride: true },
+      ],
+    }),
+    "utf8",
+  );
+  const parsed = loadHosts(dir);
+  assert.equal("nameOverride" in parsed.hosts[0], false);
+  assert.equal("nameOverride" in parsed.hosts[1], false);
+  assert.equal(parsed.hosts[2].nameOverride, true);
+
+  // setHostName does not lock nameOverride and clears it when requested.
+  const renamed = setHostName(dir, "h3", "three-new", undefined, { clearNameOverride: true });
+  assert.equal(renamed.hosts[2].name, "three-new");
+  assert.equal("nameOverride" in renamed.hosts[2], false);
+});

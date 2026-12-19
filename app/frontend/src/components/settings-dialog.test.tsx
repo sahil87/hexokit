@@ -408,7 +408,7 @@ describe("SettingsDialog", () => {
     selectTab("Hosts");
     const endpoint = screen.getByTestId("settings-mcp-endpoint");
     expect(endpoint.closest("[data-scope-dimmed]")).not.toBeNull();
-    expect(endpoint.closest("[data-setting-scope]")).toBeNull();
+    expect(endpoint.closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "host");
     selectTab("Appearance");
     expect(screen.getByRole("radiogroup", { name: "Host color" }).closest("[data-scope-dimmed]")).not.toBeNull();
     expect(screen.getByRole("slider", { name: "Quake terminal opacity" }).closest("[data-scope-dimmed]")).toBeNull();

@@ -45,8 +45,14 @@ function seedTwoHostStore(dir: string): void {
       version: 1,
       activeId: "e2e-a",
       hosts: [
-        { id: "e2e-a", name: "host-a", url: a },
-        { id: "e2e-b", name: "host-b", url: b, canonicalUrl: PEER_B_CANONICAL },
+        { id: "e2e-a", name: "host-a", url: a, nameOverride: true },
+        {
+          id: "e2e-b",
+          name: "host-b",
+          url: b,
+          canonicalUrl: PEER_B_CANONICAL,
+          nameOverride: true,
+        },
       ],
     }),
   );

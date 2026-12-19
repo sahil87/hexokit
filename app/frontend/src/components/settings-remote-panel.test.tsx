@@ -204,6 +204,9 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
         assert: () => {
           expect(screen.queryByTestId("tailscale-progress-strip")).not.toBeInTheDocument();
           expect(screen.queryByTestId("remote-canonical-url")).not.toBeInTheDocument();
+          expect(screen.getByTestId("tailscale-off-hint")).toBeInTheDocument();
+          expect(screen.queryByRole("group", { name: "Access control" })).not.toBeInTheDocument();
+          expect(screen.queryByRole("button", { name: /Advanced Tailscale/ })).not.toBeInTheDocument();
         },
       },
       {
@@ -262,8 +265,15 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
           tailnet: "tail1234.ts.net",
         },
         assert: () => {
-          expect(screen.getByTestId("remote-canonical-url")).toHaveTextContent("https://hk-loom.tail1234.ts.net");
-          expect(screen.getByTestId("remote-mcp-endpoint")).toHaveTextContent("https://hk-loom.tail1234.ts.net/mcp");
+          const strip = screen.getByTestId("tailscale-progress-strip");
+          expect(within(strip).getByTestId("remote-canonical-url")).toHaveTextContent(
+            "https://hk-loom.tail1234.ts.net",
+          );
+          expect(screen.queryByTestId("remote-mcp-endpoint")).not.toBeInTheDocument();
+          expect(screen.getAllByText("MCP endpoint")).toHaveLength(1);
+          expect(screen.getByTestId("settings-mcp-endpoint")).toHaveTextContent(
+            "https://hk-loom.tail1234.ts.net/mcp",
+          );
           expect(screen.getByText("alice@example.com · tail1234.ts.net")).toBeInTheDocument();
         },
       },
@@ -308,7 +318,7 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
     expect(banner).toHaveTextContent("https://loom.tail1234.ts.net");
   });
 
-  it("commits hostname via postTailscaleRename, handles Escape/errors, and shows suffix warning", async () => {
+  it("moves Tailnet node name into Advanced Tailscale with explicit Change confirmation, blur-does-not-commit, hk- prefix warning, and Desktop Shell handoff", async () => {
     vi.mocked(postTailscaleRename)
       .mockRejectedValueOnce(new Error("invalid DNS label"))
       .mockResolvedValueOnce(
@@ -319,6 +329,7 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
           assignedHostname: "hk-custom-1",
           hostnameSuffixed: true,
           fqdn: "hk-custom-1.tail1234.ts.net",
+          tailnet: "tail1234.ts.net",
           canonicalUrl: "https://hk-custom-1.tail1234.ts.net",
         }),
       );
@@ -332,26 +343,172 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
         assignedHostname: "hk-loom-1",
         hostnameSuffixed: true,
         fqdn: "hk-loom-1.tail1234.ts.net",
+        tailnet: "tail1234.ts.net",
         canonicalUrl: "https://hk-loom-1.tail1234.ts.net",
       }),
       registry,
     });
 
+    // Strip shows concise collision notice; Advanced Tailscale starts collapsed with node summary.
+    expect(screen.getByTestId("tailscale-strip-suffixed")).toHaveTextContent("hk-loom-1");
+    expect(screen.queryByTestId("tailscale-active-node-name")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Tailscale/ }));
+    expect(screen.getByTestId("tailscale-active-node-name")).toHaveTextContent("hk-loom-1");
     expect(screen.getByTestId("tailscale-hostname-suffixed")).toHaveTextContent("hk-loom-1");
 
-    const input = screen.getByLabelText("Hostname");
-    fireEvent.change(input, { target: { value: "Bad_Host" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("invalid DNS label");
-    expect(input).toHaveValue("Bad_Host");
+    fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const input = screen.getByLabelText("Tailnet node name");
+    expect(input).toHaveValue("hk-loom");
+    expect(screen.getByRole("button", { name: "Rename & reconnect" })).toBeDisabled();
 
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(input).toHaveValue("");
-
-    fireEvent.change(input, { target: { value: "hk-custom" } });
+    // Non-hk- draft shows collision warning and blur MUST NOT commit.
+    fireEvent.change(input, { target: { value: "aws-02" } });
+    expect(screen.getByTestId("tailscale-prefix-warning")).toHaveTextContent("aws-02-1");
     fireEvent.blur(input);
+    expect(postTailscaleRename).not.toHaveBeenCalled();
+
+    // Escape cancels inline edit panel cleanly.
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByTestId("tailscale-rename-panel")).not.toBeInTheDocument();
+    expect(postTailscaleRename).not.toHaveBeenCalled();
+
+    // Re-open, submit invalid label -> shows error inline.
+    fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const retryInput = screen.getByLabelText("Tailnet node name");
+    fireEvent.change(retryInput, { target: { value: "Bad_Host" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename & reconnect" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid DNS label");
+    expect(retryInput).toHaveValue("Bad_Host");
+
+    // Submit valid hk- name -> calls postTailscaleRename and syncs registry.
+    fireEvent.change(retryInput, { target: { value: "hk-custom" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename & reconnect" }));
     await waitFor(() => expect(postTailscaleRename).toHaveBeenLastCalledWith("hk-custom"));
     expect(registry.syncEntryValue).toHaveBeenCalledWith("tailscale.hostname", "hk-custom");
+  });
+
+  it("calls expectShellTailscaleRename before postTailscaleRename when renaming in Desktop Shell", async () => {
+    const callOrder: string[] = [];
+    const expectRename = vi.fn().mockImplementation(async () => {
+      callOrder.push("expectRename");
+      return { ok: true };
+    });
+    vi.mocked(postTailscaleRename).mockImplementationOnce(async (hostname) => {
+      callOrder.push("postTailscaleRename");
+      return makeStatus({
+        state: "waiting_cert",
+        enabled: true,
+        desiredHostname: hostname ?? "hk-build-02",
+        tailnet: "bat-ordinal.ts.net",
+      });
+    });
+
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            {
+              id: "remote-self",
+              name: "aws-02",
+              url: "https://hk-aws-02.bat-ordinal.ts.net",
+              active: true,
+              current: true,
+            },
+          ],
+        }),
+        onChanged: () => () => {},
+      },
+      tailscale: { expectRename },
+    };
+
+    const registry = makeRegistry({ "tailscale.enabled": true });
+    renderPanel({
+      surface: "shell",
+      hostName: "aws-02",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        desiredHostname: "hk-aws-02",
+        assignedHostname: "hk-aws-02",
+        fqdn: "hk-aws-02.bat-ordinal.ts.net",
+        tailnet: "bat-ordinal.ts.net",
+        canonicalUrl: "https://hk-aws-02.bat-ordinal.ts.net",
+      }),
+      registry,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Tailscale/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+    fireEvent.change(screen.getByLabelText("Tailnet node name"), { target: { value: "hk-build-02" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename & reconnect" }));
+
+    await waitFor(() => expect(postTailscaleRename).toHaveBeenCalledWith("hk-build-02"));
+    expect(expectRename).toHaveBeenCalledWith("https://hk-build-02.bat-ordinal.ts.net");
+    expect(callOrder).toEqual(["expectRename", "postTailscaleRename"]);
+  });
+
+  it("skips expectShellTailscaleRename when clearing a custom hostname or when target matches assigned/desired hostname", async () => {
+    const expectRename = vi.fn().mockResolvedValue({ ok: true });
+    vi.mocked(postTailscaleRename).mockResolvedValueOnce(
+      makeStatus({
+        state: "waiting_cert",
+        enabled: true,
+        desiredHostname: "hk-aws-02",
+        tailnet: "bat-ordinal.ts.net",
+      }),
+    );
+
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            {
+              id: "remote-self",
+              name: "aws-02",
+              url: "https://hk-custom.bat-ordinal.ts.net",
+              active: true,
+              current: true,
+            },
+          ],
+        }),
+        onChanged: () => () => {},
+      },
+      tailscale: { expectRename },
+    };
+
+    const registry = makeRegistry({
+      "tailscale.enabled": true,
+      "tailscale.hostname": "hk-custom",
+    });
+    renderPanel({
+      surface: "shell",
+      hostName: "aws-02",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        desiredHostname: "hk-custom",
+        assignedHostname: "hk-custom",
+        fqdn: "hk-custom.bat-ordinal.ts.net",
+        tailnet: "bat-ordinal.ts.net",
+        canonicalUrl: "https://hk-custom.bat-ordinal.ts.net",
+      }),
+      registry,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Advanced Tailscale/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+    fireEvent.change(screen.getByLabelText("Tailnet node name"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename & reconnect" }));
+
+    await waitFor(() => expect(postTailscaleRename).toHaveBeenCalledWith(null));
+    expect(expectRename).not.toHaveBeenCalled();
   });
 
   it("retries failed Tailscale state and handles access control + collapsed Advanced + confirmed Sign out", async () => {
@@ -822,7 +979,12 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
 
     renderPanel({ surface: "shell", hostName: "Loom 2", tailscale: makeStatus() });
     const peersSection = await screen.findByTestId("remote-host-peers");
-    expect(peersSection).toHaveTextContent("Peers on Loom 2");
+    const peersToggle = within(peersSection).getByRole("button", { name: /Peer hosts on Loom 2/ });
+    expect(peersToggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(peersSection).queryByText("Existing")).not.toBeInTheDocument();
+
+    fireEvent.click(peersToggle);
+    expect(peersToggle).toHaveAttribute("aria-expanded", "true");
     await within(peersSection).findByText("Existing");
 
     fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
@@ -1065,6 +1227,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     await waitFor(() => expect(setUrlFn).toHaveBeenCalledWith("corp-id", "https://hk-corp.tail1234.ts.net"));
 
     const peersSection = await screen.findByTestId("remote-host-peers");
+    fireEvent.click(within(peersSection).getByRole("button", { name: /Peer hosts on loom2/ }));
     fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
 
     // box3 is deduped by canonicalUrl (appears only once, in the existing peers list, not the share picker);
@@ -1388,9 +1551,9 @@ describe("SettingsRemotePanel — Link new host", () => {
   it("renders the Connections topic with the MCP endpoint and collapsed ChatGPT connector disclosure", () => {
     renderPanel();
     const connections = screen.getByRole("region", { name: "Connections" });
-    expect(within(connections).getByTestId("settings-mcp-endpoint")).toHaveTextContent(
-      `${window.location.origin}/mcp`,
-    );
+    const mcpEndpoint = within(connections).getByTestId("settings-mcp-endpoint");
+    expect(mcpEndpoint).toHaveTextContent(`${window.location.origin}/mcp`);
+    expect(mcpEndpoint.closest("[data-setting-scope]")).toHaveAttribute("data-setting-scope", "host");
 
     const disclosure = within(connections).getByTestId("settings-openai-mcp-disclosure");
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -1426,6 +1589,11 @@ describe("SettingsRemotePanel — Self row, section order, inline swatch picker,
     const sshInput = within(thisHost).getByLabelText("SSH host");
     const allAnchorEls = Array.from(thisHost.querySelectorAll("[data-settings-anchor], .settings-scope-row"));
     expect(allAnchorEls[allAnchorEls.length - 1]).toContainElement(sshInput);
+
+    // Option A: Rename button in This host header opens the THIS HOST card Edit dialog.
+    expect(screen.queryByRole("dialog", { name: "Edit host" })).not.toBeInTheDocument();
+    fireEvent.click(within(thisHost).getByRole("button", { name: "Rename" }));
+    expect(screen.getByRole("dialog", { name: "Edit host" })).toBeInTheDocument();
   });
 
   it("renders short default label on self row, This host heading, and self Edit placeholder while preserving rawHostname when instanceName is unset", () => {

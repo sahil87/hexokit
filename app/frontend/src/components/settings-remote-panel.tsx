@@ -38,20 +38,22 @@ import {
   onShellHostsChanged,
   onShellServersChanged,
   renameShellHost,
+  setShellHostIdentity,
   type ShellHostCheckResult,
   type ShellServer,
 } from "@/lib/shell";
 import { hostReach, isSelfHost } from "@/lib/shell-strip";
 import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
 
-/** Read-only: the MCP streamable-HTTP endpoint as this browser reaches the
- *  daemon (display-only — no registry key behind it). */
-function McpEndpointRow() {
-  const url = mcpEndpointUrl();
+/** Read-only: the single MCP streamable-HTTP endpoint (`${canonicalUrl}/mcp`
+ *  when Tailscale is ready, else `mcpEndpointUrl()`). */
+function McpEndpointRow({ canonicalUrl }: { canonicalUrl?: string }) {
+  const url = canonicalUrl ? `${canonicalUrl}/mcp` : mcpEndpointUrl();
   return (
     <PreferenceRow
       label="MCP endpoint"
-      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> xk mcp instead."
+      sublabel="For MCP clients on your tailnet (Claude Code, Codex). Claude Desktop uses ssh <host> xk mcp instead."
+      scope="host"
       anchor={SETTINGS_PLACES.mcp}
     >
       <div className="flex items-start gap-2 min-[480px]:pt-0.5">
@@ -384,6 +386,8 @@ export function SettingsRemotePanel({
     checksByName,
   ]);
 
+  const [selfEditOpen, setSelfEditOpen] = useState(false);
+
   const handleRenameSelf = useCallback(
     async (id: string, nextInstanceName: string | null) => {
       if (instanceNameCtx) {
@@ -392,10 +396,16 @@ export function SettingsRemotePanel({
       } else {
         await registry.commitSetting("instance_name", nextInstanceName);
       }
-      if (surface === "shell" && canRenameShellHost()) {
+      if (surface === "shell") {
         const nextLabel = nextInstanceName ?? (effectiveHostname || hostName);
         if (nextLabel) {
-          await renameShellHost(id, nextLabel);
+          const synced = await setShellHostIdentity({
+            displayName: nextLabel,
+            hasInstanceName: true,
+          });
+          if (!synced && canRenameShellHost()) {
+            await renameShellHost(id, nextLabel);
+          }
         }
       }
     },
@@ -417,6 +427,8 @@ export function SettingsRemotePanel({
         tailscaleEnabled={tailscaleEnabled}
         selfInstanceName={effectiveInstanceName}
         selfHostname={effectiveHostname}
+        selfEditOpen={selfEditOpen}
+        onSelfEditOpenChange={setSelfEditOpen}
         autoOpenAdd={autoOpenAdd}
         arrival={effectiveArrival}
         onEnableTailscale={async () => {
@@ -442,6 +454,7 @@ export function SettingsRemotePanel({
         status={status}
         registry={registry}
         onStatusUpdate={setOptimisticStatus}
+        onRequestRenameSelf={() => setSelfEditOpen(true)}
         showPeers={isRemoteShellHost}
         remotePeers={hostEntries}
         peersLoading={hostsLoading}
@@ -462,7 +475,7 @@ export function SettingsRemotePanel({
         }}
       />
       <SettingsTopic label="Connections">
-        <McpEndpointRow />
+        <McpEndpointRow canonicalUrl={status.canonicalUrl} />
         <OpenAIMCPDisclosure registry={registry} />
       </SettingsTopic>
     </div>
