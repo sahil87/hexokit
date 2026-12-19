@@ -85,38 +85,48 @@ Comparative before/after local and WAN benchmark JSON, idle-vs-active board prof
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Baseline profiling on HEAD `d03d77c2c` covers Board 1 (control), 4, 9, and 16 panes (idle and active separately) and 5 s TUI redraws locally and on WAN across `legacy/none`, `mux/none`, and `mux/zstd`, isolating decode, terminal writes, React renders, and redundant paints in `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-render/`
-- [ ] A-002 R2: Demonstrated Board paint-all and/or renderer CPU bottleneck(s) are optimized (with disproved hypotheses documented and no speculative rewrites), zero attach children and zero PTY FDs are maintained under `mux`, and `/home/ubuntu/code/shllai/tmux` is untouched
-- [ ] A-003 R3: Demonstrated 5 s TUI redraw bottleneck(s) are optimized (with disproved hypotheses documented and no speculative rewrites) while maintaining ≥ 5× fewer WS bytes than `legacy/none` on both 5 s TUI and 20 MB flood
-- [ ] A-004 R4: Automated tests cover small-frame zstd bypass (`<= 64 B`), incompressible raw fallback, `?enc=none` / `RK_TERMINAL_ENC=none` opt-out, no-`hello` raw fallback, truncated/corrupt frame safety, and `--relay legacy` / stock tmux fallback
-- [ ] A-005 R5: Production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off) remain unchanged and `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, and `just build` pass inside isolated `TMUX_TMPDIR` subshells
-- [ ] A-006 R6: Comparative local and WAN before/after JSON, logs, commands, loopback qdisc verification, disproved-cause findings, and full revision manifest (HexoKit SHA, dirty state, pinned tmux commit, binary SHA-256, `#{hexokit_features}`) are saved under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-render/` with honest reporting of any misses
+- [x] A-001 R1: Baseline profiling on HEAD `d03d77c2c` covers Board 1 (control), 4, 9, and 16 panes (idle and active separately) and 5 s TUI redraws locally and on WAN across `legacy/none`, `mux/none`, and `mux/zstd`, isolating decode, terminal writes, React renders, and redundant paints in `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-render/`
+- [x] A-002 R2: Demonstrated Board paint-all and/or renderer CPU bottleneck(s) are optimized (with disproved hypotheses documented and no speculative rewrites), zero attach children and zero PTY FDs are maintained under `mux`, and `/home/ubuntu/code/shllai/tmux` is untouched
+- [x] A-003 R3: Demonstrated 5 s TUI redraw bottleneck(s) are optimized (with disproved hypotheses documented and no speculative rewrites) while maintaining ≥ 5× fewer WS bytes than `legacy/none` on both 5 s TUI and 20 MB flood
+- [x] A-004 R4: Automated tests cover small-frame zstd bypass (`<= 64 B`), incompressible raw fallback, `?enc=none` / `RK_TERMINAL_ENC=none` opt-out, no-`hello` raw fallback, truncated/corrupt frame safety, and `--relay legacy` / stock tmux fallback
+- [x] A-005 R5: Production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off) remain unchanged and `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e`, and `just build` pass inside isolated `TMUX_TMPDIR` subshells
+- [x] A-006 R6: Comparative local and WAN before/after JSON, logs, commands, loopback qdisc verification, disproved-cause findings, and full revision manifest (HexoKit SHA, dirty state, pinned tmux commit, binary SHA-256, `#{hexokit_features}`) are saved under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-render/` with honest reporting of any misses
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: Synchronized snapshots, real per-pane board marker assertions (`BENCH_BOARD_XX`), focus cycling, autofit, suspension, text selection, and accessibility remain intact across 1/4/9/16 board panes
-- [ ] A-008 R3: Local idle echo (`p50 ≤ 21 ms`, `p99 ≤ 40 ms`), echo-under-flood, and `p2s-wan`/`p2s-local` window switching do not regress
+- [x] A-007 R2: Synchronized snapshots, real per-pane board marker assertions (`BENCH_BOARD_XX`), focus cycling, autofit, suspension, text selection, and accessibility remain intact across 1/4/9/16 board panes
+- [x] A-008 R3: Local idle echo (`p50 ≤ 21 ms`, `p99 ≤ 40 ms`), echo-under-flood, and `p2s-wan`/`p2s-local` window switching do not regress
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: Idle vs active board pane measurements are reported separately alongside standard `board_scale` and `flood_tui_5s` metrics on both localhost and WAN
-- [ ] A-010 R4: Both Go backend tests (`terminals_zstd_test.go`, `terminals_ws_test.go`, `tmuxmux`) and frontend tests (`relay-mux.test.ts`, `terminal-client.test.tsx`, `board-*.test.tsx`) pass without flakes
+- [x] A-009 R1: Idle vs active board pane measurements are reported separately alongside standard `board_scale` and `flood_tui_5s` metrics on both localhost and WAN
+- [x] A-010 R4: Both Go backend tests (`terminals_zstd_test.go`, `terminals_ws_test.go`, `tmuxmux`) and frontend tests (`relay-mux.test.ts`, `terminal-client.test.tsx`, `board-*.test.tsx`) pass without flakes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R4: Truncated `< 5` B frames, unknown encoding flags, corrupt zstd payloads, WebGL context exhaustion / canvas fallback, and mid-load pane close/unmount are handled safely without uncaught errors or stuck streams
+- [x] A-011 R4: Truncated `< 5` B frames, unknown encoding flags, corrupt zstd payloads, WebGL context exhaustion / canvas fallback, and mid-load pane close/unmount are handled safely without uncaught errors or stuck streams
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New or modified Go and TypeScript code follows surrounding naming, typed-enum/type-narrowing, timeout (`exec.CommandContext`), and concise non-narrating comment conventions (`fab/project/code-quality.md`)
-- [ ] A-013 No unnecessary duplication: Existing utilities in `internal/tmux/`, `internal/tmuxmux/`, `relay-mux.ts`, and `terminal-client.tsx` are reused; no dead code or speculative abstractions introduced
-- [ ] A-014 Test integrity: No benchmark assertions, marker checks, or thresholds were weakened; any Playwright e2e test added or modified carries required JSDoc `Proves:` / `Steps:` intent comments
+- [x] A-012 Pattern consistency: New or modified Go and TypeScript code follows surrounding naming, typed-enum/type-narrowing, timeout (`exec.CommandContext`), and concise non-narrating comment conventions (`fab/project/code-quality.md`)
+- [x] A-013 No unnecessary duplication: Existing utilities in `internal/tmux/`, `internal/tmuxmux/`, `relay-mux.ts`, and `terminal-client.tsx` are reused; no dead code or speculative abstractions introduced
+- [x] A-014 Test integrity: No benchmark assertions, marker checks, or thresholds were weakened; any Playwright e2e test added or modified carries required JSDoc `Proves:` / `Steps:` intent comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/board/board-pane.tsx:49-88` (`BoardPaneProps` legacy callback props `onClick`, `onUnpin`, `onResizeStart`, `rootRef` and their fallback branches in `handleClick`, `handleUnpin`, `handleResizePointerDown`, `setRootNode`) — All production callers (`DesktopRow` and `MobileCarousel` in `board-page.tsx`) migrated to stable index/entry callbacks (`onSelectPane`, `onUnpinEntry`, `onResizePaneStart`, `onRootElement`); `onUnpin`/`onResizeStart`/`rootRef` now have zero call sites and `onClick` is used only by one legacy unit test (`board-pane.test.tsx:23`).
+
+## Deferred Findings
+
+- should-fix — `app/frontend/tests/e2e/echo-latency.spec.ts:326` — `TerminalClient` now defers `WebglAddon` attachment to `requestAnimationFrame` (`scheduleWebglAttach` in `app/frontend/src/components/terminal-client.tsx:1127`), leaving a 1-frame window where `window.__rkRenderer[wid]` is `"canvas"` after `window.__rkTerminals[wid]` registers; lines 326–335 and 538–546 assert `window.__rkRenderer?.[wid] === "webgl"` via a single non-polling `page.evaluate`, which should use `expect.poll` to avoid racing the first rAF.
+- should-fix — `app/frontend/src/components/board/board-page.tsx:1497` — `getHandleProps(entry.server, entry.windowId)` in `useBoardPaneReorder` allocates fresh `{ handle, drop }` objects on each `DesktopRow` render, preventing `React.memo(BoardPane)` from bailing out on pinned desktop boards (inner `React.memo(TerminalClient)` still bails out); memoizing per-pane drag props or passing stable handlers lets `BoardPane` skip re-renders on pinned boards too.
+- should-fix — `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-render/manifest.json` — Add explicit `head_sha` (committed `5e908afcc4f5c0305adb1edee6fdfe5a24354bfe`) and `dirty_state` fields directly in `manifest.json` so the revision manifest is self-contained without needing to inspect per-run benchmark JSONs.
 
 ## Assumptions
 
