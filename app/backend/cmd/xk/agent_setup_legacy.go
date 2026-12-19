@@ -543,7 +543,7 @@ const (
 // shape.
 var releasedKimiHook = func() *regexp.Regexp {
 	const path = "/[^'\"$`\\\\\\x00-\\x1f\\x7f]*"
-	launcher := path + "/" + regexp.QuoteMeta(selfpath.LauncherRelDir) + "/run-kit"
+	launcher := path + "/" + regexp.QuoteMeta(selfpath.LegacyLauncherRelDir) + "/" + regexp.QuoteMeta(selfpath.LegacyLauncherName)
 	rung := func(p string) string {
 		return "\"" + p + "\" agent hook --agent kimi (stamp|active|waiting|idle) 2>/dev/null"
 	}
