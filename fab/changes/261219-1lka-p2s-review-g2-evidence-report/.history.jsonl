@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-19T17:23:17Z"}
+{"args":"Execute only section 5 (p2s-review) of /home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md. Run the four-configuration benchmark matrix and submit the G2 results report as a documentation PR. Use a clean merged candidate for measurements and report all misses. Do not implement further changes or promote.","cmd":"fab-new","event":"command","ts":"2026-12-19T17:23:17Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T17:26:17Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T17:26:27Z"}
+{"action":"exit","duration_s":197,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T17:26:34Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T17:30:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T17:31:45Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2962,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T18:21:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T18:21:07Z"}
