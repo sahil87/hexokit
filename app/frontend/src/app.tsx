@@ -78,7 +78,7 @@ import { ChromeProvider, useChromeState, useChromeDispatch } from "@/contexts/ch
 import { ZenProvider, useZenState, useZenDispatch, zenApplies } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
 import { TopBarSlotProvider, useTopBarSlot, useTopBarSlotChromeMeta, useGetTopBarSlot, useTopBarPopout, useTopBarPopoutTitle, useRegisterTopBarSlot, useRegisterTopBarPopout, useRegisterTopBarPopoutTitle } from "@/contexts/top-bar-slot-context";
-import type { CrossSessionSwitchDispatch } from "@/components/terminal-client";
+import type { CrossSessionSwitchHandle } from "@/components/terminal-client";
 import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { computeKillRedirect } from "@/lib/navigation";
 import {
@@ -3397,8 +3397,11 @@ function AppShell() {
   // readers (alignment skip, POST settlement, timers); the state mirrors it so
   // ending the overlay re-runs the URL writeback in the same commit.
   const [switchOverlay, setSwitchOverlay] = useState<SwitchOverlay | null>(null);
+  // Monotonic counter bumped every time an overlay ends, so URL writeback
+  // always re-runs even when `deferStateCommit` left `switchOverlay` at `null`.
+  const [overlayEndEpoch, setOverlayEndEpoch] = useState(0);
   const overlayRef = useRef<SwitchOverlay | null>(null);
-  const primarySwitchDispatchRef = useRef<CrossSessionSwitchDispatch | null>(null);
+  const primarySwitchDispatchRef = useRef<CrossSessionSwitchHandle | null>(null);
   const eagerSwitchContextRef = useRef<{
     sessionNameByWindowId: ReadonlyMap<string, string>;
     windowsById: ReadonlyMap<string, WindowInfo>;
@@ -3533,10 +3536,25 @@ function AppShell() {
         clearTimeout(deadlineTimerRef.current);
         deadlineTimerRef.current = null;
       }
+      setOverlayEndEpoch((n) => n + 1);
+      const confirmed =
+        next.ended === "confirm" ||
+        (next.ended === "deadline" && activeWindowRef.current?.windowId === prev.windowId);
+      if (!confirmed) {
+        if (deferredNavigateTimerRef.current !== null) {
+          clearTimeout(deferredNavigateTimerRef.current);
+          deferredNavigateTimerRef.current = null;
+        }
+        // Invalidate any pending eager finishEagerRoute callback and revert
+        // an uncommitted eager stream.switchWindow so the terminal never stays
+        // pointed at a rejected/mismatched tab.
+        overlaySeqRef.current++;
+        primarySwitchDispatchRef.current?.revert();
+      }
       settleSwitchPaint(next.ended, prev.windowId);
       if (next.ended !== "rejected" || serverRef.current !== prev.server) return;
       const active = activeWindowRef.current;
-      if (active) {
+      if (active && active.windowId !== windowParamRef.current) {
         navigate({
           to: "/$server/$window",
           params: { server: prev.server, window: active.windowId },
@@ -3708,6 +3726,7 @@ function AppShell() {
   const teardownSwitch = useCallback(() => {
     overlaySeqRef.current++;
     clearSwitchTimers();
+    primarySwitchDispatchRef.current?.revert();
     commitOverlay(null);
     switchPaintRef.current = null;
     abandonSwitchFeedback();
@@ -3951,8 +3970,16 @@ function AppShell() {
       // toast at the confirmation window. Keep the ergonomic drawer close;
       // arm nothing tmux-side. The one navigation the no-op still owes is
       // leaving a mobile quake tab (below).
+      // Check against the active same-server overlay target when one is in
+      // flight (e.g. during the 20 ms eager deferred-navigate window), so a
+      // rapid A -> B -> A click is never dropped as redundant while URL and
+      // SSE still report A.
+      const effectiveCurrentWindowId =
+        overlayRef.current?.server === server
+          ? overlayRef.current.windowId
+          : windowParamRef.current;
       if (
-        isRedundantSwitch(windowId, windowParamRef.current, activeWindowRef.current?.windowId)
+        isRedundantSwitch(windowId, effectiveCurrentWindowId, activeWindowRef.current?.windowId)
       ) {
         // Same-window tap from a mobile quake tab (R3): a watched row can BE
         // the active window (the backend joins `monitored` onto all windows),
@@ -4029,7 +4056,7 @@ function AppShell() {
             leaves(effectiveLayout(targetWin, eagerCtx.gui)).includes("tty")
           ) {
             eagerDispatched =
-              primarySwitchDispatchRef.current?.({
+              primarySwitchDispatchRef.current?.dispatch({
                 server,
                 windowId,
                 sessionName: targetSession,
@@ -4405,7 +4432,7 @@ function AppShell() {
       hash: true,
       replace: true,
     });
-  }, [activeWindow, sessionName, windowParam, switchOverlay, sessionsSelectMeta, dialogOpen, navigate, server, popoutPosture]);
+  }, [activeWindow, sessionName, windowParam, switchOverlay, overlayEndEpoch, sessionsSelectMeta, dialogOpen, navigate, server, popoutPosture]);
 
   // Flat window list for palette actions
   const flatWindows = useMemo(() => {

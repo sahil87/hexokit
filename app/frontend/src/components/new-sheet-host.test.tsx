@@ -15,7 +15,8 @@ let mockMatches: Array<{ params: Record<string, string> }> = [];
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
-  useMatches: () => mockMatches,
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
 }));
 
 vi.mock("@/api/client", async (importOriginal) => {

@@ -21,7 +21,8 @@ vi.mock("@/api/client", () => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => [{ params: {} }],
+  useMatches: (opts?: { select?: (m: Array<{ params: Record<string, string> }>) => unknown }) =>
+    opts?.select ? opts.select([{ params: {} }]) : [{ params: {} }],
 }));
 
 /**

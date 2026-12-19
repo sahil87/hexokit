@@ -3,7 +3,7 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
 import { TerminalFitTile, type WindowGeometry } from "@/components/pinned-window-fit";
-import type { CrossSessionSwitchDispatch } from "@/components/terminal-client";
+import type { CrossSessionSwitchHandle } from "@/components/terminal-client";
 import { FindBar } from "@/components/find-bar";
 import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
@@ -787,7 +787,7 @@ interface SurfaceLayoutProps {
   themePalette?: ThemePalette;
   /** Optional click-time cross-session stream-switch dispatcher forwarded to
    *  the primary non-isolated tty tile. */
-  switchDispatchRef?: React.MutableRefObject<CrossSessionSwitchDispatch | null>;
+  switchDispatchRef?: React.MutableRefObject<CrossSessionSwitchHandle | null>;
 }
 
 /** Tty progress colors (260819-1vxq, design study state 03): green = running,

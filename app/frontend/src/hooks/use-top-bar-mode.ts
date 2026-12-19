@@ -1,6 +1,7 @@
 import { useMatches } from "@tanstack/react-router";
 import type { TopBarMode } from "@/components/top-bar";
 import { useTopBarNotFound } from "@/contexts/top-bar-slot-context";
+import { decodeRouteModeKey, extractRouteModeKey } from "@/lib/route-params";
 
 /**
  * The route-derived inputs of the top bar: its `mode` plus the route params
@@ -20,37 +21,15 @@ import { useTopBarNotFound } from "@/contexts/top-bar-slot-context";
  * One derivation shared by `RootTopBar` and every other surface that must
  * agree with the bar (the New split button in the mobile drawer).
  */
-function extractTopBarRouteKey(matches: ReadonlyArray<{ params?: unknown }>): string {
-  let serverParam = "";
-  let hasWindow = false;
-  let boardParam = "";
-  let hasBoard = false;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string; name?: string };
-    if (!serverParam && typeof p.server === "string") serverParam = p.server;
-    if (!hasWindow && typeof p.window === "string") hasWindow = true;
-    if (!hasBoard && typeof p.name === "string") {
-      boardParam = p.name;
-      hasBoard = true;
-    }
-  }
-  return `${hasBoard ? "1" : "0"}\0${hasWindow ? "1" : "0"}\0${serverParam}\0${boardParam}`;
-}
-
 export function useTopBarMode(): {
   mode: TopBarMode;
   serverParam: string | undefined;
   boardName: string | undefined;
 } {
-  // Select a primitive key so same-server tab switches (`@3` → `@4`) keep the
-  // same key and never trigger an extra RootTopBar re-render on route pending.
-  const raw = useMatches({ select: (matches) => extractTopBarRouteKey(matches) });
-  const key = Array.isArray(raw) ? extractTopBarRouteKey(raw) : raw;
-  const [hasBoardStr, hasWindowStr, serverStr, boardStr] = key.split("\0");
-  const hasBoard = hasBoardStr === "1";
-  const hasWindow = hasWindowStr === "1";
-  const serverParam = serverStr || undefined;
-  const boardParam = hasBoard ? boardStr : undefined;
+  // Select a primitive key so same-server tab switches keep the same key and
+  // avoid extra RootTopBar re-renders on route transitions.
+  const key = useMatches({ select: (matches) => extractRouteModeKey(matches) });
+  const { serverParam, hasWindow, boardParam } = decodeRouteModeKey(key);
   const notFound = useTopBarNotFound();
   let mode: TopBarMode;
   if (notFound) mode = "host";

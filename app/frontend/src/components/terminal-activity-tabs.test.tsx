@@ -8,7 +8,8 @@ let mockSearch: Record<string, unknown> = {};
 const mockNavigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
-  useSearch: () => mockSearch,
+  useSearch: (opts?: { select?: (s: typeof mockSearch) => unknown }) =>
+    opts?.select ? opts.select(mockSearch) : mockSearch,
 }));
 
 beforeEach(() => {

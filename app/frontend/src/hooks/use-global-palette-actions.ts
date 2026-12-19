@@ -2,6 +2,7 @@ import { useAnnouncements } from "@/contexts/announcements-context";
 import { buildAnnouncementActions, buildNoticeActions } from "@/lib/palette/announcements";
 import { useEffect, useMemo, useState } from "react";
 import { useMatches, useNavigate, useRouter } from "@tanstack/react-router";
+import { decodeRouteModeKey, extractRouteModeKey, extractWindowFromMatches } from "@/lib/route-params";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useNewSheet } from "@/contexts/new-sheet-context";
@@ -71,34 +72,6 @@ import { nextWorkspaceNameForRepo, requestWorkspaceLauncher } from "@/lib/worksp
  * `shortcuts-overlay` chord resolves this entry's body through the merged
  * list, so chord and palette can never drift.
  */
-function extractGlobalPaletteRouteKey(matches: ReadonlyArray<{ params?: unknown }>): string {
-  let serverParam = "";
-  let hasWindow = false;
-  let boardParam = "";
-  let hasBoard = false;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string; name?: string };
-    if (!serverParam && typeof p.server === "string") serverParam = p.server;
-    if (!hasWindow && typeof p.window === "string") hasWindow = true;
-    if (!hasBoard && typeof p.name === "string") {
-      boardParam = p.name;
-      hasBoard = true;
-    }
-  }
-  return `${hasBoard ? "1" : "0"}\0${hasWindow ? "1" : "0"}\0${serverParam}\0${boardParam}`;
-}
-
-function extractWindowParamFromMatches(
-  matches: ReadonlyArray<{ params?: unknown }> | undefined,
-): string | undefined {
-  if (!matches) return undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { window?: string };
-    if (typeof p.window === "string") return p.window;
-  }
-  return undefined;
-}
-
 export function useGlobalPaletteActions(
   paletteOpen = false,
   slot?: TopBarSlot | (() => TopBarSlot),
@@ -124,8 +97,8 @@ export function useGlobalPaletteActions(
     ),
     [notice, noticeExpanded, toggleNoticeDetails, dismissNotice, noticeSettingsHref, followNoticeLink],
   );
-  const rawRouteKey = useMatches({
-    select: (matches) => extractGlobalPaletteRouteKey(matches),
+  const routeKey = useMatches({
+    select: (matches) => extractRouteModeKey(matches),
   });
   const router = useRouter();
   const navigate = useNavigate();
@@ -161,18 +134,8 @@ export function useGlobalPaletteActions(
   // their presence determines the mode). Kept separate because the nav arms
   // differ: no not-found override, and the host route (no params) resolves to
   // the `"server"` arm (history pair + `Go: Host` only).
-  const routeKey = Array.isArray(rawRouteKey)
-    ? extractGlobalPaletteRouteKey(rawRouteKey)
-    : rawRouteKey;
-  const [hasBoardStr, hasWindowStr, serverStr, boardStr] = routeKey.split("\0");
-  const serverParam = serverStr || undefined;
-  const hasWindowParam = hasWindowStr === "1";
-  const boardParam = hasBoardStr === "1" ? boardStr : undefined;
-  const mockedWindowParam = Array.isArray(rawRouteKey)
-    ? extractWindowParamFromMatches(rawRouteKey)
-    : undefined;
-  const getCurrentWindowParam = () =>
-    mockedWindowParam ?? extractWindowParamFromMatches(router?.state?.matches);
+  const { serverParam, hasWindow: hasWindowParam, boardParam } = decodeRouteModeKey(routeKey);
+  const getCurrentWindowParam = () => extractWindowFromMatches(router?.state?.matches);
   const navMode: NavMode =
     boardParam !== undefined ? "board" : hasWindowParam ? "terminal" : "server";
   const navServer = navMode === "terminal" ? (serverParam ?? "") : "";
@@ -575,7 +538,7 @@ export function useGlobalPaletteActions(
             (message) => addToast(message, "error"),
           )
         : null,
-    [quakeCtx.server, quakeCtx.target, serverParam, hasWindowParam, navigate, addToast, router, mockedWindowParam],
+    [quakeCtx.server, quakeCtx.target, serverParam, hasWindowParam, navigate, addToast, router],
   );
 
   // Check now — the Activity header button's palette twin, listed whenever a

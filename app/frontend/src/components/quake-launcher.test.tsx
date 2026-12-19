@@ -25,8 +25,10 @@ import type { ProjectSession, WindowInfo } from "@/types";
 // exist on the mock.
 let mockMatches: Array<{ params: Record<string, string> }> = [{ params: {} }];
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => mockMatches,
-  useSearch: () => ({}),
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
+  useSearch: (opts?: { select?: (s: Record<string, unknown>) => unknown }) =>
+    opts?.select ? opts.select({}) : {},
   useNavigate: () => vi.fn(),
 }));
 

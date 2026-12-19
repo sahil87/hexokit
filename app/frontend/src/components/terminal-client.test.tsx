@@ -15,7 +15,7 @@ import {
   SCROLLBACK_MOBILE,
   WEBGL_FALLBACK_TOAST,
   resetWebglFallbackNoticeForTests,
-  type CrossSessionSwitchDispatch,
+  type CrossSessionSwitchHandle,
 } from "./terminal-client";
 import { ToastProvider } from "@/components/toast";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
@@ -859,7 +859,7 @@ describe("TerminalClient connection identity — (server, owning session), not w
     server?: string;
     onSessionNotFound?: () => void;
     clearOnRide?: boolean;
-    switchDispatchRef?: React.MutableRefObject<CrossSessionSwitchDispatch | null>;
+    switchDispatchRef?: React.MutableRefObject<CrossSessionSwitchHandle | null>;
   };
 
   /** Rerenderable harness so tests can change session/window/server props. */
@@ -1246,7 +1246,7 @@ describe("TerminalClient connection identity — (server, owning session), not w
   });
 
   it("dispatches eager cross-session switchWindow via switchDispatchRef, invokes onFirstPaintComplete, and stays idempotent on route commit", async () => {
-    const switchDispatchRef: React.MutableRefObject<CrossSessionSwitchDispatch | null> = {
+    const switchDispatchRef: React.MutableRefObject<CrossSessionSwitchHandle | null> = {
       current: null,
     };
     const { view, renderAt } = createHarness({
@@ -1267,7 +1267,7 @@ describe("TerminalClient connection identity — (server, owning session), not w
       st1.emitOpened(false);
     });
     expect(
-      switchDispatchRef.current?.({
+      switchDispatchRef.current?.dispatch({
         server: "default",
         windowId: "@3",
         sessionName: "sess-b",
@@ -1283,14 +1283,14 @@ describe("TerminalClient connection identity — (server, owning session), not w
 
     // Same-session and cross-server requests also decline eager dispatch.
     expect(
-      switchDispatchRef.current?.({
+      switchDispatchRef.current?.dispatch({
         server: "default",
         windowId: "@1",
         sessionName: "sess-a",
       }),
     ).toBe(false);
     expect(
-      switchDispatchRef.current?.({
+      switchDispatchRef.current?.dispatch({
         server: "other",
         windowId: "@3",
         sessionName: "sess-b",
@@ -1302,7 +1302,7 @@ describe("TerminalClient connection identity — (server, owning session), not w
     let dispatched = false;
     act(() => {
       dispatched =
-        switchDispatchRef.current?.({
+        switchDispatchRef.current?.dispatch({
           server: "default",
           windowId: "@3",
           sessionName: "sess-b",
@@ -1365,8 +1365,8 @@ describe("TerminalClient connection identity — (server, owning session), not w
     });
   });
 
-  it("handles rapid back-to-back eager cross-session switches (A -> B -> A) without an earlier opened clearing the second switch guard", async () => {
-    const switchDispatchRef: React.MutableRefObject<CrossSessionSwitchDispatch | null> = {
+  it("handles coalesced single-opened rapid switches (A -> B -> A) and mid-switch reconnect without leaking pending state", async () => {
+    const switchDispatchRef: React.MutableRefObject<CrossSessionSwitchHandle | null> = {
       current: null,
     };
     createHarness({
@@ -1390,13 +1390,13 @@ describe("TerminalClient connection identity — (server, owning session), not w
     const onB = vi.fn();
     const onA = vi.fn();
     act(() => {
-      switchDispatchRef.current?.({
+      switchDispatchRef.current?.dispatch({
         server: "default",
         windowId: "@3",
         sessionName: "sess-b",
         onFirstPaintComplete: onB,
       });
-      switchDispatchRef.current?.({
+      switchDispatchRef.current?.dispatch({
         server: "default",
         windowId: "@0",
         sessionName: "sess-a",
@@ -1405,21 +1405,106 @@ describe("TerminalClient connection identity — (server, owning session), not w
     });
     expect(st1.switchWindowSpy).toHaveBeenCalledTimes(2);
 
-    // First opened (for B) arrives while A's switch is still pending: does NOT
-    // prematurely trigger A's completion callback on B's data.
-    act(() => {
-      st1.emitOpened(true);
-      st1.emitData("b-stale");
-    });
-    expect(onA).not.toHaveBeenCalled();
-
-    // Second opened (for A) arrives and paints A cleanly.
+    // Backend coalesces superseded switch B -> A into ONE opened frame.
     act(() => {
       st1.emitOpened(true);
       st1.emitData("a-fresh");
     });
     expect(onA).toHaveBeenCalledTimes(1);
     expect(onB).not.toHaveBeenCalled();
+
+    // Subsequent eager switch still fires onFirstPaintComplete (no leaked pending flag).
+    const onC = vi.fn();
+    act(() => {
+      const ok = switchDispatchRef.current?.dispatch({
+        server: "default",
+        windowId: "@4",
+        sessionName: "sess-c",
+        onFirstPaintComplete: onC,
+      });
+      expect(ok).toBe(true);
+    });
+    // Mid-switch socket drop + transparent reconnect emits a single opened(false)
+    // then opened(true) without leaking inPlaceSwitchPendingRef — a later plain
+    // reconnect still runs resize().
+    act(() => {
+      st1.emitOpened(true);
+      st1.emitData("c-fresh");
+    });
+    expect(onC).toHaveBeenCalledTimes(1);
+
+    const resizesBeforeReconnect = st1.resize.mock.calls.length;
+    act(() => {
+      st1.emitOpened(true);
+    });
+    expect(st1.resize).toHaveBeenCalledTimes(resizesBeforeReconnect + 1);
+  });
+
+  it("reverts an uncommitted eager switch cleanly when revert() is called on rejection", async () => {
+    const switchDispatchRef: React.MutableRefObject<CrossSessionSwitchHandle | null> = {
+      current: null,
+    };
+    createHarness({
+      sessionName: "sess-a",
+      windowId: "@0",
+      clearOnRide: true,
+      switchDispatchRef,
+    });
+    await flushInit();
+    const st1 = lastStream();
+    const term = terminalSpies();
+    term.write.mockImplementation((_data: unknown, cb?: () => void) => {
+      cb?.();
+    });
+
+    act(() => {
+      st1.emitOpened(true);
+      st1.emitData("a-init");
+    });
+
+    const onB = vi.fn();
+    act(() => {
+      expect(
+        switchDispatchRef.current?.dispatch({
+          server: "default",
+          windowId: "@3",
+          sessionName: "sess-b",
+          onFirstPaintComplete: onB,
+        }),
+      ).toBe(true);
+    });
+    expect(st1.switchWindowSpy).toHaveBeenCalledTimes(1);
+
+    // Selection rejects before route commit: revert() cancels onB, restores
+    // connectedSessionRef to sess-a, and switches the mux stream back to @0.
+    act(() => {
+      switchDispatchRef.current?.revert();
+    });
+    expect(st1.switchWindowSpy).toHaveBeenCalledTimes(2);
+    expect(st1.switchWindowSpy).toHaveBeenLastCalledWith({
+      windowId: "@0",
+      cols: 80,
+      rows: 24,
+      isolate: false,
+    });
+    act(() => {
+      st1.emitOpened(true);
+      st1.emitData("a-restored");
+    });
+    expect(onB).not.toHaveBeenCalled();
+
+    // A later cross-session click to sess-b/@3 is accepted again because
+    // connectedSessionRef was restored to sess-a.
+    act(() => {
+      expect(
+        switchDispatchRef.current?.dispatch({
+          server: "default",
+          windowId: "@3",
+          sessionName: "sess-b",
+        }),
+      ).toBe(true);
+    });
+    expect(st1.switchWindowSpy).toHaveBeenCalledTimes(3);
   });
 
   it("still rides same-session switches via setWindowId (never switchWindow) when mux is true", async () => {

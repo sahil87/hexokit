@@ -30,8 +30,10 @@ let mockSearch: Record<string, unknown> = {};
 const mockNavigate = vi.hoisted(() => vi.fn());
 const mockHistoryBack = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => mockMatches,
-  useSearch: () => mockSearch,
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
+  useSearch: (opts?: { select?: (s: typeof mockSearch) => unknown }) =>
+    opts?.select ? opts.select(mockSearch) : mockSearch,
   useNavigate: () => mockNavigate,
   useRouter: () => ({ history: { back: mockHistoryBack } }),
 }));

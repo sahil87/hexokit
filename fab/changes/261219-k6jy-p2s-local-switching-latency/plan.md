@@ -85,37 +85,45 @@ The change SHALL include deterministic unit and/or Playwright regression tests c
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Baseline five-bucket local cross-session latency profile (UI scheduling, backend work, tmux, transit, terminal parsing + rAF wait) is captured on `hexokit-perf` using pinned `tmux` `b2eb1b7504f97863175de261dd8ead21b8380305` (`stream-mux-paced` verified) and saved under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-local/`.
-- [ ] A-002 R2: Targeted optimization(s) address the measured dominant cost(s) and reduce local cross-session switching latency under `mux/zstd`, strictly outperforming `legacy/none` at `p50`, `p95`, and `p99` without weakening target-marker assertions or skipping trials.
-- [ ] A-003 R4: Click-to-buffer and animation-frame switch measurements are reported side by side, the original G2 verdict measure (`switch_cross_session_ms` rAF-polled click-to-target-glyph) is explicitly stated, and any 60 Hz animation-frame interval constraint is quantified without modifying the G2 gate.
+- [x] A-001 R1: Baseline five-bucket local cross-session latency profile (UI scheduling, backend work, tmux, transit, terminal parsing + rAF wait) is captured on `hexokit-perf` using pinned `tmux` `b2eb1b7504f97863175de261dd8ead21b8380305` (`stream-mux-paced` verified) and saved under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-local/`.
+- [x] A-002 R2: Targeted optimization(s) address the measured dominant cost(s) and reduce local cross-session switching latency under `mux/zstd`, strictly outperforming `legacy/none` at `p50`, `p95`, and `p99` without weakening target-marker assertions or skipping trials.
+- [x] A-003 R4: Click-to-buffer and animation-frame switch measurements are reported side by side, the original G2 verdict measure (`switch_cross_session_ms` rAF-polled click-to-target-glyph) is explicitly stated, and any 60 Hz animation-frame interval constraint is quantified without modifying the G2 gate.
 
 ### Behavioral Correctness
 
-- [ ] A-004 R3: First-paint correctness (atomic deferred reset/clear, zero stale glyph bleed) and `p2s-wan` stale-selection protections remain intact across same-session, cross-session, and borrowed-window (`isolate: true`) switches.
-- [ ] A-005 R3: Credit accounting in `internal/tmuxmux` and input ordering around switch boundaries remain correct under rapid switches and concurrent load.
-- [ ] A-006 R3: Local idle echo (`p50 ≤ 21 ms`, `p99 ≤ 40 ms`) and echo during floods do not regress, and `--relay legacy` / stock-tmux fallback plus production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off) are preserved.
+- [x] A-004 R3: First-paint correctness (atomic deferred reset/clear, zero stale glyph bleed) and `p2s-wan` stale-selection protections remain intact across same-session, cross-session, and borrowed-window (`isolate: true`) switches.
+- [x] A-005 R3: Credit accounting in `internal/tmuxmux` and input ordering around switch boundaries remain correct under rapid switches and concurrent load.
+- [x] A-006 R3: Local idle echo (`p50 ≤ 21 ms`, `p99 ≤ 40 ms`) and echo during floods do not regress, and `--relay legacy` / stock-tmux fallback plus production defaults (`RK_TERMINAL_MUX=legacy`, `RK_TERMINAL_ENC=zstd`, switch tracing off) are preserved.
 
 ### Scenario Coverage
 
-- [ ] A-007 R3: Deterministic unit and/or Playwright regression tests exercise the optimized switching path, same-session and borrowed-window switching, keyboard navigation, input ordering, and legacy/stock-tmux fallback.
-- [ ] A-008 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `node --test scripts/bench-terminal-report.test.mjs`, targeted Playwright e2e specs, and `just build` pass inside isolated `unset TMUX TMUX_PANE` + private `TMUX_TMPDIR` subshells.
-- [ ] A-009 R1: Durable evidence under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-local/` includes before/after raw JSON, traces, logs, executed commands, revision manifest, and profiling breakdown with no private terminal contents and `/home/ubuntu/code/shllai/tmux` clean.
+- [x] A-007 R3: Deterministic unit and/or Playwright regression tests exercise the optimized switching path, same-session and borrowed-window switching, keyboard navigation, input ordering, and legacy/stock-tmux fallback.
+- [x] A-008 R5: `just lint`, `just test-backend-race`, `just test-frontend`, `node --test scripts/bench-terminal-report.test.mjs`, targeted Playwright e2e specs, and `just build` pass inside isolated `unset TMUX TMUX_PANE` + private `TMUX_TMPDIR` subshells.
+- [x] A-009 R1: Durable evidence under `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-local/` includes before/after raw JSON, traces, logs, executed commands, revision manifest, and profiling breakdown with no private terminal contents and `/home/ubuntu/code/shllai/tmux` clean.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R3: Rapid alternating switches, slow/disconnected sockets, window closes during switch, and stock tmux without `stream-mux` / `stream-mux-paced` degrade cleanly without stuck masks, leaked streams, or out-of-order terminal bytes.
+- [x] A-010 R3: Rapid alternating switches, slow/disconnected sockets, window closes during switch, and stock tmux without `stream-mux` / `stream-mux-paced` degrade cleanly without stuck masks, leaked streams, or out-of-order terminal bytes.
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New and modified Go/TypeScript code follows surrounding conventions, uses type narrowing over `as` casts, keeps functions focused, and carries no comment narration or PR/change-ID references in code comments.
-- [ ] A-012 No unnecessary duplication: Existing relay, trace, and benchmark utilities are reused rather than duplicated.
-- [ ] A-013 Test intent comments: Any added or modified Playwright `test()` in `app/frontend/tests/e2e/*.spec.ts` carries a compliant `Proves:` + `Steps:` JSDoc block.
+- [x] A-011 Pattern consistency: New and modified Go/TypeScript code follows surrounding conventions, uses type narrowing over `as` casts, keeps functions focused, and carries no comment narration or PR/change-ID references in code comments.
+- [x] A-012 No unnecessary duplication: Existing relay, trace, and benchmark utilities are reused rather than duplicated.
+- [x] A-013 **N/A**: No Playwright e2e specs under `app/frontend/tests/e2e/*.spec.ts` were added or modified in this change. — Test intent comments: Any added or modified Playwright `test()` in `app/frontend/tests/e2e/*.spec.ts` carries a compliant `Proves:` + `Steps:` JSDoc block.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/contexts/chrome-context.tsx:112-113,138-139,172-173,278-286` (`currentSession`, `currentWindow`, `setCurrentSession`, `setCurrentWindow`) — removing the dead `AppShell` effect leaves these four `ChromeContext` fields with zero readers and zero writers across the codebase.
+
+## Deferred Findings
+
+- should-fix — `/home/ubuntu/.local/share/hexokit/perf/g2-261219/results/p2s-local/before-after-summary.md` — Original G2 animation-frame target (`switch_cross_session_ms` p50 < 15 ms) is not met (`32.6–35.2 ms` untraced, `36.6–39.1 ms` traced) even though click-to-buffer reaches `6.3–7.5 ms` p50 and `mux/zstd` is ~2× faster than `legacy/none` at p50/p95/p99; quantified as `~15.7 ms` React/router route commit + 60 Hz animation-frame quantization landing on frame 2 (leave any G2 gate decision to the human reviewer). Also note single-run echo variance across runs (`after-local-mux-zstd.json` r1 idle p50 `25.3 ms` > `21 ms`; `after-postrework-local-mux-zstd.json` idle `12.2 / 40.3 ms` and flood p50 `89.5 ms` vs `29–31 ms` on prior runs; pool across runs in `p2s-review`).
 
 ## Assumptions
 

@@ -5,7 +5,10 @@ import { useTopBarMode } from "./use-top-bar-mode";
 let mockMatches: Array<{ params: Record<string, string> }> = [];
 let mockNotFound = false;
 
-vi.mock("@tanstack/react-router", () => ({ useMatches: () => mockMatches }));
+vi.mock("@tanstack/react-router", () => ({
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
+}));
 vi.mock("@/contexts/top-bar-slot-context", () => ({ useTopBarNotFound: () => mockNotFound }));
 
 function Probe() {

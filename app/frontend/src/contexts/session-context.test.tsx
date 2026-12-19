@@ -40,7 +40,8 @@ function setMockMatches(matches: Array<{ params?: Record<string, string> }>) {
   mockMatches = matches;
 }
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => mockMatches,
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
 }));
 
 // MockWebSocket — the state socket transport (change 260716-qf3j). The provider
