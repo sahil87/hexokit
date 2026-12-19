@@ -93,36 +93,45 @@ Verification SHALL run `just setup` in the worktree first, isolate all test/demo
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `switch` workload emulates `reducedMotion: "reduce"` and computes trial latency using in-page `performance.now()` timestamps from sidebar row click dispatch to `targetMarker` appearing in `window.__rkTerminals[targetTermWindowId].buffer.active`, preserving `mask_rate` and target glyph assertions
-- [ ] A-002 R2: `switch` workload same-session warm-up `B → A` (`BENCH_SW_A` in `@1`) succeeds reliably without timing out and without weakening the target glyph assertion
-- [ ] A-003 R3: Switch trials capture the last 30 `/ws/terminals` sent/received CDP frames; any trial `> 500 ms` prints a concise timeline to stdout and records an entry in `metrics.outliers[]` preserved by `scripts/bench-terminal-report.mjs`
-- [ ] A-004 R4: `board_scale` uses `BOARD_SETTLE_MS = 2_000` and `BOARD_CPU_SAMPLE_MS = 4_000`, records `ws_msg_per_sec` and `ws_kb_per_sec` per board size, and `scripts/bench-terminal-report.mjs` renders both rows in single-run and comparison Markdown tables
+- [x] A-001 R1: `switch` workload emulates `reducedMotion: "reduce"` and computes trial latency using in-page `performance.now()` timestamps from sidebar row click dispatch to `targetMarker` appearing in `window.__rkTerminals[targetTermWindowId].buffer.active`, preserving `mask_rate` and target glyph assertions
+- [x] A-002 R2: `switch` workload same-session warm-up `B → A` (`BENCH_SW_A` in `@1`) succeeds reliably without timing out and without weakening the target glyph assertion
+- [x] A-003 R3: Switch trials capture the last 30 `/ws/terminals` sent/received CDP frames; any trial `> 500 ms` prints a concise timeline to stdout and records an entry in `metrics.outliers[]` preserved by `scripts/bench-terminal-report.mjs`
+- [x] A-004 R4: `board_scale` uses `BOARD_SETTLE_MS = 2_000` and `BOARD_CPU_SAMPLE_MS = 4_000`, records `ws_msg_per_sec` and `ws_kb_per_sec` per board size, and `scripts/bench-terminal-report.mjs` renders both rows in single-run and comparison Markdown tables
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: Localhost `just bench-terminal --only switch,board --relay legacy` reports unmasked `switch_same_session_ms.p50` well below the ~375 ms View-Transition floor (< 50 ms)
-- [ ] A-006 R4: `scripts/bench-terminal-report.mjs` renders `—` gracefully for `Board <N>p WS (msg/s)` and `Board <N>p WS (KB/s)` when comparing against older Schema v1 JSON snapshots lacking those fields
+- [x] A-005 R1: Localhost `just bench-terminal --only switch,board --relay legacy` reports unmasked `switch_same_session_ms.p50` well below the ~375 ms View-Transition floor (< 50 ms)
+- [x] A-006 R4: `scripts/bench-terminal-report.mjs` renders `—` gracefully for `Board <N>p WS (msg/s)` and `Board <N>p WS (KB/s)` when comparing against older Schema v1 JSON snapshots lacking those fields
 
 ### Scenario Coverage
 
-- [ ] A-007 R3, R4: `node --test scripts/bench-terminal-report.test.mjs` passes with tests covering `outliers[]` Schema v1 passthrough and `board_scale` `ws_msg_per_sec` / `ws_kb_per_sec` rendering and deltas
-- [ ] A-008 R5: `just lint`, `just test-backend`, and `just bench-terminal --only switch,board --relay legacy` (in an isolated `TMUX_TMPDIR` subshell) all exit 0
+- [x] A-007 R3, R4: `node --test scripts/bench-terminal-report.test.mjs` passes with tests covering `outliers[]` Schema v1 passthrough and `board_scale` `ws_msg_per_sec` / `ws_kb_per_sec` rendering and deltas
+- [x] A-008 R5: `just lint`, `just test-backend`, and `just bench-terminal --only switch,board --relay legacy` (in an isolated `TMUX_TMPDIR` subshell) all exit 0
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R3: CDP frame decoding handles both JSON text frames (including malformed/non-JSON text safely) and base64 binary frames (including short <4 B payloads) without throwing during switch trials, and omits `metrics.outliers` when no trial exceeds `500 ms`
+- [x] A-009 R3: CDP frame decoding handles both JSON text frames (including malformed/non-JSON text safely) and base64 binary frames (including short <4 B payloads) without throwing during switch trials, and omits `metrics.outliers` when no trial exceeds `500 ms`
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows surrounding TypeScript and Node ESM naming, typing, and rounding conventions (type narrowing over unnecessary `as` casts, named constants for thresholds/limits, no comment narration)
-- [ ] A-011 No unnecessary duplication: Reuses existing `attachBenchCdp` / CDP WebSocket counting and `roundTo` / `formatNum` / `formatDelta` helpers rather than duplicating them
-- [ ] A-012 Branch & release isolation: Diff touches only `hexokit` files for P2-B1 (no changes to `RK_TERMINAL_MUX` default, no release/tag scripts, base branch `hexokit-perf`)
+- [x] A-010 Pattern consistency: New code follows surrounding TypeScript and Node ESM naming, typing, and rounding conventions (type narrowing over unnecessary `as` casts, named constants for thresholds/limits, no comment narration)
+- [x] A-011 No unnecessary duplication: Reuses existing `attachBenchCdp` / CDP WebSocket counting and `roundTo` / `formatNum` / `formatDelta` helpers rather than duplicating them
+- [x] A-012 Branch & release isolation: Diff touches only `hexokit` files for P2-B1 (no changes to `RK_TERMINAL_MUX` default, no release/tag scripts, base branch `hexokit-perf`)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new benchmark diagnostics and fixes a switch-overlay race without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/frontend/tests/bench/terminal-bench.spec.ts:571` — `decodeWsFrame` checks `rec.window` instead of `rec.windowId`, which mismatches the `/ws/terminals` control wire schema (`app/frontend/src/lib/relay-mux.ts:655,678`, `app/backend/api/terminals_ws.go:144,170`) and omits the window ID from `open`/`switch` outlier frame summaries (e.g., `open(iso)#35` instead of `open(@8,iso)#35`).
+- should-fix — `app/frontend/src/lib/switch-overlay.ts:110-118` — `onSnapshot` suppresses confirmation whenever `snapshot.token === overlay.initialSnapshotToken`, even when `overlay.previousActiveWindowId !== overlay.windowId` (such as cross-session switches into an already-active window or navigating from `/$server` to the active window), leaving the overlay armed until the 5 s deadline or next unrelated snapshot; gating the check on `overlay.previousActiveWindowId === overlay.windowId` preserves the rapid `A -> B -> A` fix without holding a 5 s overlay on normal cross-session/overview switches.
 
 ## Assumptions
 
