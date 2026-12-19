@@ -77,6 +77,7 @@ const surfaceLayoutSpy = vi.hoisted(() => ({
   mounts: [] as Array<"mount" | "unmount">,
   props: vi.fn(),
   clearOnWindowChange: vi.fn(),
+  switchHandle: null as import("@/components/terminal-client").CrossSessionSwitchHandle | null,
 }));
 vi.mock("@/components/surface-layout", async () => {
   const tree = await vi.importActual<typeof import("@/lib/layout-tree")>(
@@ -94,6 +95,7 @@ vi.mock("@/components/surface-layout", async () => {
       switchSurfaceHidden?: boolean;
       onSwitchEligibility?: Parameters<typeof import("@/components/surface-layout").SurfaceLayout>[0]["onSwitchEligibility"];
       layoutRectsRef?: { current: (() => Map<string, import("@/lib/layout-tree").Rect>) | null };
+      switchDispatchRef?: { current: import("@/components/terminal-client").CrossSessionSwitchHandle | null };
       onFocusedKindChange?: (kind: import("@/lib/layout-tree").SurfaceKind) => void;
       onFocusedLeafChange?: (leafId: string) => void;
       overlayContent?: import("react").ReactNode;
@@ -102,7 +104,10 @@ vi.mock("@/components/surface-layout", async () => {
       surfaceLayoutSpy.clearOnWindowChange(props.windowId, props.clearOnWindowChange);
       const { layout, layoutRectsRef, onFocusedKindChange, onFocusedLeafChange, windowId } =
         props;
-      const { server, onSwitchEligibility, switchSurfaceHidden } = props;
+      const { server, onSwitchEligibility, switchSurfaceHidden, switchDispatchRef } = props;
+      if (switchDispatchRef) {
+        switchDispatchRef.current = surfaceLayoutSpy.switchHandle;
+      }
       const switchEligible = !!layout && !switchSurfaceHidden &&
         tree.firstSlotLeafId(layout) === "tty" && !props.popped?.includes("tty") &&
         !props.revealedPoppedIds?.includes("tty");
@@ -3226,6 +3231,136 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
       // Genuine external tmux change at rev=6 (>= 6) DOES move /srv/1 -> /srv/2.
       await act(async () => publishActiveWindow("@2", undefined, {}, { selectRev: 6, selectEpoch: "boot-1" }));
       await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
+    });
+
+    it("re-runs URL writeback when a deferred-overlay click ends with post-mismatch", async () => {
+      const router = await renderAt("/srv/0");
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+
+      // Hold POST /select until the /srv/1 route commit lands (so the click
+      // overlay owns alignment and React switchOverlay stays null via
+      // deferStateCommit), then resolve with post-mismatch (activeWindow: @0).
+      let resolveSelect!: (value: unknown) => void;
+      apiSpies.selectWindow.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSelect = resolve; }),
+      );
+      await act(async () => {
+        topBarSlotRef.current?.onNavigate("@1");
+      });
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
+
+      await act(async () => {
+        resolveSelect({ ok: true, activeWindow: "@0" });
+      });
+      // URL writeback must fire via overlayEndEpoch and return /srv/1 -> /srv/0.
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/0"));
+    });
+
+    it("cancels deferred eager navigate and reverts stream when POST /select rejects within the 20 ms window", async () => {
+      const dispatched: string[] = [];
+      let reverted = 0;
+      surfaceLayoutSpy.switchHandle = {
+        dispatch: ({ windowId }) => {
+          dispatched.push(windowId);
+          return true;
+        },
+        revert: () => {
+          reverted += 1;
+        },
+      };
+      try {
+        // Seed two sessions on srv so @0 -> @2 is cross-session.
+        await act(async () => {
+          sessionsSnapshot = new Map([
+            [
+              "srv",
+              [
+                makeSession({
+                  name: "s1",
+                  windows: [makeWindow({ windowId: "@0", index: 0, name: "a", isActiveWindow: true })],
+                }),
+                makeSession({
+                  name: "s2",
+                  windows: [makeWindow({ windowId: "@2", index: 0, name: "b", isActiveWindow: false })],
+                }),
+              ],
+            ],
+          ]);
+          for (const listener of sessionsListeners) listener();
+        });
+        const router = await renderAt("/srv/0");
+        await flush();
+        expect(pathOf(router)).toBe("/srv/0");
+
+        apiSpies.selectWindow.mockRejectedValueOnce(new Error("select rejected"));
+        await act(async () => {
+          topBarSlotRef.current?.onNavigate("@2");
+        });
+        // Wait past the 20 ms deferred-navigate fallback cap.
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        expect(dispatched).toEqual(["@2"]);
+        expect(reverted).toBeGreaterThanOrEqual(1);
+        expect(pathOf(router)).toBe("/srv/0");
+      } finally {
+        surfaceLayoutSpy.switchHandle = null;
+      }
+    });
+
+    it("handles rapid A -> B -> A click during the 20 ms eager deferred-navigate window without dropping A or bouncing to B", async () => {
+      const dispatched: string[] = [];
+      surfaceLayoutSpy.switchHandle = {
+        dispatch: ({ windowId }) => {
+          dispatched.push(windowId);
+          return true;
+        },
+        revert: () => {},
+      };
+      try {
+        await act(async () => {
+          sessionsSnapshot = new Map([
+            [
+              "srv",
+              [
+                makeSession({
+                  name: "s1",
+                  windows: [makeWindow({ windowId: "@0", index: 0, name: "a", isActiveWindow: true })],
+                }),
+                makeSession({
+                  name: "s2",
+                  windows: [makeWindow({ windowId: "@2", index: 0, name: "b", isActiveWindow: false })],
+                }),
+              ],
+            ],
+          ]);
+          for (const listener of sessionsListeners) listener();
+        });
+        const router = await renderAt("/srv/0");
+        await flush();
+        expect(pathOf(router)).toBe("/srv/0");
+
+        apiSpies.selectWindow.mockImplementation(
+          (_srv: unknown, win: unknown) => Promise.resolve({ ok: true, activeWindow: String(win) }),
+        );
+        await act(async () => {
+          topBarSlotRef.current?.onNavigate("@2");
+          // Immediately return to @0 before @2's 20 ms deferred navigate fires.
+          topBarSlotRef.current?.onNavigate("@0");
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 35));
+        });
+
+        // Second click @0 must NOT be dropped as redundant, and @2's timer must not fire.
+        expect(dispatched).toEqual(["@2", "@0"]);
+        expect(apiSpies.selectWindow).toHaveBeenLastCalledWith("srv", "@0");
+        expect(pathOf(router)).toBe("/srv/0");
+      } finally {
+        surfaceLayoutSpy.switchHandle = null;
+      }
     });
 
     it("a dialog open during an external switch catches up on close", async () => {

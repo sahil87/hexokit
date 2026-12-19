@@ -88,7 +88,8 @@ vi.mock("@/contexts/session-context", () => ({
   useHostsGen: () => 0,
 }));
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => [],
+  useMatches: (opts?: { select?: (m: unknown[]) => unknown }) =>
+    opts?.select ? opts.select([]) : [],
 }));
 vi.mock("@/contexts/palette-actions-context", () => ({
   usePaletteActions: () => [],

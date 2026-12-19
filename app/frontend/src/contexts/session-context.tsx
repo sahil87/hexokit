@@ -10,6 +10,7 @@ import {
   startTransition,
 } from "react";
 import { useMatches } from "@tanstack/react-router";
+import { extractServerFromMatches } from "@/lib/route-params";
 import { useChromeDispatch } from "./chrome-context";
 import { listServers, compareServersRanked, triggerUpdate, triggerForceUpdate, triggerRestart, type ServerInfo, type UpdateTriggerOptions, type UpdateTriggerResult } from "@/api/client";
 import { StateSocket } from "@/lib/state-socket";
@@ -482,19 +483,13 @@ const EMPTY_SLICE: ServerSlice = {
 /** Read `currentServer` from the matched route. Returns the server param when
  *  the deepest match has one (AppShell routes), otherwise `null` (board, index).
  *  Exported for the other route-param consumers (the quake terminal, the
- *  layout palette's Ask-operator gate) so the walk exists exactly once. */
+ *  layout palette's Ask-operator gate) so the walk exists exactly once.
+ *  Uses a primitive selector so same-server tab switches do not re-render
+ *  `SessionProvider` or other server-scoped subscribers. */
 export function useCurrentServerFromRoute(): string | null {
-  const matches = useMatches();
-  // Walk matches from deepest first looking for a `server` param. This is
-  // resilient to the route-tree shape — `/$server/$window` puts
-  // `server` on the layout match while child matches inherit it.
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const params = (matches[i]?.params ?? {}) as Record<string, string | undefined>;
-    if (typeof params.server === "string" && params.server.length > 0) {
-      return params.server;
-    }
-  }
-  return null;
+  return useMatches({
+    select: (matches) => extractServerFromMatches(matches),
+  });
 }
 
 export function SessionProvider({ children }: SessionProviderProps) {

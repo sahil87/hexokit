@@ -1,0 +1,57 @@
+id: k6jy
+name: 261219-k6jy-p2s-local-switching-latency
+created: 2026-12-19T13:08:28Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 13
+    acceptance_completed: 13
+confidence:
+    certain: 6
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 92.1
+        reversibility: 92.9
+        competence: 91.4
+        disambiguation: 91.4
+stage_metrics:
+    intake: {started_at: "2026-12-19T13:08:28Z", driver: fab-new, iterations: 1, completed_at: "2026-12-19T13:15:42Z", first_started_at: "2026-12-19T13:08:28Z", active_s: 90}
+    apply: {started_at: "2026-12-19T14:45:59Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T14:56:05Z", first_started_at: "2026-12-19T13:15:42Z", active_s: 5075}
+    review: {started_at: "2026-12-19T14:56:05Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-19T14:59:40Z", first_started_at: "2026-12-19T14:30:11Z", active_s: 1163}
+    hydrate: {started_at: "2026-12-19T14:59:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T15:00:57Z", first_started_at: "2026-12-19T14:59:40Z", active_s: 77}
+    ship: {started_at: "2026-12-19T15:00:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-19T15:06:23Z", first_started_at: "2026-12-19T15:00:57Z", active_s: 326}
+prs:
+    - https://github.com/shllai/hexokit/pull/1493
+base_branch: hexokit-perf
+true_impact:
+    added: 1912
+    deleted: 367
+    net: 1545
+    excluding:
+        added: 1551
+        deleted: 363
+        net: 1188
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-19T15:06:23Z"
+    computed_at_stage: ship
+summary: Profiled and reduced local cross-session switching latency via data-first stream-mux dispatch, immediate first-paint xterm writes, context/router render isolation, and side-by-side click-to-buffer vs animation-frame reporting.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-19T15:06:23Z

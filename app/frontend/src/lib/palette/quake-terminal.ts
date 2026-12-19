@@ -172,7 +172,7 @@ export function buildQuakeTerminalOpenOperatorsBoardAction(
  */
 export function buildOperatorStartAction(
   server: string,
-  viewedWindow: string | undefined,
+  viewedWindow: string | undefined | (() => string | undefined),
   onStarted: (result: OperatorStartResult) => void,
   onError: (message: string) => void,
 ): QuakeTerminalPaletteAction {
@@ -180,7 +180,8 @@ export function buildOperatorStartAction(
     id: "operator-start",
     label: "Operator: Start operator",
     onSelect: () => {
-      void startOperator(server, viewedWindow)
+      const targetWindow = typeof viewedWindow === "function" ? viewedWindow() : viewedWindow;
+      void startOperator(server, targetWindow)
         .then(onStarted)
         .catch((err: unknown) => {
           if (err instanceof ApiError && err.code === "operator_exists" && err.windowId) {

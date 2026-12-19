@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { BoardPaneInfo } from "@/api/boards";
 
 /**
@@ -37,12 +37,12 @@ export type FocusedPane = {
   panes: BoardPaneInfo[];
 } | null;
 
-type FocusedPaneContextValue = {
-  focusedPane: FocusedPane;
+type FocusedPaneDispatch = {
   setFocusedPane: (pane: FocusedPane) => void;
 };
 
-const FocusedPaneContext = createContext<FocusedPaneContextValue | null>(null);
+const FocusedPaneStateContext = createContext<FocusedPane | undefined>(undefined);
+const FocusedPaneDispatchContext = createContext<FocusedPaneDispatch | null>(null);
 
 /**
  * Provider for `FocusedPaneContext`. Mount in `RootWrapper` above all routes
@@ -52,37 +52,30 @@ const FocusedPaneContext = createContext<FocusedPaneContextValue | null>(null);
 export function FocusedPaneProvider({ children }: { children: React.ReactNode }) {
   const [focusedPane, setFocusedPaneState] = useState<FocusedPane>(null);
 
-  // Keep the dispatcher referentially stable so registering pages can pass it
-  // straight into a `useEffect` dep list without retriggering every render.
-  // Mirrors `TopBarSlotProvider`.
-  const setFocusedPaneRef = useRef<((pane: FocusedPane) => void) | null>(null);
-  if (!setFocusedPaneRef.current) {
-    setFocusedPaneRef.current = (next: FocusedPane) => setFocusedPaneState(next);
-  }
-
-  const value = useMemo<FocusedPaneContextValue>(
+  const dispatchValue = useMemo<FocusedPaneDispatch>(
     () => ({
-      focusedPane,
-      setFocusedPane: setFocusedPaneRef.current!,
+      setFocusedPane: (next: FocusedPane) => setFocusedPaneState(next),
     }),
-    [focusedPane],
+    [],
   );
 
   return (
-    <FocusedPaneContext.Provider value={value}>
-      {children}
-    </FocusedPaneContext.Provider>
+    <FocusedPaneDispatchContext.Provider value={dispatchValue}>
+      <FocusedPaneStateContext.Provider value={focusedPane}>
+        {children}
+      </FocusedPaneStateContext.Provider>
+    </FocusedPaneDispatchContext.Provider>
   );
 }
 
 /** Read the currently-registered focused pane (`null` when no board page has
  *  registered one). Throws outside a provider. */
 export function useFocusedPane(): FocusedPane {
-  const ctx = useContext(FocusedPaneContext);
-  if (!ctx) {
+  const pane = useContext(FocusedPaneStateContext);
+  if (pane === undefined) {
     throw new Error("useFocusedPane must be used within FocusedPaneProvider");
   }
-  return ctx.focusedPane;
+  return pane;
 }
 
 /**
@@ -94,13 +87,13 @@ export function useFocusedPane(): FocusedPane {
  * stale board data. Throws outside a provider.
  */
 export function useRegisterFocusedPane(pane: FocusedPane): void {
-  const ctx = useContext(FocusedPaneContext);
+  const ctx = useContext(FocusedPaneDispatchContext);
   if (!ctx) {
     throw new Error("useRegisterFocusedPane must be used within FocusedPaneProvider");
   }
   const { setFocusedPane } = ctx;
   useEffect(() => {
     setFocusedPane(pane);
-    return () => setFocusedPane(null);
   }, [setFocusedPane, pane]);
+  useEffect(() => () => setFocusedPane(null), [setFocusedPane]);
 }

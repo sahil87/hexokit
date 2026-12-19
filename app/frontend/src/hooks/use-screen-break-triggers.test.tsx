@@ -18,7 +18,8 @@ import type { ProjectSession, WindowInfo } from "@/types";
 let mockMatches: Array<{ params: Record<string, string> }> = [{ params: {} }];
 
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => mockMatches,
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
 }));
 
 function win(overrides: Partial<WindowInfo>): WindowInfo {

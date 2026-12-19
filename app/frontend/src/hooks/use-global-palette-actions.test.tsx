@@ -31,9 +31,17 @@ const mockForward = vi.fn();
 let mockSearch: Record<string, unknown> = {};
 
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => mockMatches,
+  useMatches: (opts?: { select?: (m: typeof mockMatches) => unknown }) =>
+    opts?.select ? opts.select(mockMatches) : mockMatches,
   useNavigate: () => mockNavigate,
-  useRouter: () => ({ history: { back: () => mockBack(), forward: () => mockForward() } }),
+  useRouter: () => ({
+    history: { back: () => mockBack(), forward: () => mockForward() },
+    state: {
+      get matches() {
+        return mockMatches;
+      },
+    },
+  }),
 }));
 
 // The cron entry actions fetch the current server's entries (wuiu R14) —

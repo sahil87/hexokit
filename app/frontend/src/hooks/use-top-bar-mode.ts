@@ -1,6 +1,7 @@
 import { useMatches } from "@tanstack/react-router";
 import type { TopBarMode } from "@/components/top-bar";
 import { useTopBarNotFound } from "@/contexts/top-bar-slot-context";
+import { decodeRouteModeKey, extractRouteModeKey } from "@/lib/route-params";
 
 /**
  * The route-derived inputs of the top bar: its `mode` plus the route params
@@ -25,21 +26,15 @@ export function useTopBarMode(): {
   serverParam: string | undefined;
   boardName: string | undefined;
 } {
-  const matches = useMatches();
+  // Select a primitive key so same-server tab switches keep the same key and
+  // avoid extra RootTopBar re-renders on route transitions.
+  const key = useMatches({ select: (matches) => extractRouteModeKey(matches) });
+  const { serverParam, hasWindow, boardParam } = decodeRouteModeKey(key);
   const notFound = useTopBarNotFound();
-  let serverParam: string | undefined;
-  let windowParam: string | undefined;
-  let boardParam: string | undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string; name?: string };
-    if (serverParam === undefined && typeof p.server === "string") serverParam = p.server;
-    if (windowParam === undefined && typeof p.window === "string") windowParam = p.window;
-    if (boardParam === undefined && typeof p.name === "string") boardParam = p.name;
-  }
   let mode: TopBarMode;
   if (notFound) mode = "host";
   else if (boardParam !== undefined) mode = "board";
-  else if (windowParam !== undefined) mode = "terminal";
+  else if (hasWindow) mode = "terminal";
   else if (serverParam !== undefined) mode = "server";
   else mode = "host";
   return { mode, serverParam, boardName: notFound ? undefined : boardParam };

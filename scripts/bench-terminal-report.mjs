@@ -751,6 +751,58 @@ export function validateComparison(beforeDoc, afterDoc) {
   return findings;
 }
 
+const SWITCH_MEASURE_WORKLOADS = [
+  { key: "switch_same_session_ms", label: "Same-session" },
+  { key: "switch_cross_session_ms", label: "Cross-session (G2)" },
+  { key: "switch_isolated_ms", label: "Isolated / borrowed" },
+];
+
+function formatTriple(dist) {
+  if (!dist || typeof dist.p50 !== "number") return "—";
+  return `${formatNum(dist.p50)} / ${formatNum(dist.p95)} / ${formatNum(dist.p99)}`;
+}
+
+function formatPair(dist) {
+  if (!dist || typeof dist.p50 !== "number") return "—";
+  return `${formatNum(dist.p50)} / ${formatNum(dist.p95)}`;
+}
+
+function renderSwitchSideBySide(afterMetrics = {}, beforeMetrics = null) {
+  const rows = [];
+  for (const { key, label } of SWITCH_MEASURE_WORKLOADS) {
+    const a = afterMetrics?.[key];
+    const b = beforeMetrics?.[key];
+    if (!a?.write_complete_ms && !b?.write_complete_ms) continue;
+    if (beforeMetrics) {
+      if (b) {
+        rows.push(
+          `| ${label} (Before) | ${formatTriple(b.write_complete_ms)} | ${formatTriple(b)} | ${formatPair(b.raf_wait_ms)} |`,
+        );
+      }
+      if (a) {
+        rows.push(
+          `| ${label} (After) | ${formatTriple(a.write_complete_ms)} | ${formatTriple(a)} | ${formatPair(a.raf_wait_ms)} |`,
+        );
+      }
+    } else if (a) {
+      rows.push(
+        `| ${label} | ${formatTriple(a.write_complete_ms)} | ${formatTriple(a)} | ${formatPair(a.raf_wait_ms)} |`,
+      );
+    }
+  }
+  if (rows.length === 0) return [];
+  return [
+    "",
+    "#### Switch Latency Measures (Click-to-Buffer vs Animation-Frame)",
+    "",
+    "| Workload | Click-to-Buffer p50/p95/p99 (ms) | Animation-Frame p50/p95/p99 (ms) | rAF Wait p50/p95 (ms) |",
+    "|---|---:|---:|---:|",
+    ...rows,
+    "",
+    "_Original G2 verdict uses the animation-frame click-to-target-glyph metric (`switch_cross_session_ms`, rAF-polled buffer check)._",
+  ];
+}
+
 /**
  * Render a paste-ready PR-body Markdown block. When `beforeDoc` is provided,
  * renders `Metric | Before | After | Delta`; otherwise `Metric | Value`.
@@ -781,6 +833,8 @@ export function renderMarkdownReport(afterDoc, beforeDoc = null) {
       lines.push(`| ${r.label} | ${r.after} |`);
     }
   }
+
+  lines.push(...renderSwitchSideBySide(afterDoc?.metrics, beforeDoc?.metrics ?? null));
 
   const findings = validateComparison(beforeDoc, afterDoc);
   if (findings.length > 0) {

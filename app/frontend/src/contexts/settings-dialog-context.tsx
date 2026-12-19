@@ -41,7 +41,10 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
 }) {
   const navigate = useNavigate();
   const { history } = useRouter();
-  const rawAddress = useSearch({ strict: false })[SETTINGS_SEARCH_KEY];
+  const rawAddress = useSearch({
+    strict: false,
+    select: (s) => (s as Record<string, unknown>)[SETTINGS_SEARCH_KEY],
+  });
   const isOpen = rawAddress !== undefined;
   const address = useMemo(() => parseSettingsAddress(rawAddress), [rawAddress]);
   const serializedAddress = serializeSettingsAddress(address);

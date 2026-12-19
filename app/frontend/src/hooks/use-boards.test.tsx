@@ -19,7 +19,8 @@ afterAll(() => mswServer.close());
 // `useBoards` calls `attachServer(name)` for every known server, so the
 // provider opens ES for them regardless.
 vi.mock("@tanstack/react-router", () => ({
-  useMatches: () => [],
+  useMatches: (opts?: { select?: (m: unknown[]) => unknown }) =>
+    opts?.select ? opts.select([]) : [],
 }));
 
 // Stub WebSocket so the hook does not open a real /ws/state connection in JSDOM.

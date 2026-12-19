@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, act } from "@testing-library/react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   TopBarSlotProvider,
   useTopBarSlot,
+  useTopBarSlotChromeMeta,
+  useGetTopBarSlot,
   useTopBarNotFound,
   useRegisterTopBarSlot,
   useSignalTopBarNotFound,
@@ -216,5 +218,74 @@ describe("TopBarSlotContext", () => {
       return null;
     };
     expect(() => render(<Bad />)).toThrow(/TopBarSlotProvider/);
+  });
+
+  it("isolates registrants and coarse chrome-meta consumers from per-tab slot re-renders", () => {
+    let registrantRenders = 0;
+    let metaRenders = 0;
+    const latestGetSlot: { current: (() => TopBarSlot) | null } = { current: null };
+
+    function Registrant({ windowName }: { windowName: string }) {
+      registrantRenders += 1;
+      const slot = useMemo(
+        () => ({
+          sessions: [],
+          currentSession: null,
+          currentWindow: null,
+          sessionName: "main",
+          windowName,
+          sidebarOpen: true,
+          connected: true,
+          server: "rk",
+          onNavigate: () => {},
+          onToggleSidebar: () => {},
+        }),
+        [windowName],
+      );
+      useRegisterTopBarSlot(slot);
+      return null;
+    }
+
+    const MetaObserver = memo(function MetaObserver() {
+      metaRenders += 1;
+      const meta = useTopBarSlotChromeMeta();
+      latestGetSlot.current = useGetTopBarSlot();
+      return (
+        <span data-testid="meta">
+          {String(meta.connected)}:{String(meta.sidebarOpen)}
+        </span>
+      );
+    });
+
+    const { rerender } = render(
+      <TopBarSlotProvider>
+        <Registrant windowName="tab-a" />
+        <MetaObserver />
+        <SlotView />
+      </TopBarSlotProvider>,
+    );
+
+    expect(registrantRenders).toBe(1);
+    expect(metaRenders).toBe(2); // initial null → connected/sidebarOpen true
+    expect(screen.getByTestId("slot").textContent).toBe("rk:main:true");
+    expect(latestGetSlot.current?.()?.windowName).toBe("tab-a");
+
+    act(() => {
+      rerender(
+        <TopBarSlotProvider>
+          <Registrant windowName="tab-b" />
+          <MetaObserver />
+          <SlotView />
+        </TopBarSlotProvider>,
+      );
+    });
+
+    // Registrant rendered only for its own prop update (never re-triggered by
+    // setSlot), and MetaObserver did not re-render because connected/sidebarOpen
+    // did not change across the tab switch.
+    expect(registrantRenders).toBe(2);
+    expect(metaRenders).toBe(2);
+    expect(screen.getByTestId("slot").textContent).toBe("rk:main:true");
+    expect(latestGetSlot.current?.()?.windowName).toBe("tab-b");
   });
 });
