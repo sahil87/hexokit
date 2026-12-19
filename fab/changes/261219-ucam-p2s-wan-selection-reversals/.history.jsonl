@@ -1,0 +1,23 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-19T11:19:47Z"}
+{"args":"Execute only section 2 (p2s-wan) of /home/ubuntu/.local/share/hexokit/perf/g2-261219/plan.md. Reproduce and fix stale tab selection or stream reversals causing multi-second WAN stalls. Cover borrowed tiles and same-session navigation.","cmd":"fab-new","event":"command","ts":"2026-12-19T11:19:47Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-19T11:20:50Z"}
+{"action":"exit","duration_s":68,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-19T11:20:55Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-19T11:25:41Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T11:25:54Z"}
+{"action":"exit","driver":"fab-fff","duration_s":3019,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T12:16:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T12:16:13Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"b7ab596a","rung":"pane","stage":"review","ts":"2026-12-19T12:17:38Z"}
+{"action":"end","cli":"pi","duration_s":528,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"b7ab596a","rung":"pane","stage":"review","state":"done","ts":"2026-12-19T12:26:26Z"}
+{"action":"exit","duration_s":631,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-19T12:26:44Z"}
+{"event":"review","result":"failed","ts":"2026-12-19T12:26:44Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-19T12:26:44Z"}
+{"action":"exit","driver":"fab-fff","duration_s":431,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-19T12:33:55Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-19T12:33:55Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"c4dc9f76","rung":"pane","stage":"review","ts":"2026-12-19T12:33:55Z"}
+{"action":"end","cli":"pi","duration_s":174,"effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"c4dc9f76","rung":"pane","stage":"review","state":"done","ts":"2026-12-19T12:36:49Z"}
+{"action":"exit","driver":"fab-fff","duration_s":191,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-19T12:37:06Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-19T12:37:06Z"}
+{"event":"review","result":"passed","ts":"2026-12-19T12:37:06Z"}
+{"action":"exit","driver":"fab-fff","duration_s":130,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-19T12:39:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-19T12:39:16Z"}
+{"action":"exit","driver":"git-pr","duration_s":194,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-19T12:42:30Z"}

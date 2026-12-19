@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -268,34 +269,71 @@ func (s *Server) handleWindowSelect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	server := serverFromRequest(r)
+
+	var selectBody struct {
+		ClientID  string `json:"clientId"`
+		ClientSeq uint64 `json:"clientSeq"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&selectBody)
+	}
+
 	// Dedicated timeout context (not r.Context()) — the resolved session feeds
 	// the subsequent select mutation.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	session, err := s.tmux.ResolveWindowSession(ctx, server, windowID)
+	activeWindow, rev, epoch, superseded, err := s.selectCoord().Run(
+		server,
+		selectBody.ClientID,
+		selectBody.ClientSeq,
+		func() (string, error) {
+			session, resolveErr := s.tmux.ResolveWindowSession(ctx, server, windowID)
+			if resolveErr != nil {
+				// Stale @N — surface the resolve failure; never fall back to a bare
+				// select against the stale id.
+				return "", resolveErr
+			}
+
+			if selectErr := s.tmux.SelectWindowInSession(session, windowID, server); selectErr != nil {
+				return "", selectErr
+			}
+
+			// Report the post-select active window so the client can confirm the switch
+			// without waiting for the state socket. The read is best-effort: the select
+			// itself succeeded, so a failed read falls back to the requested id rather
+			// than failing the request.
+			active, readErr := s.tmux.ActiveWindowID(ctx, server, session)
+			if readErr != nil {
+				active = windowID
+			}
+			return active, nil
+		},
+	)
 	if err != nil {
-		// Stale @N — surface the resolve failure; never fall back to a bare
-		// select against the stale id.
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-
-	if err := s.tmux.SelectWindowInSession(session, windowID, server); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if superseded {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"superseded":  true,
+			"selectRev":   rev,
+			"selectEpoch": epoch,
+		})
 		return
 	}
 
-	// Report the post-select active window so the client can confirm the switch
-	// without waiting for the state socket. The read is best-effort: the select
-	// itself succeeded, so a failed read falls back to the requested id rather
-	// than failing the request.
-	activeWindow, readErr := s.tmux.ActiveWindowID(ctx, server, session)
-	if readErr != nil {
-		activeWindow = windowID
+	if h := s.sseHubRef.Load(); h != nil {
+		h.invalidateServerCache(server)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "activeWindow": activeWindow})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"activeWindow": activeWindow,
+		"selectRev":    rev,
+		"selectEpoch":  epoch,
+	})
 }
 
 // handleWindowSelectPane selects a specific pane (%N) inside {windowId} after

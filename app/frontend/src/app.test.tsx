@@ -2107,6 +2107,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
   // The live sessions snapshot, published like the SSE slice: a new Map identity
   // per published snapshot, stable across unrelated re-renders.
   let sessionsSnapshot = terminalRouteSessions;
+  let sessionsSelectMetaSnapshot = new Map<string, { selectRev?: number; selectEpoch?: string }>();
   const sessionsListeners = new Set<() => void>();
   const subscribeSessions = (listener: () => void) => {
     sessionsListeners.add(listener);
@@ -2115,10 +2116,12 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     };
   };
   const readSessions = () => sessionsSnapshot;
+  const readSelectMeta = () => sessionsSelectMetaSnapshot;
   function publishActiveWindow(
     activeId: string,
     waitingId?: string,
     layouts: Readonly<Record<string, string>> = {},
+    selectMeta?: { selectRev?: number; selectEpoch?: string },
   ) {
     sessionsSnapshot = new Map(
       [...terminalRouteSessions].map(([server, sessions]) => [
@@ -2138,6 +2141,9 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
         ),
       ]),
     );
+    sessionsSelectMetaSnapshot = selectMeta
+      ? new Map([["srv", selectMeta]])
+      : new Map();
     for (const listener of sessionsListeners) listener();
   }
 
@@ -2149,6 +2155,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
 
   function TerminalRouteRoot() {
     const sessionsByServer = useSyncExternalStore(subscribeSessions, readSessions);
+    const sessionsSelectMetaByServer = useSyncExternalStore(subscribeSessions, readSelectMeta);
     return (
       <ThemeProvider>
         <ToastProvider>
@@ -2179,6 +2186,7 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
                                   ] as ServerInfo[],
                                   serversLoaded: true,
                                   sessionsByServer,
+                                  sessionsSelectMetaByServer,
                                   isConnectedByServer: new Map([
                                     ["srv", true],
                                     ["other", true],
@@ -3126,6 +3134,97 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
 
       // An external switch (a third window) lands before tmux echoes the select.
       await act(async () => publishActiveWindow("@2"));
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
+    });
+
+    it("prevents stale intermediate and delayed snapshots from bouncing rapid A -> B -> A same-session switches", async () => {
+      const layouts = { "@0": "tty|@2/tty", "@1": "tty|@2/tty" };
+      await act(async () => publishActiveWindow("@0", undefined, layouts, { selectRev: 10, selectEpoch: "boot-1" }));
+      const router = await renderAt("/srv/0");
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+
+      const resolvers: Array<(res: { ok: boolean; activeWindow: string; selectRev: number; selectEpoch: string }) => void> = [];
+      apiSpies.selectWindow.mockImplementation(
+        () => new Promise((resolve) => { resolvers.push(resolve); }),
+      );
+
+      // Rapid A (@0) -> B (@1) -> A (@0) sidebar clicks (home tabs borrowing tiles).
+      const nav = screen.getByRole("navigation", { name: "Groups" });
+      const row0 = nav.querySelector<HTMLButtonElement>('[data-window-id="@0"] button');
+      const row1 = nav.querySelector<HTMLButtonElement>('[data-window-id="@1"] button');
+      if (!row0 || !row1) throw new Error("expected sidebar rows @0 and @1");
+      await act(async () => {
+        fireEvent.click(row1);
+      });
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/1"));
+
+      await act(async () => {
+        fireEvent.click(row0);
+      });
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/0"));
+      expect(resolvers).toHaveLength(2);
+
+      // Pre-settle intermediate @0 snapshot arrives while POST #2 (@0) is still pending.
+      await act(async () =>
+        publishActiveWindow("@0", undefined, layouts, { selectRev: 10, selectEpoch: "boot-1" }),
+      );
+      expect(pathOf(router)).toBe("/srv/0");
+
+      // POST #2 (@0) resolves first with selectRev=12; stale POST #1 (@1) resolves out of order.
+      await act(async () => {
+        resolvers[1]({ ok: true, activeWindow: "@0", selectRev: 12, selectEpoch: "boot-1" });
+        resolvers[0]({ ok: true, activeWindow: "@1", selectRev: 11, selectEpoch: "boot-1" });
+      });
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+
+      // Delayed SSE snapshot from hop B (@1, selectRev=11 < 12) arrives AFTER POST #2 settled.
+      // Must NOT roll back the route to /srv/1.
+      await act(async () =>
+        publishActiveWindow("@1", undefined, layouts, { selectRev: 11, selectEpoch: "boot-1" }),
+      );
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+
+      // Confirming post-select snapshot (selectRev=12, @0) arrives, followed by a genuine
+      // external tmux switch to @2 (selectRev=12 >= 12) — URL must follow @2.
+      await act(async () =>
+        publishActiveWindow("@0", undefined, layouts, { selectRev: 12, selectEpoch: "boot-1" }),
+      );
+      await flush();
+      expect(pathOf(router)).toBe("/srv/0");
+
+      await act(async () =>
+        publishActiveWindow("@2", undefined, layouts, { selectRev: 12, selectEpoch: "boot-1" }),
+      );
+      await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
+    });
+
+    it("refuses URL writeback rollback when a stale selectRev snapshot arrives after overlay end", async () => {
+      await act(async () => publishActiveWindow("@0", undefined, {}, { selectRev: 5, selectEpoch: "boot-1" }));
+      apiSpies.selectWindow.mockResolvedValue({
+        ok: true,
+        activeWindow: "@1",
+        selectRev: 6,
+        selectEpoch: "boot-1",
+      });
+      const router = await renderAt("/srv/1");
+      await flush();
+      expect(pathOf(router)).toBe("/srv/1");
+
+      // Confirm at rev=6 so the overlay ends cleanly.
+      await act(async () => publishActiveWindow("@1", undefined, {}, { selectRev: 6, selectEpoch: "boot-1" }));
+      await flush();
+      expect(pathOf(router)).toBe("/srv/1");
+
+      // Late stale snapshot carrying rev=5 (< 6) must NOT roll back /srv/1 -> /srv/0.
+      await act(async () => publishActiveWindow("@0", undefined, {}, { selectRev: 5, selectEpoch: "boot-1" }));
+      await flush();
+      expect(pathOf(router)).toBe("/srv/1");
+
+      // Genuine external tmux change at rev=6 (>= 6) DOES move /srv/1 -> /srv/2.
+      await act(async () => publishActiveWindow("@2", undefined, {}, { selectRev: 6, selectEpoch: "boot-1" }));
       await waitFor(() => expect(pathOf(router)).toBe("/srv/2"));
     });
 

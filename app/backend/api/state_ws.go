@@ -74,20 +74,24 @@ type clientMsg struct {
 // (byte-identical to the retired SSE frame's `data:` body). Per-server events
 // carry kind=="server"+key; host-global events carry kind=="global".
 type eventFrame struct {
-	Op   string          `json:"op"` // "event"
-	Kind string          `json:"kind"`
-	Key  string          `json:"key,omitempty"`
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
+	Op          string          `json:"op"` // "event"
+	Kind        string          `json:"kind"`
+	Key         string          `json:"key,omitempty"`
+	Type        string          `json:"type"`
+	Data        json.RawMessage `json:"data"`
+	SelectRev   *uint64         `json:"selectRev,omitempty"`
+	SelectEpoch string          `json:"selectEpoch,omitempty"`
 }
 
 // ackFrame answers a subscribe. For server/metrics kinds it carries the current
 // snapshot (the same payload the SSE `event: sessions` / cached-metrics slot
 // carried).
 type ackFrame struct {
-	Op       string          `json:"op"` // "ack"
-	Req      int64           `json:"req"`
-	Snapshot json.RawMessage `json:"snapshot,omitempty"`
+	Op          string          `json:"op"` // "ack"
+	Req         int64           `json:"req"`
+	Snapshot    json.RawMessage `json:"snapshot,omitempty"`
+	SelectRev   *uint64         `json:"selectRev,omitempty"`
+	SelectEpoch string          `json:"selectEpoch,omitempty"`
 }
 
 // goneFrame replaces the SSE `event: server-gone`: the subscribed server's
@@ -124,11 +128,13 @@ type pongFrame struct {
 // for kindGlobal. A `gone` marker rides its own boolean so the reap path can fan
 // it through the same channel.
 type hubEvent struct {
-	kind string
-	typ  string
-	key  string
-	data string
-	gone bool
+	kind        string
+	typ         string
+	key         string
+	data        string
+	gone        bool
+	selectRev   *uint64
+	selectEpoch string
 	// raw, when non-nil, is a pre-rendered frame delivered verbatim (bypassing
 	// envelope rendering). Its primary use is broadcast fan-out: producers render
 	// an event once (preRendered) and every recipient's writer pump passes the
@@ -152,11 +158,13 @@ func (e hubEvent) renderEnvelope() []byte {
 		return b
 	}
 	b, _ := json.Marshal(eventFrame{
-		Op:   "event",
-		Kind: e.kind,
-		Key:  e.key,
-		Type: e.typ,
-		Data: json.RawMessage(e.data),
+		Op:          "event",
+		Kind:        e.kind,
+		Key:         e.key,
+		Type:        e.typ,
+		Data:        json.RawMessage(e.data),
+		SelectRev:   e.selectRev,
+		SelectEpoch: e.selectEpoch,
 	})
 	return b
 }

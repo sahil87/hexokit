@@ -20,6 +20,8 @@ export type StateEvent = {
   type: string;
   key?: string;
   data: unknown;
+  selectRev?: number;
+  selectEpoch?: string;
 };
 
 export type StateSocketHandlers = {
@@ -33,6 +35,7 @@ export type StateSocketHandlers = {
     kind: string,
     key: string | undefined,
     snapshot: unknown,
+    meta?: { selectRev?: number; selectEpoch?: string },
   ) => void;
   /** A subscribed server's tmux socket is gone (replaces SSE `server-gone`). */
   onGone?: (key: string) => void;
@@ -395,6 +398,8 @@ export class StateSocket {
       req?: number;
       snapshot?: unknown;
       reason?: string;
+      selectRev?: number;
+      selectEpoch?: string;
     };
     try {
       msg = JSON.parse(raw);
@@ -412,6 +417,10 @@ export class StateSocket {
             type: msg.type,
             key: msg.key,
             data: msg.data,
+            ...(typeof msg.selectRev === "number" ? { selectRev: msg.selectRev } : {}),
+            ...(typeof msg.selectEpoch === "string" && msg.selectEpoch
+              ? { selectEpoch: msg.selectEpoch }
+              : {}),
           });
         }
         break;
@@ -428,7 +437,17 @@ export class StateSocket {
           kind = "server";
           key = id.slice("server:".length);
         }
-        this.handlers.onAck?.(req, kind, key, msg.snapshot);
+        const meta =
+          typeof msg.selectRev === "number" ||
+          (typeof msg.selectEpoch === "string" && msg.selectEpoch)
+            ? {
+                ...(typeof msg.selectRev === "number" ? { selectRev: msg.selectRev } : {}),
+                ...(typeof msg.selectEpoch === "string" && msg.selectEpoch
+                  ? { selectEpoch: msg.selectEpoch }
+                  : {}),
+              }
+            : undefined;
+        this.handlers.onAck?.(req, kind, key, msg.snapshot, meta);
         break;
       }
       case "gone":

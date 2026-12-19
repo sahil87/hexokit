@@ -1241,18 +1241,38 @@ export async function checkFrame(url: string): Promise<FrameCheckResult> {
   }
 }
 
-/** Response body of `POST /api/windows/{id}/select`. `activeWindow` is absent
- *  on older daemons — callers treat that as "select executed, active window
- *  unreported". */
-export type SelectWindowResult = { ok: boolean; activeWindow?: string };
+/** Per-tab client identifier and monotonic sequence sent with `selectWindow`
+ *  requests so the server drops delayed out-of-order HTTP requests from this
+ *  tab without affecting other viewers or changing the caller signature. */
+const SELECT_CLIENT_ID =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+let nextSelectClientSeq = 0;
+
+/** Response body of `POST /api/windows/{id}/select`. `activeWindow`,
+ *  `selectRev`, and `selectEpoch` are absent on older daemons — callers treat
+ *  missing fields gracefully. */
+export type SelectWindowResult = {
+  ok: boolean;
+  activeWindow?: string;
+  selectRev?: number;
+  selectEpoch?: string;
+  superseded?: boolean;
+};
 
 export async function selectWindow(
   server: string,
   windowId: string,
 ): Promise<SelectWindowResult> {
+  const clientSeq = ++nextSelectClientSeq;
   const res = await fetch(
     withServer(`/api/windows/${encodeURIComponent(windowId)}/select`, server),
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: SELECT_CLIENT_ID, clientSeq }),
+    },
   );
   if (!res.ok) await throwOnError(res);
   return res.json();

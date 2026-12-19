@@ -188,6 +188,8 @@ import {
 } from "@/lib/window-transition";
 import {
   CONFIRMATION_WINDOW_MS,
+  collectSupersededWindowIds,
+  isStaleSnapshotForSelection,
   onDeadline,
   onPostSettled,
   onSnapshot,
@@ -195,6 +197,7 @@ import {
   startOverlay,
   type OverlayEndReason,
   type OverlayTransition,
+  type SelectVersion,
   type SwitchOverlay,
   type SwitchPostOutcome,
 } from "@/lib/switch-overlay";
@@ -1531,6 +1534,7 @@ interface SwitchPaint {
   windowId: string;
   previousWindowId: string | undefined;
   startedAt: number;
+  routeCommitted: boolean;
   openForReceipt: (() => void) | undefined;
   feedback: SwitchMaskFeedback | undefined;
 }
@@ -1572,6 +1576,7 @@ function AppShell() {
   // navigation and the provider's next render with `currentServer` set.
   const server = ctx.currentServer ?? params.server ?? "";
   const rawSessions = ctx.sessionsByServer.get(server) ?? NO_SESSIONS;
+  const sessionsSelectMeta = ctx.sessionsSelectMetaByServer?.get(server);
   const isConnected = ctx.isConnectedByServer.get(server) ?? false;
   const servers = ctx.servers;
   const serversLoaded = ctx.serversLoaded;
@@ -3348,6 +3353,10 @@ function AppShell() {
   // changes only when a sessions snapshot is received for this server.
   const snapshotTokenRef = useRef<unknown>(rawSessions);
   snapshotTokenRef.current = rawSessions;
+  // Highest committed server-side selection version per server from POST /select.
+  // Prevents a late pre-select SSE snapshot from rolling back URL writeback even
+  // after a switch overlay ends. Daemon boot epoch resets automatically on restart.
+  const committedSelectVersionRef = useRef<Map<string, SelectVersion>>(new Map());
 
   const commitOverlay = useCallback((next: SwitchOverlay | null) => {
     overlayRef.current = next;
@@ -3481,6 +3490,13 @@ function AppShell() {
           role: "host",
         });
       }
+      const priorOverlay = overlayRef.current;
+      const hadPendingPredecessor = priorOverlay?.server === target.server;
+      const supersededWindowIds = collectSupersededWindowIds(
+        priorOverlay,
+        target.server,
+        target.windowId,
+      );
       const grace = opts.graceMask ? armGraceMask(undefined, opts.estimatedEligibility ?? false) : undefined;
       const feedback = opts.gate ?? grace;
       if (!feedback) abandonSwitchFeedback();
@@ -3488,6 +3504,8 @@ function AppShell() {
         ...target,
         previousWindowId: opts.previousWindowId,
         startedAt: opts.startedAt ?? Date.now(),
+        routeCommitted:
+          serverRef.current === target.server && windowParamRef.current === target.windowId,
         openForReceipt: opts.gate?.openForNotify ?? grace?.openForLift,
         feedback,
       };
@@ -3506,6 +3524,7 @@ function AppShell() {
           activeWindowRef.current?.windowId,
           snapshotTokenRef.current,
           opts.previousWindowId,
+          { hadPendingPredecessor, supersededWindowIds },
         ),
       );
       deadlineTimerRef.current = setTimeout(() => {
@@ -3514,8 +3533,21 @@ function AppShell() {
         if (cur) applyOverlayTransition(cur, onDeadline(cur, seq));
       }, CONFIRMATION_WINDOW_MS);
       const settle = (outcome: SwitchPostOutcome) => {
+        if (seq !== overlaySeqRef.current) return;
+        if (
+          outcome.kind === "resolved" &&
+          outcome.resp.ok &&
+          !outcome.resp.superseded &&
+          (outcome.resp.activeWindow === undefined || outcome.resp.activeWindow === target.windowId) &&
+          typeof outcome.resp.selectRev === "number"
+        ) {
+          committedSelectVersionRef.current.set(target.server, {
+            rev: outcome.resp.selectRev,
+            epoch: outcome.resp.selectEpoch,
+          });
+        }
         const cur = overlayRef.current;
-        if (seq !== overlaySeqRef.current || !cur || cur.seq !== seq) return;
+        if (!cur || cur.seq !== seq) return;
         if (isSwitchTraceEnabled()) {
           recordSwitchTraceStage({
             stage: "select_post_settled",
@@ -3547,9 +3579,15 @@ function AppShell() {
     if (!cur) return;
     applyOverlayTransition(
       cur,
-      onSnapshot(cur, { server, activeWindowId: activeWindow?.windowId, token: rawSessions }),
+      onSnapshot(cur, {
+        server,
+        activeWindowId: activeWindow?.windowId,
+        token: rawSessions,
+        selectRev: sessionsSelectMeta?.selectRev,
+        selectEpoch: sessionsSelectMeta?.selectEpoch,
+      }),
     );
-  }, [rawSessions, activeWindow, switchOverlay, server, applyOverlayTransition]);
+  }, [rawSessions, sessionsSelectMeta, activeWindow, switchOverlay, server, applyOverlayTransition]);
 
   useEffect(() => {
     if (!isSwitchTraceEnabled() || !windowParam) return;
@@ -3586,9 +3624,28 @@ function AppShell() {
 
   // AppShell survives route changes. Paint and overlay feedback belong to a
   // server and window even after the state overlay ends on confirmation.
+  // Async router commits from an earlier superseded click must not tear down
+  // a newer click's pending switch before the newer route commits.
   useEffect(() => {
     const paint = switchPaintRef.current;
-    if (!windowParam || (paint && (paint.server !== server || paint.windowId !== windowParam))) {
+    if (!windowParam) {
+      teardownSwitch();
+      return;
+    }
+    if (!paint) return;
+    if (paint.server === server && paint.windowId === windowParam) {
+      paint.routeCommitted = true;
+      return;
+    }
+    if (paint.server !== server) {
+      teardownSwitch();
+      return;
+    }
+    const supersededCommit =
+      !paint.routeCommitted &&
+      (windowParam === paint.previousWindowId ||
+        (overlayRef.current?.supersededWindowIds.includes(windowParam) ?? false));
+    if (!supersededCommit) {
       teardownSwitch();
     }
   }, [server, windowParam, teardownSwitch]);
@@ -3764,7 +3821,11 @@ function AppShell() {
     const activeId = activeWindow ? activeWindow.windowId : null;
     if (activeId === null) return;
     hasAlignedToUrlRef.current = true;
-    if (activeId !== windowParam || crossGroupHistory) {
+    if (
+      activeId !== windowParam ||
+      crossGroupHistory ||
+      (!!historyOrigin && historyOrigin.windowId !== windowParam)
+    ) {
       // A click already started this exact overlay: every optimistic click
       // navigation re-fires this effect with the snapshot still stale, and a
       // second start would POST a duplicate select and cancel the click's
@@ -4192,6 +4253,14 @@ function AppShell() {
     // same commit is not yet in `switchOverlay`. The state stays a dependency so
     // ending the overlay re-runs the projection.
     if (overlayRef.current?.server === server) return;
+    if (
+      isStaleSnapshotForSelection(
+        sessionsSelectMeta,
+        committedSelectVersionRef.current.get(server),
+      )
+    ) {
+      return;
+    }
     if (dialogOpen) return;
     if (activeWindow.windowId === windowParam) return;
     navigate({
@@ -4202,7 +4271,7 @@ function AppShell() {
       hash: true,
       replace: true,
     });
-  }, [activeWindow, sessionName, windowParam, switchOverlay, dialogOpen, navigate, server, popoutPosture]);
+  }, [activeWindow, sessionName, windowParam, switchOverlay, sessionsSelectMeta, dialogOpen, navigate, server, popoutPosture]);
 
   // Flat window list for palette actions
   const flatWindows = useMemo(() => {
