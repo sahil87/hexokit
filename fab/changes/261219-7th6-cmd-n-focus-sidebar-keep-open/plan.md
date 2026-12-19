@@ -78,39 +78,43 @@ When `Sidebar` renders multiple workspace headers (`showWorkspaceHeaders === tru
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `WorkspaceLauncherOverlay` auto-focuses `filterInputRef` on bloom (including when initial `hopData.status` transitions from `"missing"` to `"ready"`/`"unconfigured"`), falls back to `dialogRef` only when `hopData.status === "missing"`, and returns focus to `filterInputRef` after `Clear` or closing a drawer with `Esc`
-- [ ] A-002 R2: `WorkspaceLauncherOverlay` accepts digits and text directly in the filter input without triggering `1–9` launches, renders no `[1]`–`[9]` keycaps or `1–9 quick` footer hint, and preserves `↑↓`, empty-filter `←→`, `Tab`, `Enter`, and `⇧Enter`
-- [ ] A-003 R3: Pressing `Esc` once clears a non-empty filter while keeping input focus, pressing `Esc` on an empty filter dismisses immediately, the leading `<kbd>/</kbd>` badge is replaced with `›`, and `/ filter` is removed from the footer
-- [ ] A-004 R4: In multi-workspace sidebar view (`showWorkspaceHeaders === true`), navigating from workspace `A` to a tab in workspace `B` keeps workspace `A` expanded both in-session and after reload, without clobbering explicit `"false"` folds or writing keys in `current`-only scope
+- [x] A-001 R1: `WorkspaceLauncherOverlay` auto-focuses `filterInputRef` on bloom (including when initial `hopData.status` transitions from `"missing"` to `"ready"`/`"unconfigured"`), falls back to `dialogRef` only when `hopData.status === "missing"`, and returns focus to `filterInputRef` after `Clear` or closing a drawer with `Esc`
+- [x] A-002 R2: `WorkspaceLauncherOverlay` accepts digits and text directly in the filter input without triggering `1–9` launches, renders no `[1]`–`[9]` keycaps or `1–9 quick` footer hint, and preserves `↑↓`, empty-filter `←→`, `Tab`, `Enter`, and `⇧Enter`
+- [x] A-003 R3: Pressing `Esc` once clears a non-empty filter while keeping input focus, pressing `Esc` on an empty filter dismisses immediately, the leading `<kbd>/</kbd>` badge is replaced with `›`, and `/ filter` is removed from the footer
+- [x] A-004 R4: In multi-workspace sidebar view (`showWorkspaceHeaders === true`), navigating from workspace `A` to a tab in workspace `B` keeps workspace `A` expanded both in-session and after reload, without clobbering explicit `"false"` folds or writing keys in `current`-only scope
 
 ### Behavioral Correctness
 
-- [ ] A-005 R4: Clicking workspace `A`'s header after it has been latched open collapses it on the first click under React 19 StrictMode and persists `"false"`
+- [x] A-005 R4: Clicking workspace `A`'s header after it has been latched open collapses it on the first click under React 19 StrictMode and persists `"false"`
 
 ### Removal Verification
 
-- [ ] A-006 R2: No `Digit1..Digit9` quick-launch handler or `[1]`–`[9]` row `quickKey` badge remains in `app/frontend/src/components/workspace-launcher-overlay.tsx`
+- [x] A-006 R2: No `Digit1..Digit9` quick-launch handler or `[1]`–`[9]` row `quickKey` badge remains in `app/frontend/src/components/workspace-launcher-overlay.tsx`
 
 ### Scenario Coverage
 
-- [ ] A-007 R1, R2, R3: Unit tests in `workspace-launcher-overlay.test.tsx` and Playwright e2e in `workspace-launcher.spec.ts` pass and verify auto-focus, immediate typing/URL clone, single-`Esc` dismiss, and retired `1–9`
-- [ ] A-008 R4: Unit tests in `sidebar/index.test.tsx` and Playwright e2e in `multi-server-sidebar.spec.ts` pass and verify cross-workspace navigation keeps the older workspace tree open
+- [x] A-007 R1, R2, R3: Unit tests in `workspace-launcher-overlay.test.tsx` and Playwright e2e in `workspace-launcher.spec.ts` pass and verify auto-focus, immediate typing/URL clone, single-`Esc` dismiss, and retired `1–9`
+- [x] A-008 R4: Unit tests in `sidebar/index.test.tsx` and Playwright e2e in `multi-server-sidebar.spec.ts` pass and verify cross-workspace navigation keeps the older workspace tree open
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1: When `hopData.status === "missing"`, the filter bar is absent and `dialogRef` receives focus without errors; when a header drawer (`scan`/`add`) opens on bloom, focus is not stolen from the drawer
-- [ ] A-010 R4: Explicit `localStorage["hexokit-panel-sessions-{server}"] = "false"` is preserved across renders in both `current` and `all` scopes
+- [x] A-009 R1: When `hopData.status === "missing"`, the filter bar is absent and `dialogRef` receives focus without errors; when a header drawer (`scan`/`add`) opens on bloom, focus is not stolen from the drawer
+- [x] A-010 R4: Explicit `localStorage["hexokit-panel-sessions-{server}"] = "false"` is preserved across renders in both `current` and `all` scopes
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: Changes follow surrounding React/TypeScript conventions, StrictMode-pure state updates, and Constitution Test Intent Comments (Proves/Steps JSDoc on e2e tests)
-- [ ] A-012 No unnecessary duplication: Reuses existing `filterInputRef`, `readServerOpen`, `toggleServerSection`, and Playwright test helpers
-- [ ] A-013 Verification gates pass: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, affected `just test-e2e` specs, and `just build`
+- [x] A-011 Pattern consistency: Changes follow surrounding React/TypeScript conventions, StrictMode-pure state updates, and Constitution Test Intent Comments (Proves/Steps JSDoc on e2e tests)
+- [x] A-012 No unnecessary duplication: Reuses existing `filterInputRef`, `readServerOpen`, `toggleServerSection`, and Playwright test helpers
+- [x] A-013 Verification gates pass: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, affected `just test-e2e` specs, and `just build`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+None — this change updates existing behavior and retires the planned `1–9` quick-launch branch without making other existing code redundant.
 
 ## Assumptions
 
